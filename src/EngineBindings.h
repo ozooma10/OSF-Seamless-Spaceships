@@ -11,7 +11,8 @@
 namespace OSF::Seamless::Engine
 {
     // Verified on Starfield 1.16.244.0 (Steam) with SFSE Address Library v21 (versionlib-1-16-244-0.bin).
-    // On any other version the plugin does nothing.
+    // On any other version the plugin does nothing. tools/audit-hygiene.py compares the IDs, and what the patched calls and
+    // table slots below lead to, with the game's own files.
     namespace IDs
     {
         // Core engine globals, extra data, and teleport lookup
@@ -115,17 +116,17 @@ namespace OSF::Seamless::Engine
 
     namespace Offsets
     {
-        inline constexpr std::size_t    kDoorHandleOpenVtableSlot = 3;
-        inline constexpr std::size_t    kDoorActivateVtableSlot = 84;
-        inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;
-        inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;
+        inline constexpr std::size_t    kDoorHandleOpenVtableSlot = 3;              // ID 411721 slot 3 -> ID 61401 (DoorHandleOpen)
+        inline constexpr std::size_t    kDoorActivateVtableSlot = 84;               // ID 411733 slot 84 -> ID 61390 (DoorActivate)
+        inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
+        inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
-        inline constexpr std::size_t    kNiNodeGetAsNiNodeSlot = 3;
-        inline constexpr std::size_t    kBhkNPAsSelfSlot = 39;
-        inline constexpr std::size_t    kBhkNPAddToWorldSlot = 61;
-        inline constexpr std::size_t    kBhkNPRemoveFromWorldSlot = 62;
-        inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;
-        inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;
+        inline constexpr std::size_t    kNiNodeGetAsNiNodeSlot = 3;                 // ID 497979 slot 3 -> ID 37610 (returns the object itself)
+        inline constexpr std::size_t    kBhkNPAsSelfSlot = 39;                      // ID 471137 slot 39 -> ID 37610 (returns the object itself)
+        inline constexpr std::size_t    kBhkNPAddToWorldSlot = 61;                  // ID 471137 slot 61 -> ID 125368 (BhkNPAddToWorld)
+        inline constexpr std::size_t    kBhkNPRemoveFromWorldSlot = 62;             // ID 471137 slot 62 -> ID 125369 (BhkNPRemoveFromWorld)
+        inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;    // ID 471419 slot 78 -> ID 125855 (BhkCharProxyGetLinearVelocity)
+        inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;    // ID 471419 slot 79 -> ID 125854 (BhkCharProxySetLinearVelocity)
 
         inline constexpr std::ptrdiff_t kDoorTeleportSwapCall = 0x11B4;             // ID 61403 + 0x11B4 -> ID 102937 (SwapTeleportRequest)
         inline constexpr std::ptrdiff_t kMainUpdateWaitPumpCall = 0x030F;           // ID 99406 + 0x030F -> ID 99489 (MainWaitPumpMessages)

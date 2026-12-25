@@ -2,8 +2,9 @@
 """
 Checks the source and the release files of OSF Seamless Spaceships:
   1. Every Address Library ID in src/ exists in the Address Library for 1.16.244.0, and the address in its comment is right.
-  2. The settings file and src/Config.cpp know the same keys, with the same defaults.
-  3. Everything a release needs is there.
+  2. The calls and table slots that src/EngineBindings.h names lead where their comments say, in Starfield.exe itself.
+  3. The settings file and src/Config.cpp know the same keys, with the same defaults.
+  4. Everything a release needs is there.
 It also lists every place that patches code or a table of the game.
 """
 
@@ -20,11 +21,11 @@ from pathlib import Path
 VLIB_NAME = "versionlib-1-16-244-0.bin"
 
 
+GAME_ROOT = Path(os.environ.get("XSE_SF_GAME_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Starfield"))
+
+
 def discover_vlib() -> Path | None:
-    game_root = Path(
-        os.environ.get("XSE_SF_GAME_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Starfield")
-    )
-    in_game = game_root / "Data" / "SFSE" / "Plugins" / VLIB_NAME
+    in_game = GAME_ROOT / "Data" / "SFSE" / "Plugins" / VLIB_NAME
     if in_game.is_file():
         return in_game
     mods_root = os.environ.get("XSE_SF_MODS_PATH")
@@ -162,6 +163,63 @@ def audit_addrlib(repo: Path, id_to_rva: dict[int, int]) -> list[str]:
     return errors
 
 
+class GameImage:
+    """The sections of Starfield.exe, read by RVA."""
+
+    def __init__(self, path: Path) -> None:
+        self.data = path.read_bytes()
+        pe = struct.unpack_from("<I", self.data, 0x3C)[0]
+        count, optional_size = struct.unpack_from("<H12xH", self.data, pe + 6)
+        self.base = struct.unpack_from("<Q", self.data, pe + 24 + 24)[0]
+        table = pe + 24 + optional_size
+        self.sections = [struct.unpack_from("<4I", self.data, table + 40 * i + 8) for i in range(count)]
+
+    def unpack(self, fmt: str, rva: int) -> tuple:
+        for _, start, size, file_offset in self.sections:
+            if start <= rva and rva + struct.calcsize(fmt) <= start + size:
+                return struct.unpack_from(fmt, self.data, file_offset + rva - start)
+        raise ValueError(f"RVA 0x{rva:X} is not in the file")
+
+
+def audit_targets(repo: Path, id_to_rva: dict[int, int], exe_path: Path) -> list[str]:
+    offset_re = re.compile(
+        r"constexpr std::(?:ptrdiff_t|size_t)\s+(k\w+) = (\w+);\s*(?://\s*(.*))?"
+    )
+    call_re = re.compile(r"ID (\d+) \+ (0x[0-9A-Fa-f]+) -> ID (\d+)\b")
+    slot_re = re.compile(r"ID (\d+) slot (\d+) -> ID (\d+)\b")
+
+    image = GameImage(exe_path)
+    errors: list[str] = []
+    calls = slots = 0
+    source = (repo / "src" / "EngineBindings.h").read_text(encoding="utf-8")
+    offsets = source[source.index("namespace Offsets"):source.index("kTeleportFlagNoFade")]
+    for name, value, comment in offset_re.findall(offsets):
+        call, slot = call_re.search(comment), slot_re.search(comment)
+        match = call or slot
+        if not match:
+            errors.append(f"{name}: no comment that says where it leads")
+            continue
+        place, target = int(match[1]), int(match[3])
+        if int(value, 0) != int(match[2], 0):
+            errors.append(f"{name} is {value}, but its comment says {match[2]}")
+        elif place not in id_to_rva or target not in id_to_rva:
+            errors.append(f"{name}: ID {place} or {target} is not in the Address Library")
+        elif call:
+            calls += 1
+            site = id_to_rva[place] + int(value, 0)
+            opcode, distance = image.unpack("<Bi", site)
+            if opcode != 0xE8 or site + 5 + distance != id_to_rva[target]:
+                errors.append(f"{name}: no call to ID {target} at RVA 0x{site:X}")
+        else:
+            slots += 1
+            (entry,) = image.unpack("<Q", id_to_rva[place] + 8 * int(value, 0))
+            if entry - image.base != id_to_rva[target]:
+                errors.append(f"{name}: slot {value} of ID {place} holds RVA 0x{entry - image.base:X}, not ID {target}")
+
+    print(f"[Targets] Compared with {exe_path.name}: calls={calls} slots={slots} mismatches={len(errors)}")
+    return errors
+
+
 def audit_ini_parity(repo: Path) -> list[str]:
     errors: list[str] = []
     ini_path = repo / "assets" / "OSF Seamless Spaceships.ini"
@@ -291,6 +349,7 @@ def audit_packaging(repo: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="OSF Seamless Spaceships hygiene & AddrLib audit")
     parser.add_argument("--vlib", type=Path, default=None, help=f"Path to {VLIB_NAME}")
+    parser.add_argument("--exe", type=Path, default=GAME_ROOT / "Starfield.exe", help="Path to Starfield.exe 1.16.244.0")
     args = parser.parse_args()
 
     repo = Path(__file__).resolve().parent.parent
@@ -298,11 +357,15 @@ def main() -> int:
     if vlib_path is None or not vlib_path.is_file():
         print(f"ERROR: Could not locate {VLIB_NAME}; pass --vlib <path>", file=sys.stderr)
         return 2
+    if not args.exe.is_file():
+        print("ERROR: Could not locate Starfield.exe; pass --exe <path>", file=sys.stderr)
+        return 2
 
     id_to_rva = load_vlib(vlib_path)
 
     all_errors: list[str] = []
     all_errors.extend(audit_addrlib(repo, id_to_rva))
+    all_errors.extend(audit_targets(repo, id_to_rva, args.exe))
     all_errors.extend(audit_ini_parity(repo))
     all_errors.extend(audit_packaging(repo))
 
@@ -312,7 +375,7 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, INI parity, and packaging.")
+    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, call targets, INI parity, and packaging.")
     return 0
 
 
