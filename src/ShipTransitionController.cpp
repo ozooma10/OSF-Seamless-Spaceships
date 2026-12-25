@@ -496,6 +496,23 @@ namespace OSF::Seamless
         ShipSubSceneManager::GetSingleton().OnFrame(nowMs, walkThroughBusy);
     }
 
+    ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(
+        const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame)
+    {
+        const auto angle = player.GetAngle();
+        const auto arrival = ComputeContinuousArrival(
+            frame,
+            Vec3{ playerPos.x, playerPos.y, playerPos.z },
+            Vec3{ player.GetAimPitch(), angle.y, angle.z });
+        return {
+            .target = arrival.position,
+            .rotation = arrival.rotation,
+            .walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(&player), frame.deltaYawRad),
+            .frame = frame,
+            .camSnap = Engine::CaptureThirdPersonCameraSnapshot(),
+        };
+    }
+
     void ShipTransitionController::ServiceWalkThrough(double nowMs)
     {
         auto* const main = RE::Main::GetSingleton();
@@ -505,23 +522,13 @@ namespace OSF::Seamless
             g_passableRefs.Forget();
         }
 
-        struct FireCommit
-        {
-            bool               active{ false };
-            void*              openCloseSelf{ nullptr };
-            RE::TESObjectREFR* doorRef{ nullptr };
-            bool               armDeferExitDetach{ false };
-            std::uint32_t      shipHandle{ 0 };
-            std::uint32_t      shipFormId{ 0 };
-            std::uint32_t      shipCellFormId{ 0 };
-        } fire{};
-
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
         bool               playCloseSfx = false;
         std::uint32_t      hiddenDoorBToRestore = 0u;
         bool               detachShipOnCancel = false;
         bool               holdEnded = false;
+        bool               crosses = false;
 
         WalkThroughSession snap{};
         {
@@ -606,43 +613,20 @@ namespace OSF::Seamless
                 limits);
 
             if (step.action == WalkThroughAction::kCommit) {
-                const auto  pRot = player->GetAngle();
-                const float pPitch = player->GetAimPitch();
-
-                const auto arrival = ComputeContinuousArrival(
-                    snap.frame,
-                    Vec3{ pPos.x, pPos.y, pPos.z },
-                    Vec3{ pPitch, pRot.y, pRot.z });
-                const auto walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(player), snap.frame.deltaYawRad);
-                const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot();
+                auto crossing = StartCrossing(*player, pPos, snap.frame);
+                crossing.isBoard = snap.isBoard;
+                crossing.doorAFormId = snap.doorFormId;
+                crossing.doorBFormId = snap.linkedDoorFormId;
+                crossing.hiddenDoorBFormId = snap.hiddenDoorBFormId;
+                crossing.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
+                crossing.destCellFormId = snap.destCellFormId;
+                crossing.shipHandle = snap.shipHandle;
+                crossing.shipFormId = snap.shipFormId;
 
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
-                    auto& crossing = m_pendingCrossing.emplace();
-                    crossing.isBoard = snap.isBoard;
-                    crossing.doorAFormId = snap.doorFormId;
-                    crossing.doorBFormId = snap.linkedDoorFormId;
-                    crossing.hiddenDoorBFormId = snap.hiddenDoorBFormId;
-                    crossing.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
-                    crossing.destCellFormId = snap.destCellFormId;
-                    crossing.shipHandle = snap.shipHandle;
-                    crossing.shipFormId = snap.shipFormId;
-                    crossing.target = arrival.position;
-                    crossing.rotation = arrival.rotation;
-                    crossing.walkingVelocity = walkingVelocity;
-                    crossing.frame = snap.frame;
-                    crossing.camSnap = camSnap;
-
-                    fire.active = true;
-                    fire.openCloseSelf = snap.openCloseSelf;
-                    fire.doorRef = snap.doorRef;
-                    if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !snap.isBoard, snap.shipHandle)) {
-                        fire.armDeferExitDetach = true;
-                        fire.shipHandle = snap.shipHandle;
-                        fire.shipFormId = snap.shipFormId;
-                        fire.shipCellFormId = snap.sourceCellFormId;
-                    }
-
+                    m_pendingCrossing = crossing;
+                    crosses = true;
                     m_walkThrough = WalkThroughSession{};
                 }
             } else if (step.action == WalkThroughAction::kCancelAndCloseDoor ||
@@ -693,12 +677,12 @@ namespace OSF::Seamless
             SnapCloseDoorRef(doorToClose, closeInstant, playCloseSfx);
         }
 
-        if (fire.active && fire.openCloseSelf && fire.doorRef && player) {
-            if (fire.armDeferExitDetach) {
+        if (crosses) {
+            if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !snap.isBoard, snap.shipHandle)) {
                 ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
-                    fire.shipHandle, fire.shipFormId, fire.shipCellFormId);
+                    snap.shipHandle, snap.shipFormId, snap.sourceCellFormId);
             }
-            GoThroughDoor(fire.openCloseSelf, fire.doorRef, player, true);
+            GoThroughDoor(snap.openCloseSelf, snap.doorRef, player, true);
         }
     }
 
@@ -763,18 +747,13 @@ namespace OSF::Seamless
         bool               allowDemoteOnClose = false;
         bool               watchEnded = false;
 
-        struct ReverseCommit
+        const bool wayBackBoards = snap.isExterior;
+        struct
         {
-            bool               active{ false };
-            bool               isBoard{ false };
-            void*              openCloseSelf{ nullptr };
+            void*              openCloseSelf{ nullptr };  // set once the player walks back
             RE::TESObjectREFR* doorRef{ nullptr };
-            RE::TESObjectCELL* boardDestCell{ nullptr };
-            bool               armDeferExitDetach{ false };
-            std::uint32_t      shipHandle{ 0 };
-            std::uint32_t      shipFormId{ 0 };
-            std::uint32_t      shipCellFormId{ 0 };
-        } revCommit{};
+            RE::TESObjectCELL* shipCell{ nullptr };  // when boarding
+        } wayBack{};
 
         if (!playerOnThisSide || !shipStillLanded) {
             std::scoped_lock lock{ m_stateMutex };
@@ -811,10 +790,9 @@ namespace OSF::Seamless
                 !player->IsDead()) {
                 Engine::DoorInfo revInfo{};
                 const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
-                const bool       revIsBoard = snap.isExterior;
                 const bool       destReady =
                     inspected &&
-                    (revIsBoard
+                    (wayBackBoards
                          ? (revInfo.destCell != nullptr && Engine::CellHasMountedSubScene(revInfo.destCell))
                          : (snap.partnerWorldSpaceFormId != 0u));
 
@@ -829,45 +807,20 @@ namespace OSF::Seamless
 
                 if (ret.commit) {
                     if (void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorBRef); openCloseSelf) {
-                        const auto  pRot = player->GetAngle();
-                        const float pPitch = player->GetAimPitch();
-
-                        const auto arrival = ComputeContinuousArrival(
-                            snap.flippedFrame,
-                            Vec3{ pPos.x, pPos.y, pPos.z },
-                            Vec3{ pPitch, pRot.y, pRot.z });
-                        const auto walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(player), snap.flippedFrame.deltaYawRad);
-                        const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot();
+                        auto crossing = StartCrossing(*player, pPos, snap.flippedFrame);
+                        crossing.isBoard = wayBackBoards;
+                        crossing.doorAFormId = snap.doorFormId;
+                        crossing.doorBFormId = snap.partnerDoorFormId;
+                        crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
+                        crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
+                        crossing.destCellFormId = wayBackBoards ? revInfo.destCellFormId : 0u;
+                        crossing.shipHandle = snap.shipHandle;
+                        crossing.shipFormId = snap.shipFormId;
 
                         std::scoped_lock lock{ m_stateMutex };
                         if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
-                            auto& crossing = m_pendingCrossing.emplace();
-                            crossing.isBoard = revIsBoard;
-                            crossing.doorAFormId = snap.doorFormId;
-                            crossing.doorBFormId = snap.partnerDoorFormId;
-                            crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
-                            crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
-                            crossing.destCellFormId = revIsBoard ? revInfo.destCellFormId : 0u;
-                            crossing.shipHandle = snap.shipHandle;
-                            crossing.shipFormId = snap.shipFormId;
-                            crossing.target = arrival.position;
-                            crossing.rotation = arrival.rotation;
-                            crossing.walkingVelocity = walkingVelocity;
-                            crossing.frame = snap.flippedFrame;
-                            crossing.camSnap = camSnap;
-
-                            revCommit.active = true;
-                            revCommit.isBoard = revIsBoard;
-                            revCommit.openCloseSelf = openCloseSelf;
-                            revCommit.doorRef = doorBRef;
-                            revCommit.boardDestCell = revIsBoard ? revInfo.destCell : nullptr;
-                            if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !revIsBoard, snap.shipHandle)) {
-                                revCommit.armDeferExitDetach = true;
-                                revCommit.shipHandle = snap.shipHandle;
-                                revCommit.shipFormId = snap.shipFormId;
-                                revCommit.shipCellFormId = snap.cellFormId;
-                            }
-
+                            m_pendingCrossing = crossing;
+                            wayBack = { openCloseSelf, doorBRef, wayBackBoards ? revInfo.destCell : nullptr };
                             m_arrivalDoor = ArrivalDoorWatch{};
                         }
                     }
@@ -880,7 +833,7 @@ namespace OSF::Seamless
             }
 
             // 2. Otherwise check keep-open / walk-away auto-close.
-            if (!revCommit.active) {
+            if (!wayBack.openCloseSelf) {
                 if (ShouldAutoCloseArrivalDoor(
                         snap.doorPos,
                         Vec3{ pPos.x, pPos.y, pPos.z },
@@ -908,21 +861,19 @@ namespace OSF::Seamless
             }
         }
 
-        if (revCommit.active && revCommit.openCloseSelf && revCommit.doorRef && player) {
-            bool readyToFire = true;
-            if (revCommit.isBoard && revCommit.boardDestCell) {
-                readyToFire = ShipSubSceneManager::GetSingleton().PromoteOrPreMountForBayHold(
-                    snap.shipHandle, snap.shipFormId, revCommit.boardDestCell);
-            }
+        if (wayBack.openCloseSelf) {
+            const bool readyToFire =
+                !wayBack.shipCell ||
+                ShipSubSceneManager::GetSingleton().PromoteOrPreMountForBayHold(snap.shipHandle, snap.shipFormId, wayBack.shipCell);
             if (readyToFire) {
-                if (revCommit.armDeferExitDetach) {
+                if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !wayBackBoards, snap.shipHandle)) {
                     ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
-                        revCommit.shipHandle, revCommit.shipFormId, revCommit.shipCellFormId);
+                        snap.shipHandle, snap.shipFormId, snap.cellFormId);
                 }
                 REX::INFO("[Ship] Bay REVERSE_WALK_THROUGH dir={} doorB=0x{:08X} -> doorA=0x{:08X}",
-                    revCommit.isBoard ? "BoardDoor" : "ExitDoor", snap.doorFormId, snap.partnerDoorFormId);
+                    wayBackBoards ? "BoardDoor" : "ExitDoor", snap.doorFormId, snap.partnerDoorFormId);
                 m_swappedSkipLoading = false;
-                GoThroughDoor(revCommit.openCloseSelf, revCommit.doorRef, player, true);
+                GoThroughDoor(wayBack.openCloseSelf, wayBack.doorRef, player, true);
             }
             if (!readyToFire || !m_swappedSkipLoading) {
                 std::uint32_t leftoverHidden = 0u;
@@ -935,11 +886,11 @@ namespace OSF::Seamless
                 }
                 RestoreHiddenRefById(leftoverHidden, "reverse arrival commit rejected");
                 RestoreStroudBayHull("reverse arrival commit rejected");
-                if (revCommit.isBoard) {
+                if (wayBackBoards) {
                     (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
                         snap.doorFormId, "reverse arrival commit rejected", true);
                 }
-                SnapCloseDoorRef(revCommit.doorRef, false, true);
+                SnapCloseDoorRef(wayBack.doorRef, false, true);
             }
             return;
         }

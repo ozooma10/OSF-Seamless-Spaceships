@@ -107,6 +107,10 @@ namespace OSF::Seamless
             Engine::ThirdPersonCameraSnapshot camSnap{};
         };
 
+        // Where the player comes out and how they move and look there. The caller adds the doors and the ship.
+        [[nodiscard]] static BayCrossing StartCrossing(
+            const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame);
+
         // The crossing while the game moves the player
         struct ActiveCommitContext
         {
