@@ -173,20 +173,6 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    std::uint8_t ReadCellStateByteSafe(const RE::TESObjectCELL* cell) noexcept
-    {
-        if (!cell) {
-            return 0u;
-        }
-        const auto addr = reinterpret_cast<std::uintptr_t>(cell) + 0x4Fu;
-        if (!ProbeReadable(addr, sizeof(std::uint8_t))) {
-            return 0u;
-        }
-        std::uint8_t st = 0u;
-        std::memcpy(&st, reinterpret_cast<const void*>(addr), sizeof(st));
-        return st;
-    }
-
     std::vector<RE::TESObjectCELL*> CollectAttachedGridCells(RE::TESWorldSpace* ws)
     {
         std::vector<RE::TESObjectCELL*> cells;
@@ -205,7 +191,7 @@ namespace OSF::Seamless::Engine
             }
             auto* const cell = entry->cell;
             if (cell && ProbeReadable(reinterpret_cast<std::uintptr_t>(cell), sizeof(RE::TESObjectCELL)) &&
-                !cell->IsInterior() && cell->cellWorldspace == ws && ReadCellStateByteSafe(cell) == 0x0Au) {
+                !cell->IsInterior() && cell->cellWorldspace == ws && cell->IsAttached()) {
                 cells.push_back(cell);
             }
         }
@@ -214,7 +200,7 @@ namespace OSF::Seamless::Engine
 
     bool IsCellFullyLoaded(const RE::TESObjectCELL* cell) noexcept
     {
-        if (ReadCellStateByteSafe(cell) != 0x0Au) {
+        if (!cell || !cell->IsAttached()) {
             return false;
         }
         // Read as SwitchInteriorCell+0x0AA4 and SwitchExteriorGrid+0x058D do: LoadedData +0x160 counts loads and +0x164
@@ -473,17 +459,6 @@ namespace OSF::Seamless::Engine
 
         // 5. Ensure loading-screen active bit is cleared (EndLoadingScreen+0x0758)
         WriteGlobalLoadingScreenActive(0u);
-    }
-
-    float GetActorPitch(RE::Actor* actor) noexcept
-    {
-        if (!actor) {
-            return 0.0f;
-        }
-        using getPitch_t = float (*)(RE::Actor*);
-        static REL::Relocation<getPitch_t> getPitchFn{ REL::ID(IDs::Actor_GetPitch) };
-        const float                        pitch = getPitchFn(actor);
-        return std::isfinite(pitch) ? pitch : 0.0f;
     }
 
     ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot() noexcept

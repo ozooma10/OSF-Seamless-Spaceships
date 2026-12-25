@@ -4,16 +4,6 @@
 
 namespace OSF::Seamless::Engine
 {
-    void DecRefObjectRefr(RE::TESObjectREFR* ref) noexcept
-    {
-        if (!ref) {
-            return;
-        }
-        using decRef_t = void (*)(RE::TESObjectREFR*);
-        static REL::Relocation<decRef_t> fn{ REL::ID(IDs::TESObjectREFR_DecRef) };
-        fn(ref);
-    }
-
     bool IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept
     {
         if (!cell) {
@@ -32,26 +22,6 @@ namespace OSF::Seamless::Engine
         using fn_t = bool (*)(const RE::TESObjectCELL*);
         static REL::Relocation<fn_t> fn{ REL::ID(IDs::SpaceshipIsShipInExterior) };
         return fn(cell);
-    }
-
-    bool IsSpaceshipRefLanded(const RE::TESObjectREFR* shipRef) noexcept
-    {
-        if (!shipRef) {
-            return false;
-        }
-        using fn_t = bool (*)(const RE::TESObjectREFR*);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::SpaceshipReference_IsLanded) };
-        return fn(shipRef);
-    }
-
-    bool IsSpaceshipRefDocked(const RE::TESObjectREFR* shipRef) noexcept
-    {
-        if (!shipRef) {
-            return true;  // fail closed
-        }
-        using fn_t = bool (*)(const RE::TESObjectREFR*);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::Spaceship_IsDocked) };
-        return fn(shipRef);
     }
 
     RE::TESObjectREFR* GetDockedPartnerShipRef(const RE::TESObjectREFR* shipRef) noexcept
@@ -76,26 +46,6 @@ namespace OSF::Seamless::Engine
         return keyword && ship.HasKeyword(keyword);
     }
 
-    bool IsRefInSpace(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt) noexcept
-    {
-        if (!ref) {
-            return true;  // fail closed
-        }
-        using fn_t = bool (*)(const RE::TESObjectREFR*, bool);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::IsInSpace) };
-        return fn(ref, includeRuntimeShipInt);
-    }
-
-    RE::TESObjectREFR* GetActorSpaceshipRef(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt) noexcept
-    {
-        if (!ref) {
-            return nullptr;
-        }
-        using fn_t = RE::TESObjectREFR* (*)(const RE::TESObjectREFR*, bool);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::Actor_GetSpaceship) };
-        return fn(ref, includeRuntimeShipInt);
-    }
-
     std::uint32_t LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept
     {
         if (!cell) {
@@ -108,26 +58,15 @@ namespace OSF::Seamless::Engine
         return outHandle;
     }
 
-    ScopedRefrPtr GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept
+    RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept
     {
-        if (!player) {
-            return ScopedRefrPtr{};
+        RE::NiPointer<RE::TESObjectREFR> homeShip;
+        if (player) {
+            using fn_t = void (*)(RE::PlayerCharacter*, RE::NiPointer<RE::TESObjectREFR>*);
+            static REL::Relocation<fn_t> fn{ REL::ID(IDs::Player_GetHomeShip) };
+            fn(player, &homeShip);
         }
-        using fn_t = RE::TESObjectREFR** (*)(RE::PlayerCharacter*, RE::TESObjectREFR**);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::Player_GetHomeShip) };
-        RE::TESObjectREFR*           outRef = nullptr;
-        (void)fn(player, &outRef);
-        return ScopedRefrPtr{ outRef };
-    }
-
-    RE::TESWorldSpace* GetRefParentWorldSpaceSafe(const RE::TESObjectREFR* ref) noexcept
-    {
-        if (!ref) {
-            return nullptr;
-        }
-        using fn_t = RE::TESWorldSpace* (*)(const RE::TESObjectREFR*);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::Refr_GetParentWorldSpace) };
-        return fn(ref);
+        return homeShip;
     }
 
     bool IsPlayerInSpaceCombatSafe() noexcept

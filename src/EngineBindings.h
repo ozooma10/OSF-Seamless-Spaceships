@@ -34,7 +34,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t PlayerControlsPtr = 938464;                  // RVA 0x61E23E0
         inline constexpr std::uint64_t Camera1st3rdSwitchDelay = 925959;            // RVA 0x5F55448
         inline constexpr std::uint64_t Actor_SetPosition = 101055;                  // RVA 0x193B410
-        inline constexpr std::uint64_t Actor_GetPitch = 101068;                     // RVA 0x193CC40
         inline constexpr std::uint64_t PlayerCameraResetRigidBody = 113416;         // RVA 0x1E8EA50
         inline constexpr std::uint64_t SnapCellFadeNodes = 62823;                   // RVA 0xB0C2D0
         inline constexpr std::uint64_t BGSLODManagerPtr = 937607;                   // RVA 0x5FD9C20 (+0xE9 loadingFlag)
@@ -84,15 +83,9 @@ namespace OSF::Seamless::Engine
         // Landed & docked spaceship helpers and sub-scene attach/detach
         inline constexpr std::uint64_t SpaceshipLookupByCellPtr = 1015271;          // RVA 0x0927020
         inline constexpr std::uint64_t SpaceshipIsShipInExterior = 1016823;         // RVA 0x211A000
-        inline constexpr std::uint64_t SpaceshipReference_IsLanded = 119909;        // RVA 0x2119F60
-        inline constexpr std::uint64_t Spaceship_IsDocked = 120230;                 // RVA 0x2139810
         inline constexpr std::uint64_t Spaceship_GetDockedPartner = 120236;         // RVA 0x213A050
-        inline constexpr std::uint64_t IsInSpace = 63482;                           // RVA 0x0B58D50
-        inline constexpr std::uint64_t Actor_GetSpaceship = 119881;                 // RVA 0x2116840
         inline constexpr std::uint64_t Player_GetHomeShip = 102957;                 // RVA 0x1A6BD50
-        inline constexpr std::uint64_t TESObjectREFR_DecRef = 38742;                // RVA 0x0384600
         inline constexpr std::uint64_t IsSpaceshipExterior = 1015130;               // RVA 0x03FB7B0
-        inline constexpr std::uint64_t Refr_GetParentWorldSpace = 63417;            // RVA 0x0B4EB40
         inline constexpr std::uint64_t SpaceCombatMgrPtr = 937526;                  // RVA 0x5FD81A8
         inline constexpr std::uint64_t IsPlayerInSpaceCombat = 120639;              // RVA 0x2168EE0
         inline constexpr std::uint64_t UIMenuShipLoadToCockpit = 86522;             // RVA 0x147DC40
@@ -312,7 +305,6 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] RE::BSExtraData* GetExtraDataSafe(RE::ExtraDataList* list, RE::ExtraDataType type);
     [[nodiscard]] InteriorCellKind ClassifyInteriorCell(const RE::TESObjectCELL* cell) noexcept;
     void                           ComputeExteriorGridCoords(RE::TESWorldSpace* ws, const RE::NiPoint3& pos, std::int32_t& outGx, std::int32_t& outGy) noexcept;
-    [[nodiscard]] std::uint8_t     ReadCellStateByteSafe(const RE::TESObjectCELL* cell) noexcept;
     // The outdoor cells attached around the player, or none when they are in another world.
     [[nodiscard]] std::vector<RE::TESObjectCELL*> CollectAttachedGridCells(RE::TESWorldSpace* ws);
     // Attached, with nothing of its own still loading.
@@ -346,7 +338,6 @@ namespace OSF::Seamless::Engine
     void                       RunMinimalExteriorFinalizer() noexcept;
 
     // Camera continuity
-    [[nodiscard]] float                     GetActorPitch(RE::Actor* actor) noexcept;
     [[nodiscard]] ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot() noexcept;
     [[nodiscard]] bool                      SyncThirdPersonCameraForSeamlessArrival(
         RE::PlayerCharacter*             player,
@@ -403,52 +394,14 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept;
 
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
-    void DecRefObjectRefr(RE::TESObjectREFR* ref) noexcept;
-
-    struct ScopedRefrPtr
-    {
-        RE::TESObjectREFR* ptr{ nullptr };
-
-        ScopedRefrPtr() noexcept = default;
-        explicit ScopedRefrPtr(RE::TESObjectREFR* rawPtr) noexcept : ptr(rawPtr) {}
-        ~ScopedRefrPtr() noexcept { Reset(); }
-        ScopedRefrPtr(const ScopedRefrPtr&) = delete;
-        ScopedRefrPtr& operator=(const ScopedRefrPtr&) = delete;
-        ScopedRefrPtr(ScopedRefrPtr&& other) noexcept : ptr(other.ptr) { other.ptr = nullptr; }
-        ScopedRefrPtr& operator=(ScopedRefrPtr&& other) noexcept
-        {
-            if (this != &other) {
-                Reset();
-                ptr = other.ptr;
-                other.ptr = nullptr;
-            }
-            return *this;
-        }
-        void Reset() noexcept
-        {
-            if (ptr) {
-                DecRefObjectRefr(ptr);
-                ptr = nullptr;
-            }
-        }
-        [[nodiscard]] RE::TESObjectREFR* get() const noexcept { return ptr; }
-        [[nodiscard]] RE::TESObjectREFR* operator->() const noexcept { return ptr; }
-        [[nodiscard]] explicit operator bool() const noexcept { return ptr != nullptr; }
-    };
-
-    [[nodiscard]] bool               IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
-    [[nodiscard]] bool               IsShipInExteriorByCell(const RE::TESObjectCELL* cell) noexcept;
-    [[nodiscard]] bool               IsSpaceshipRefLanded(const RE::TESObjectREFR* shipRef) noexcept;
-    [[nodiscard]] bool               IsSpaceshipRefDocked(const RE::TESObjectREFR* shipRef) noexcept;
-    [[nodiscard]] RE::TESObjectREFR* GetDockedPartnerShipRef(const RE::TESObjectREFR* shipRef) noexcept;
-    [[nodiscard]] bool               IsStarstation(RE::TESObjectREFR& ship);
-    [[nodiscard]] bool               IsRefInSpace(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt = true) noexcept;
-    [[nodiscard]] RE::TESObjectREFR* GetActorSpaceshipRef(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt = true) noexcept;
-    [[nodiscard]] std::uint32_t      LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept;
-    [[nodiscard]] ScopedRefrPtr      GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept;
-    [[nodiscard]] RE::TESWorldSpace* GetRefParentWorldSpaceSafe(const RE::TESObjectREFR* ref) noexcept;
-    [[nodiscard]] bool               IsPlayerInSpaceCombatSafe() noexcept;
-    [[nodiscard]] bool               CellHasMountedSubScene(const RE::TESObjectCELL* cell) noexcept;
-    [[nodiscard]] bool               AttachSpaceshipInteriorCell(RE::TESObjectREFR* shipRef) noexcept;
-    [[nodiscard]] bool               DetachSpaceshipInteriorCellByHandle(std::uint32_t shipHandle) noexcept;
+    [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
+    [[nodiscard]] bool                             IsShipInExteriorByCell(const RE::TESObjectCELL* cell) noexcept;
+    [[nodiscard]] RE::TESObjectREFR*               GetDockedPartnerShipRef(const RE::TESObjectREFR* shipRef) noexcept;
+    [[nodiscard]] bool                             IsStarstation(RE::TESObjectREFR& ship);
+    [[nodiscard]] std::uint32_t                    LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept;
+    [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept;
+    [[nodiscard]] bool                             IsPlayerInSpaceCombatSafe() noexcept;
+    [[nodiscard]] bool                             CellHasMountedSubScene(const RE::TESObjectCELL* cell) noexcept;
+    [[nodiscard]] bool                             AttachSpaceshipInteriorCell(RE::TESObjectREFR* shipRef) noexcept;
+    [[nodiscard]] bool                             DetachSpaceshipInteriorCellByHandle(std::uint32_t shipHandle) noexcept;
 }

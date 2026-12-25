@@ -182,12 +182,12 @@ namespace OSF::Seamless
         }
         if (!shipRef && player &&
             (direction == ShipTransitionDirection::kExitDoor || direction == ShipTransitionDirection::kExitCockpit)) {
-            shipRef = Engine::GetActorSpaceshipRef(player, true);
+            shipRef = player->GetSpaceship(true);
         }
         ctx.shipHandle = shipHandle;
 
-        Engine::ScopedRefrPtr homeShip = Engine::GetPlayerHomeShipSafe(player);
-        RE::TESWorldSpace*    shipWs = nullptr;
+        const auto         homeShip = Engine::GetPlayerHomeShipSafe(player);
+        RE::TESWorldSpace* shipWs = nullptr;
 
         probe.shipRefValid = (shipRef != nullptr &&
                               Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(shipRef), sizeof(RE::TESObjectREFR)));
@@ -196,9 +196,9 @@ namespace OSF::Seamless
             probe.shipDisabledOrDeleted = (shipRef->IsDisabled() || shipRef->IsDeleted());
             probe.shipHas3D = static_cast<bool>(shipRef->Get3D(false));
             probe.shipIsPlayerHomeShip = (homeShip && homeShip.get() == shipRef);
-            probe.shipInSpace = Engine::IsRefInSpace(shipRef, true);
-            probe.shipDocked = Engine::IsSpaceshipRefDocked(shipRef);
-            probe.shipIsLanded = Engine::IsSpaceshipRefLanded(shipRef);
+            probe.shipInSpace = shipRef->IsInSpace(true);
+            probe.shipDocked = shipRef->IsSpaceshipDocked();
+            probe.shipIsLanded = shipRef->IsSpaceshipLanded();
             probe.shipIsInExterior = (shipInteriorCell != nullptr) && Engine::IsShipInExteriorByCell(shipInteriorCell);
 
             const auto* shipParentCell = shipRef->parentCell;
@@ -206,9 +206,9 @@ namespace OSF::Seamless
                 (shipParentCell != nullptr &&
                  Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(shipParentCell), sizeof(RE::TESObjectCELL)) &&
                  !shipParentCell->IsInterior() &&
-                 Engine::ReadCellStateByteSafe(shipParentCell) == 0x0Au);
+                 shipParentCell->IsAttached());
 
-            shipWs = Engine::GetRefParentWorldSpaceSafe(shipRef);
+            shipWs = shipRef->GetParentWorldSpace();
             probe.shipWorldSpaceFormId = shipWs ? shipWs->GetFormID() : 0u;
         }
 
@@ -293,7 +293,7 @@ namespace OSF::Seamless
             probe.hasTargetFurnHandle = (directReq->targetFurnHandle != 0u);
         }
 
-        Engine::ScopedRefrPtr homeShip = Engine::GetPlayerHomeShipSafe(player);
+        const auto homeShip = Engine::GetPlayerHomeShipSafe(player);
         probe.homeShipValid = (homeShip &&
                                Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(homeShip.get()), sizeof(RE::TESObjectREFR)));
         if (probe.homeShipValid) {
@@ -301,9 +301,9 @@ namespace OSF::Seamless
             ctx.homeShipFormId = hs->GetFormID();
             probe.homeShipDisabledOrDeleted = (hs->IsDisabled() || hs->IsDeleted());
             probe.homeShipHas3D = static_cast<bool>(hs->Get3D(false));
-            probe.homeShipLanded = Engine::IsSpaceshipRefLanded(hs);
-            probe.homeShipInSpace = Engine::IsRefInSpace(hs, true);
-            probe.homeShipDocked = Engine::IsSpaceshipRefDocked(hs);
+            probe.homeShipLanded = hs->IsSpaceshipLanded();
+            probe.homeShipInSpace = hs->IsInSpace(true);
+            probe.homeShipDocked = hs->IsSpaceshipDocked();
         }
 
         RE::NiPointer<RE::TESObjectREFR> srcShipStrong;
@@ -317,7 +317,7 @@ namespace OSF::Seamless
             }
         }
         if (!srcShip && player) {
-            srcShip = Engine::GetActorSpaceshipRef(player, true);
+            srcShip = player->GetSpaceship(true);
         }
         if (destCell) {
             if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(destCell); h != 0u) {
@@ -327,7 +327,7 @@ namespace OSF::Seamless
         }
         if (!dstShip && doorInfo && doorInfo->linkedDoorHandle != 0u) {
             if (auto linkedRef = Engine::ResolveLinkedDoor(doorInfo->linkedDoorHandle); linkedRef) {
-                dstShip = Engine::GetActorSpaceshipRef(linkedRef.get(), true);
+                dstShip = linkedRef->GetSpaceship(true);
             }
         }
 
@@ -402,8 +402,8 @@ namespace OSF::Seamless
             (playerKind == InteriorCellKind::kSpaceshipInterior || playerKind == InteriorCellKind::kStandardInterior) &&
             (info.destCellKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kStandardInterior)) {
             auto homeShip = Engine::GetPlayerHomeShipSafe(player);
-            if (homeShip && !Engine::IsSpaceshipRefLanded(homeShip.get()) &&
-                Engine::IsSpaceshipRefDocked(homeShip.get()) && Engine::IsRefInSpace(homeShip.get(), true)) {
+            if (homeShip && !homeShip->IsSpaceshipLanded() &&
+                homeShip->IsSpaceshipDocked() && homeShip->IsInSpace(true)) {
                 // Determine whether player is currently inside home ship or docked partner.
                 RE::NiPointer<RE::TESObjectREFR> srcShipStrong;
                 RE::TESObjectREFR*               srcShip = nullptr;
@@ -412,7 +412,7 @@ namespace OSF::Seamless
                     srcShip = srcShipStrong.get();
                 }
                 if (!srcShip) {
-                    srcShip = Engine::GetActorSpaceshipRef(player, true);
+                    srcShip = player->GetSpaceship(true);
                 }
 
                 const ShipTransitionDirection dir =
@@ -540,9 +540,9 @@ namespace OSF::Seamless
         auto shipStrong = Engine::ResolveLinkedDoor(shipHandle);
         if (!shipStrong || shipStrong->IsDisabled() || shipStrong->IsDeleted() ||
             !static_cast<bool>(shipStrong->Get3D(false)) ||
-            !Engine::IsSpaceshipRefLanded(shipStrong.get()) ||
-            Engine::IsSpaceshipRefDocked(shipStrong.get()) ||
-            Engine::IsRefInSpace(shipStrong.get(), true)) {
+            !shipStrong->IsSpaceshipLanded() ||
+            shipStrong->IsSpaceshipDocked() ||
+            shipStrong->IsInSpace(true)) {
             return false;
         }
 
@@ -625,10 +625,10 @@ namespace OSF::Seamless
                     homeShip && homeShip->GetFormID() == curShipId &&
                     !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
                     static_cast<bool>(homeShip->Get3D(false)) &&
-                    Engine::IsSpaceshipRefLanded(homeShip.get()) &&
-                    !Engine::IsSpaceshipRefDocked(homeShip.get()) &&
-                    !Engine::IsRefInSpace(homeShip.get(), true) &&
-                    Engine::GetRefParentWorldSpaceSafe(homeShip.get()) == playerWs;
+                    homeShip->IsSpaceshipLanded() &&
+                    !homeShip->IsSpaceshipDocked() &&
+                    !homeShip->IsInSpace(true) &&
+                    homeShip->GetParentWorldSpace() == playerWs;
 
                 if (shipAndDoorOk) {
                     const float distMeters = player->GetPosition().GetDistance(doorRef->GetPosition());
@@ -1067,10 +1067,10 @@ namespace OSF::Seamless
                         homeShip->GetFormID() == curShipId &&
                         !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
                         static_cast<bool>(homeShip->Get3D(false)) &&
-                        Engine::IsSpaceshipRefLanded(homeShip.get()) &&
-                        !Engine::IsSpaceshipRefDocked(homeShip.get()) &&
-                        !Engine::IsRefInSpace(homeShip.get(), true) &&
-                        Engine::GetRefParentWorldSpaceSafe(homeShip.get()) == curWs) {
+                        homeShip->IsSpaceshipLanded() &&
+                        !homeShip->IsSpaceshipDocked() &&
+                        !homeShip->IsInSpace(true) &&
+                        homeShip->GetParentWorldSpace() == curWs) {
                         if (auto* doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(curDoorId);
                             doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted()) {
                             stillValidState = true;
@@ -1079,9 +1079,9 @@ namespace OSF::Seamless
                     }
                 } else if (homeShip && !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
                            static_cast<bool>(homeShip->Get3D(false)) &&
-                           !Engine::IsSpaceshipRefLanded(homeShip.get()) &&
-                           Engine::IsSpaceshipRefDocked(homeShip.get()) &&
-                           Engine::IsRefInSpace(homeShip.get(), true)) {
+                           !homeShip->IsSpaceshipLanded() &&
+                           homeShip->IsSpaceshipDocked() &&
+                           homeShip->IsInSpace(true)) {
                     auto* const partner = Engine::GetDockedPartnerShipRef(homeShip.get());
                     const bool  shipMatches =
                         (curKind == ShipApproachPreMountKind::kDockedBoardPartner)
@@ -1193,11 +1193,11 @@ namespace OSF::Seamless
         const bool wantHorizApproach = cfg.ship.horizontalBayWalkThrough && cfg.ship.horizontalBayApproachPreMount;
         if (playerCellKind == InteriorCellKind::kNotInterior &&
             cfg.ship.landedEnabled && (wantVertApproach || wantHorizApproach)) {
-            if (!Engine::IsSpaceshipRefLanded(hs) || Engine::IsSpaceshipRefDocked(hs) || Engine::IsRefInSpace(hs, true)) {
+            if (!hs->IsSpaceshipLanded() || hs->IsSpaceshipDocked() || hs->IsInSpace(true)) {
                 return;
             }
             auto* const playerWs = player->parentCell->cellWorldspace;
-            if (!playerWs || Engine::GetRefParentWorldSpaceSafe(hs) != playerWs) {
+            if (!playerWs || hs->GetParentWorldSpace() != playerWs) {
                 return;
             }
             if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), cfg.ship.approachPreMountRadiusMeters + 60.0f)) {
@@ -1296,7 +1296,7 @@ namespace OSF::Seamless
         if ((playerCellKind == InteriorCellKind::kSpaceshipInterior ||
              playerCellKind == InteriorCellKind::kStandardInterior) &&
             cfg.ship.dockedEnabled && cfg.ship.dockedApproachPreMount) {
-            if (Engine::IsSpaceshipRefLanded(hs) || !Engine::IsSpaceshipRefDocked(hs) || !Engine::IsRefInSpace(hs, true)) {
+            if (hs->IsSpaceshipLanded() || !hs->IsSpaceshipDocked() || !hs->IsInSpace(true)) {
                 return;
             }
             auto* const partner = Engine::GetDockedPartnerShipRef(hs);
@@ -1311,7 +1311,7 @@ namespace OSF::Seamless
                 srcShip = srcShipStrong.get();
             }
             if (!srcShip) {
-                srcShip = Engine::GetActorSpaceshipRef(player, true);
+                srcShip = player->GetSpaceship(true);
             }
 
             ShipApproachPreMountKind kind = ShipApproachPreMountKind::kNone;

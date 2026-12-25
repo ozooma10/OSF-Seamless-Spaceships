@@ -63,9 +63,9 @@ namespace OSF::Seamless
             if (shipFormId == 0u) {
                 return true;
             }
-            const auto* const ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId);
+            auto* const ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId);
             return ship && !ship->IsDisabled() && !ship->IsDeleted() &&
-                   Engine::IsSpaceshipRefLanded(ship) && !Engine::IsRefInSpace(ship, true);
+                   ship->IsSpaceshipLanded() && !ship->IsInSpace(true);
         }
 
         // Doors and bay hulls whose collision is off because the player has to walk through where they stand.
@@ -610,7 +610,7 @@ namespace OSF::Seamless
 
             if (step.action == WalkThroughAction::kCommit) {
                 const auto  pRot = player->GetAngle();
-                const float pPitch = Engine::GetActorPitch(player);
+                const float pPitch = player->GetAimPitch();
 
                 const auto arrival = ComputeContinuousArrival(
                     snap.frame,
@@ -836,7 +836,7 @@ namespace OSF::Seamless
                 if (ret.commit) {
                     if (void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorBRef); openCloseSelf) {
                         const auto  pRot = player->GetAngle();
-                        const float pPitch = Engine::GetActorPitch(player);
+                        const float pPitch = player->GetAimPitch();
 
                         const auto arrival = ComputeContinuousArrival(
                             snap.flippedFrame,
