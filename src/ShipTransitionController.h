@@ -50,7 +50,7 @@ namespace OSF::Seamless
         void               ShowArrivalDoorOnceOpen();
         void ServiceDeferredTravelAutosave(double nowMs);
         [[nodiscard]] bool IsInMenuOrLoading() const;
-        // Closing a door on the player shoves them through it and under the floor, and the save would keep them there.
+        // Before a save, which would keep the player under the floor if the door were closed on them
         void StepOutOfOpenBay();
         void SnapCloseAllOpenBayDoorsForSave(const char* reason);
 

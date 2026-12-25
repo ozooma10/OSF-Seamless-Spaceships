@@ -47,6 +47,26 @@ namespace OSF::Seamless
             return pos;
         }
 
+        // Closing a door on the player shoves them through it and under the floor. Call this before closing one at once.
+        void MoveOutOfDoorway(RE::PlayerCharacter& player, const DoorwayFrame& frame)
+        {
+            const auto pos = player.GetPosition();
+            if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z }, ConfigManager::GetSingleton().Get().walkThrough)) {
+                (void)Engine::SetPlayerPositionSafe(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
+            }
+        }
+
+        // The game says no as soon as a ship starts to take off, before it has moved.
+        [[nodiscard]] bool IsShipStillLanded(std::uint32_t shipFormId)
+        {
+            if (shipFormId == 0u) {
+                return true;
+            }
+            const auto* const ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId);
+            return ship && !ship->IsDisabled() && !ship->IsDeleted() &&
+                   Engine::IsSpaceshipRefLanded(ship) && !Engine::IsRefInSpace(ship, true);
+        }
+
         // Doors and bay hulls whose collision is off because the player has to walk through where they stand.
         class PassableRefs
         {
@@ -512,16 +532,12 @@ namespace OSF::Seamless
             snap = m_walkThrough;
         }
 
-        const bool shipStillLanded =
-            snap.shipFormId == 0u ||
-            [&]() {
-                auto* shipRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.shipFormId);
-                return shipRef && !shipRef->IsDisabled() && !shipRef->IsDeleted() &&
-                       Engine::IsSpaceshipRefLanded(shipRef) && !Engine::IsRefInSpace(shipRef, true);
-            }();
+        const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
+        const bool playerOnThisSide =
+            main && !main->quitGame && !main->resetGame && player && player->parentCell &&
+            player->parentCell->GetFormID() == snap.sourceCellFormId;
 
-        if (!main || main->quitGame || main->resetGame || !player || !player->parentCell ||
-            player->parentCell->GetFormID() != snap.sourceCellFormId || !shipStillLanded) {
+        if (!playerOnThisSide || !shipStillLanded) {
             {
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
@@ -678,6 +694,9 @@ namespace OSF::Seamless
                 m_suppressedStaleHandleOpenDoorId = doorToClose->GetFormID();
                 m_suppressedStaleHandleOpenUntilMs = nowMs + 3500.0;
             }
+            if (closeInstant && playerOnThisSide) {
+                MoveOutOfDoorway(*player, snap.frame);
+            }
             SnapCloseDoorRef(doorToClose, closeInstant, playCloseSfx);
         }
 
@@ -736,20 +755,13 @@ namespace OSF::Seamless
             snap = m_arrivalDoor;
         }
 
-        const bool shipStillLanded =
-            snap.shipFormId == 0u ||
-            [&]() {
-                auto* shipRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.shipFormId);
-                return shipRef && !shipRef->IsDisabled() && !shipRef->IsDeleted() &&
-                       Engine::IsSpaceshipRefLanded(shipRef) && !Engine::IsRefInSpace(shipRef, true);
-            }();
-
-        const bool playerLeftTarget =
-            !main || main->quitGame || main->resetGame || !player || !player->parentCell || !shipStillLanded ||
+        const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
+        const bool playerOnThisSide =
+            main && !main->quitGame && !main->resetGame && player && player->parentCell &&
             (snap.isExterior
-                 ? (player->parentCell->IsInterior() || !player->parentCell->cellWorldspace ||
-                    player->parentCell->cellWorldspace->GetFormID() != snap.worldSpaceFormId)
-                 : (player->parentCell->GetFormID() != snap.cellFormId));
+                 ? (!player->parentCell->IsInterior() && player->parentCell->cellWorldspace &&
+                    player->parentCell->cellWorldspace->GetFormID() == snap.worldSpaceFormId)
+                 : (player->parentCell->GetFormID() == snap.cellFormId));
 
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
@@ -772,7 +784,7 @@ namespace OSF::Seamless
             std::uint32_t      shipCellFormId{ 0 };
         } revCommit{};
 
-        if (playerLeftTarget) {
+        if (!playerOnThisSide || !shipStillLanded) {
             std::scoped_lock lock{ m_stateMutex };
             if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                 if (!shipStillLanded) {
@@ -954,6 +966,9 @@ namespace OSF::Seamless
             g_passableRefs.Remove(snap.doorFormId);
         }
         if (doorToClose) {
+            if (closeInstant && playerOnThisSide) {
+                MoveOutOfDoorway(*player, snap.flippedFrame);
+            }
             SnapCloseDoorRef(doorToClose, closeInstant, !closeInstant);
         }
         if (detachShipOnClose) {
@@ -1018,13 +1033,8 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_stateMutex };
             frame = m_walkThrough.active ? m_walkThrough.frame : m_arrivalDoor.active ? m_arrivalDoor.flippedFrame : DoorwayFrame{};
         }
-        auto* const player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !frame.valid) {
-            return;
-        }
-        const auto pos = player->GetPosition();
-        if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z }, ConfigManager::GetSingleton().Get().walkThrough)) {
-            (void)Engine::SetPlayerPositionSafe(player, RE::NiPoint3{ clear->x, clear->y, clear->z });
+        if (auto* const player = RE::PlayerCharacter::GetSingleton()) {
+            MoveOutOfDoorway(*player, frame);
         }
     }
 
