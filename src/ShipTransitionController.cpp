@@ -1064,8 +1064,8 @@ namespace OSF::Seamless
             {
                 auto& ctrl = GetSingleton();
                 auto* player = RE::PlayerCharacter::GetSingleton();
-                auto* doorRef = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView))) ? params->doorRef : nullptr;
-                auto* activator = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView))) ? params->activator : nullptr;
+                auto* doorRef = params ? params->doorRef : nullptr;
+                auto* activator = params ? params->activator : nullptr;
 
                 // 1. Suppress NPC activation of bay doors currently held open for walk-through or return view.
                 if (doorRef && activator && player && activator != player) {
@@ -1193,9 +1193,7 @@ namespace OSF::Seamless
                 };
                 static_assert(sizeof(IAnimGraphComponentView) == 0x38);
 
-                if (comp && holder &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(comp), sizeof(IAnimGraphComponentView)) &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(holder), sizeof(std::uintptr_t))) {
+                if (comp && holder) {
                     const auto* src = reinterpret_cast<const IAnimGraphComponentView*>(comp);
                     const char* pathStr = src->graphPath.c_str();
                     const char* redirected = (pathStr && pathStr[0] != '\0') ? ResolveRedirectedShipDoorGraphPath(pathStr) : nullptr;
@@ -1227,7 +1225,7 @@ namespace OSF::Seamless
             {
                 auto& ctrl = GetSingleton();
 
-                if (localReq && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView))) {
+                if (localReq) {
                     std::uint32_t scopedDockedDoorId = 0u;
                     bool          scopedDockedAutosave = true;
                     const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(
@@ -1337,9 +1335,7 @@ namespace OSF::Seamless
                 auto& ctrl = GetSingleton();
                 if (ctrl.m_shipExteriorExitInFlight.load(std::memory_order_acquire) &&
                     ctx != nullptr &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx), sizeof(Engine::ForceLoadingScreenCtx)) &&
                     ctx->localReq != nullptr &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx->localReq), sizeof(Engine::TeleportRequestView)) &&
                     ctx->localReq->skipLoadingScreen != 0u &&
                     ctx->localReq->interiorCell == nullptr) {
                     Engine::WriteGlobalSkipLoadingScreen(1u);

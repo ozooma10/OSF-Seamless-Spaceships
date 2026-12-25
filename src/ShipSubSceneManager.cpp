@@ -1367,7 +1367,6 @@ namespace OSF::Seamless
 
                 if (cfg.enabled &&
                     localReq != nullptr &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
                     localReq->worldSpace == nullptr &&
                     localReq->interiorCell != nullptr &&
                     localReq->skipLoadingScreen == 0u) {
@@ -1413,7 +1412,6 @@ namespace OSF::Seamless
 
                 if (cfg.enabled &&
                     localReq != nullptr &&
-                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
                     localReq->worldSpace != nullptr &&
                     localReq->interiorCell == nullptr &&
                     localReq->skipLoadingScreen == 0u) {
