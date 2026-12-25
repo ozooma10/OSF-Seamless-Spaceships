@@ -20,7 +20,7 @@ void TestConfigParsingAndClamping()
         "\n"
         "[Ship]\n"
         "bLandedShipTransitions = 0\n"
-        "bLandedHomeShipOnly = 0\n"
+        "bLandedHomeShipOnly = 1\n"
         "bLandedCockpitBoard = 0\n"
         "bLandedCockpitExit = 0\n"
         "bDockedShipTransitions = 0\n"
@@ -49,7 +49,7 @@ void TestConfigParsingAndClamping()
     CHECK(!cfg.instantVisualSnap);
     CHECK(!cfg.blendLighting);
     CHECK(!cfg.ship.landedEnabled);
-    CHECK(!cfg.ship.homeShipOnly);
+    CHECK(cfg.ship.homeShipOnly);
     CHECK(!cfg.ship.landedCockpitBoard);
     CHECK(!cfg.ship.landedCockpitExit);
     CHECK(!cfg.ship.dockedEnabled);

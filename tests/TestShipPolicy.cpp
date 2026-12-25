@@ -115,10 +115,10 @@ void TestLandedShipEligibility()
 
         p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
         p.shipIsPlayerHomeShip = false;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kNotOwnedHomeShip);
-        auto nonHomeCfg = cfg;
-        nonHomeCfg.homeShipOnly = false;
-        CHECK(EvaluateLandedShipEligibility(p, nonHomeCfg).eligible);
+        CHECK(EvaluateLandedShipEligibility(p, cfg).eligible);
+        auto homeOnlyCfg = cfg;
+        homeOnlyCfg.homeShipOnly = true;
+        CHECK(EvaluateLandedShipEligibility(p, homeOnlyCfg).reason == ShipRejectReason::kNotOwnedHomeShip);
 
         p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
         p.shipInSpace = true;

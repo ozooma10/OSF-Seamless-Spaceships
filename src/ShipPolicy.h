@@ -60,7 +60,7 @@ namespace OSF::Seamless
     struct ShipTransitionConfig
     {
         bool          landedEnabled{ true };
-        bool          homeShipOnly{ true };
+        bool          homeShipOnly{ false };
         bool          landedCockpitBoard{ true };
         bool          landedCockpitExit{ true };
         bool          dockedEnabled{ true };

@@ -1,12 +1,13 @@
 # OSF Seamless Spaceships
 
-A Starfield SFSE plugin that lets you board and leave your ship without a loading screen.
+A Starfield SFSE plugin that lets you board and leave ships without a loading screen.
 
 ## What it does
 
-- **Landed ship:** board, leave, and go straight to or from the cockpit with no fade and no loading screen.
-- **Walk-in landing bays:** the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into your ship.
+- **Landed ships:** board and leave with no fade and no loading screen, whether the ship is yours or not. The same goes for the ways straight to and from the cockpit.
+- **Walk-in landing bays:** the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
 - **Docked ships and starstations:** go through the airlock, or from cockpit to cockpit, with no loading screen.
+- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at ladder hatches and airlocks. Loading them earlier would start their boarding encounter before you are aboard.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
 ## Requirements

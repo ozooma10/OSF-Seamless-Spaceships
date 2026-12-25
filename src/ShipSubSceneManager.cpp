@@ -370,7 +370,7 @@ namespace OSF::Seamless
         }
         const auto playerKind = Engine::ClassifyInteriorCell(player->parentCell);
 
-        // Case 1: Landed home ship BoardDoor (Exterior -> SpaceshipInterior)
+        // Case 1: Landed ship BoardDoor (Exterior -> SpaceshipInterior)
         if (playerKind == InteriorCellKind::kNotInterior &&
             !info.isExteriorDest &&
             info.destCellKind == InteriorCellKind::kSpaceshipInterior) {
@@ -384,7 +384,7 @@ namespace OSF::Seamless
             return out;
         }
 
-        // Case 2: Landed home ship ExitDoor (SpaceshipInterior -> Exterior / SpaceshipExterior)
+        // Case 2: Landed ship ExitDoor (SpaceshipInterior -> Exterior / SpaceshipExterior)
         if (playerKind == InteriorCellKind::kSpaceshipInterior && info.isExteriorDest) {
             out.isShipCandidate = true;
             out.direction = ShipTransitionDirection::kExitDoor;
