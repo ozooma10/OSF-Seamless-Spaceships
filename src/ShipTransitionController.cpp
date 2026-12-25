@@ -4,7 +4,7 @@
 #include "CompanionArrival.h"
 #include "Config.h"
 #include "LightingBlend.h"
-#include "Locomotion.h"
+#include "OSF/LocomotionAPI.h"
 #include "ShipSubSceneManager.h"
 #include "VisualSnap.h"
 
@@ -20,7 +20,6 @@ namespace OSF::Seamless
     {
         constexpr float         kDoorLeafClearMeters = 1.30f;
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
-        constexpr std::uint32_t kKeepSpeedMs = 250u;           // OSF Locomotion only needs the next frame it moves the player
 
         bool g_walksThrough{ false };  // while a move is one that the player makes on foot
 
@@ -29,6 +28,28 @@ namespace OSF::Seamless
             Vec3 velocity = Engine::GetActorVelocity(*player).value_or(Vec3{});
             velocity.z = 0.0f;
             return velocity;
+        }
+
+        // OSF Locomotion, where installed, owns the player's walking speed. A ship's interior has coordinates of its own, so
+        // to it a crossing looks like a teleport. It would stop the player, who then takes half a second to get back up to
+        // speed. It exports its API at kPostPostDataLoad and the first answer is kept, so do not call this earlier.
+        void KeepWalkingSpeed(const Vec3& velocity)
+        {
+            constexpr std::uint32_t kKeepSpeedMs = 250u;  // it only needs the next frame it moves the player
+
+            static const auto* const locomotion = []() -> const OSFLocomotionAPIv1* {
+                const HMODULE module = ::GetModuleHandleW(L"OSF Locomotion.dll");
+                if (!module) {
+                    return nullptr;
+                }
+                const auto request = reinterpret_cast<OSF_RequestLocomotionAPI_t>(
+                    ::GetProcAddress(module, "OSF_RequestLocomotionAPI"));
+                const auto* const api = request ? request(OSF_LOCOMOTION_API_VERSION_1) : nullptr;
+                return OSF_IsLocomotionAPIv1(api) ? api : nullptr;
+            }();
+            if (locomotion) {
+                locomotion->NotifyTeleportCarry(velocity.x, velocity.y, 1u, kKeepSpeedMs);
+            }
         }
 
         // Returns where the player stands afterwards. Without it they would cross below the cabin's floor.
@@ -1902,10 +1923,8 @@ namespace OSF::Seamless
                 // The game's floor check can still leave the player a little above the target, and in front of a door that
                 // stayed shut the target is another one.
                 (void)Engine::SetPlayerPositionSafe(player, RE::NiPoint3{ target.x, target.y, target.z });
-                if (const auto* const locomotion = GetLocomotion(); locomotion && doneCommit.openedDoorB) {
-                    // A ship's interior has coordinates of its own, so to OSF Locomotion this looks like a teleport. It
-                    // would stop the player, who then takes half a second to get back up to speed.
-                    locomotion->NotifyTeleportCarry(crossing.walkingVelocity.x, crossing.walkingVelocity.y, 1u, kKeepSpeedMs);
+                if (doneCommit.openedDoorB) {
+                    KeepWalkingSpeed(crossing.walkingVelocity);
                 }
                 REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
                     crossing.isBoard ? "BoardDoor" : "ExitDoor", crossing.frame.atSeam, target.x, target.y, target.z,
