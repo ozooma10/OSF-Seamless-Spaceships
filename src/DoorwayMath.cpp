@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 
 namespace OSF::Seamless
 {
@@ -74,13 +73,11 @@ namespace OSF::Seamless
             float        doorRotZ,
             Vec3         interiorSidePoint,
             Vec2&        outNormal,
-            float&       outBestDot,
             DoorThinAxis thinAxis,
             bool         hasExpectedOutwardYaw,
             float        expectedOutwardYaw) noexcept
         {
             outNormal = Vec2{};
-            outBestDot = 0.0f;
 
             if (!IsFiniteVec3(doorPos) || !IsFiniteVec3(interiorSidePoint) || !std::isfinite(doorRotZ)) {
                 return false;
@@ -155,7 +152,6 @@ namespace OSF::Seamless
             }
 
             outNormal = bestAxis;
-            outBestDot = bestDot;
             return true;
         }
     }
@@ -209,25 +205,25 @@ namespace OSF::Seamless
         // - ExSm (Stroud Stability Pro): width 1.71 m, thin axis LocalX, planeOffset=+0.639 m
         // The two exterior ones are each used by a single bay design, which fixes their distance to the seam.
         case 0x001721E1u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_LoadExterior
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f, 2.40f, 2.50f, -0.60f, 0.09f };
+            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f, -0.60f, 0.09f };
         case 0x001FCA00u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_Load
         case 0x000F009Du:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExLg_Door01_Load
         case 0x0021A34Fu:  // ShpGenIntPerSmWallMid_ExLg_Door01_Load
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f, 2.40f, 2.50f };
+            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f };
 
         case 0x0016C025u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_LoadExterior
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f, 1.71f, 2.69f, -0.20f, 0.01f };
+            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f, -0.20f, 0.01f };
         case 0x001FCA01u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_Load
         case 0x000F009Eu:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExSm_Door01_Load
         case 0x0021A34Eu:  // ShpGenIntPerSmWallMid_ExSm_Door01_Load
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f, 1.71f, 2.69f };
+            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f };
 
         // Vertical floor/ceiling ladder hatches (thin axis LocalZ; blacklisted for horizontal doorway walk-through)
         case 0x00144F85u:  // ShipFloorLoadHatch
         case 0x00144F86u:  // ShipExtDoor_ShipCeilingLoadHatch
         case 0x00009CF4u:  // ShipDockingHatchCeiling01
         case 0x00205AA6u:  // ShipDockingHatchFloor
-            return DoorArchetypeInfo{ true, DoorThinAxis::kLocalZ, 0.0f, 1.50f, 1.50f };
+            return DoorArchetypeInfo{ true, DoorThinAxis::kLocalZ };
 
         // Blacklisted: lift/legacy hatches, static-plug dockers, Starborn special portals
         case 0x00051CE8u:  // ShipLDDoorFloor01
@@ -241,7 +237,7 @@ namespace OSF::Seamless
         case 0x003DA141u:  // StarbornShipInt_Door02_Load01
         case 0x003DA13Fu:  // StarbornShipInt_Door01_Load01
         case 0x0003EEA7u:  // StarbornTempleDoor_04
-            return DoorArchetypeInfo{ true, DoorThinAxis::kAny, 0.0f, 0.0f, 0.0f };
+            return DoorArchetypeInfo{ true, DoorThinAxis::kAny };
 
         default:
             return DoorArchetypeInfo{};
@@ -271,19 +267,17 @@ namespace OSF::Seamless
         const Vec3 shiftedPosA = OffsetAlongThinAxis(doorA, doorA.archetype.planeOffsetLocal);
         const Vec3 shiftedPosB = OffsetAlongThinAxis(doorB, doorB.archetype.planeOffsetLocal);
 
-        Vec2  nAIn{};
-        float dotA = 0.0f;
+        Vec2 nAIn{};
         if (!ComputeSnappedDoorNormal(
                 shiftedPosA, doorA.rot.z, doorA.interiorSidePoint,
-                nAIn, dotA, doorA.archetype.thinAxis, doorA.hasExpectedOutwardYaw, doorA.expectedOutwardYaw)) {
+                nAIn, doorA.archetype.thinAxis, doorA.hasExpectedOutwardYaw, doorA.expectedOutwardYaw)) {
             return frame;
         }
 
-        Vec2  nBIn{};
-        float dotB = 0.0f;
+        Vec2 nBIn{};
         if (!ComputeSnappedDoorNormal(
                 shiftedPosB, doorB.rot.z, doorB.interiorSidePoint,
-                nBIn, dotB, doorB.archetype.thinAxis, doorB.hasExpectedOutwardYaw, doorB.expectedOutwardYaw)) {
+                nBIn, doorB.archetype.thinAxis, doorB.hasExpectedOutwardYaw, doorB.expectedOutwardYaw)) {
             return frame;
         }
 
@@ -293,17 +287,13 @@ namespace OSF::Seamless
 
         frame.valid = true;
         frame.doorAPos = shiftedPosA;
-        frame.doorARotZ = doorA.rot.z;
         frame.doorBPos = shiftedPosB;
-        frame.doorBRotZ = doorB.rot.z;
         frame.nAIn = nAIn;
         frame.nAOut = nAOut;
         frame.rightA = RightOf(nAOut);
         frame.nBIn = nBIn;
         frame.rightB = RightOf(nBIn);
         frame.deltaYawRad = WrapAnglePi(yawBIn - yawAOut);
-        frame.axisAlignDotA = dotA;
-        frame.axisAlignDotB = dotB;
         return frame;
     }
 
@@ -365,17 +355,13 @@ namespace OSF::Seamless
         const Vec2 newNBIn = frame.nAIn;
         out.valid = true;
         out.doorAPos = frame.doorBPos;
-        out.doorARotZ = frame.doorBRotZ;
         out.doorBPos = frame.doorAPos;
-        out.doorBRotZ = frame.doorARotZ;
         out.nAIn = newNAIn;
         out.nAOut = newNAOut;
         out.rightA = RightOf(newNAOut);
         out.nBIn = newNBIn;
         out.rightB = RightOf(newNBIn);
         out.deltaYawRad = WrapAnglePi(Forward2DToYaw(newNBIn) - Forward2DToYaw(newNAOut));
-        out.axisAlignDotA = frame.axisAlignDotB;
-        out.axisAlignDotB = frame.axisAlignDotA;
         out.atSeam = frame.atSeam;
         return out;
     }

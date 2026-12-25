@@ -25,7 +25,6 @@ target("OSF Seamless Spaceships")
     add_includedirs("src", "include")
     set_pcxxheader("src/pch.h")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '"')
-    add_syslinks("psapi", "shell32", "ole32", "winmm")
 
     -- CommonLibSF otherwise runs `xmake install` after every relink, which would overwrite a customized INI.
     set_values("commonlib.plugin.install", false)

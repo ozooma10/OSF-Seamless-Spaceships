@@ -12,13 +12,11 @@ void TestDoorwayFrameAndSampling()
     const auto taiyoExt = GetShipDoorArchetypeGeometry(0x001721E1u);
     CHECK(taiyoExt.thinAxis == DoorThinAxis::kLocalY);
     CHECK(!taiyoExt.blacklisted);
-    CHECK(Near(taiyoExt.apertureWidth, 2.40f));
     CHECK(Near(taiyoExt.planeOffsetLocal, 0.570f));
 
     const auto stroudExt = GetShipDoorArchetypeGeometry(0x0016C025u);
     CHECK(stroudExt.thinAxis == DoorThinAxis::kLocalX);
     CHECK(!stroudExt.blacklisted);
-    CHECK(Near(stroudExt.apertureWidth, 1.71f));
     CHECK(Near(stroudExt.planeOffsetLocal, 0.639f));
 
     // Straight-through Taiyo doorway: leaf plane shifts +0.570 m along LocalY (+Y)

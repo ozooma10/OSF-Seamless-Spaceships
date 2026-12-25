@@ -112,10 +112,7 @@ namespace OSF::Seamless
         void RestoreStroudBayHull(const char* reason);
 
         // Core transition commit orchestrator
-        bool HandlePositionPlayer(
-            RE::PlayerCharacter* player,
-            bool (*origFn)(RE::PlayerCharacter*),
-            const char* callerTag);
+        bool HandlePositionPlayer(RE::PlayerCharacter* player, bool (*origFn)(RE::PlayerCharacter*));
 
         // Hook thunks
         static bool Hook_DoorActivate(void* doorBase, Engine::DoorActivateParamsView* params);

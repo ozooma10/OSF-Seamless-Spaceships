@@ -647,8 +647,6 @@ namespace OSF::Seamless::Engine
                 if (std::fabs(sc - 1.0f) > 0.01f) {
                     arch.planeOffsetLocal *= sc;
                     arch.seamOffsetLocal *= sc;
-                    arch.apertureWidth *= sc;
-                    arch.apertureHeight *= sc;
                 }
             }
             return arch;

@@ -55,9 +55,7 @@ namespace OSF::Seamless
             ShipRejectReason        rejectReason{ ShipRejectReason::kDisabled };
             std::uint32_t           shipHandle{ 0 };
             std::uint32_t           shipFormId{ 0 };
-            std::uint32_t           shipCellFormId{ 0 };
             RE::TESWorldSpace*      resolvedWs{ nullptr };
-            RE::NiPoint3            resolvedPos{};
         };
 
         struct ShipWalkThroughContext
@@ -67,9 +65,6 @@ namespace OSF::Seamless
             bool                        isExit{ false };
             std::uint32_t               shipHandle{ 0 };
             std::uint32_t               shipFormId{ 0 };
-            std::uint32_t               shipCellFormId{ 0 };
-            std::uint32_t               linkedDoorFormId{ 0 };
-            std::uint32_t               linkedDoorBaseFormId{ 0 };
             RE::TESWorldSpace*          resolvedWs{ nullptr };
             ShipWalkThroughRejectReason rejectReason{ ShipWalkThroughRejectReason::kDisabledByConfig };
         };
@@ -89,10 +84,6 @@ namespace OSF::Seamless
             std::uint32_t      shipHandle,
             std::uint32_t      shipFormId,
             RE::TESObjectCELL* shipInteriorCell);
-        [[nodiscard]] bool TryPreMountForBayWalkThrough(
-            std::uint32_t      shipHandle,
-            std::uint32_t      shipFormId,
-            RE::TESObjectCELL* shipInteriorCell);
         bool               DemoteToApproachOrDetach(
             std::uint32_t doorFormId,
             const char*   reason,
@@ -101,9 +92,7 @@ namespace OSF::Seamless
             std::uint32_t shipHandle,
             std::uint32_t shipFormId,
             std::uint32_t shipCellFormId) noexcept;
-        [[nodiscard]] bool ConsumeExitReturnBayRetained(
-            std::uint32_t& outShipFormId,
-            std::uint32_t& outShipCellFormId) noexcept;
+        [[nodiscard]] bool ConsumeExitReturnBayRetained() noexcept;
         void               OnShipBoardCommitComplete(std::uint32_t shipCellFormId) noexcept;
         bool               DetachManagedSubSceneIfNeeded(const char* reason);
         [[nodiscard]] bool HasAnyManagedSubScene() const noexcept;
@@ -141,7 +130,6 @@ namespace OSF::Seamless
             std::uint32_t         shipFormId{ 0 };
             std::uint32_t         shipCellFormId{ 0 };
             RE::TESWorldSpace*    resolvedWs{ nullptr };
-            RE::NiPoint3          resolvedPos{};
         };
 
         struct LiveDockedProbeContext
@@ -149,7 +137,6 @@ namespace OSF::Seamless
             ShipEligibilityResult result{};
             std::uint32_t         homeShipFormId{ 0 };
             std::uint32_t         partnerShipFormId{ 0 };
-            std::uint32_t         sourceCellFormId{ 0 };
             std::uint32_t         destCellFormId{ 0 };
         };
 
@@ -201,8 +188,6 @@ namespace OSF::Seamless
         double        m_deferExitDetachArmedMs{ 0.0 };
 
         bool          m_exitReturnRetainedLast{ false };
-        std::uint32_t m_exitReturnRetainedShipFormId{ 0 };
-        std::uint32_t m_exitReturnRetainedCellFormId{ 0 };
 
         // Approach checks run ten times a second and remember the door they found (game thread only)
         double                   m_lastApproachEvalMs{ 0.0 };

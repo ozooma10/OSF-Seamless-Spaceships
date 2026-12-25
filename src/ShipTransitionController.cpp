@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <format>
 #include <utility>
 
 namespace OSF::Seamless
@@ -808,7 +807,7 @@ namespace OSF::Seamless
                     Vec3{ pPos.x, pPos.y, pPos.z },
                     Vec3{ pPitch, pRot.y, pRot.z });
                 const auto walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(player), snap.frame.deltaYawRad);
-                const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot(player);
+                const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot();
 
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
@@ -1048,7 +1047,7 @@ namespace OSF::Seamless
                             Vec3{ pPos.x, pPos.y, pPos.z },
                             Vec3{ pPitch, pRot.y, pRot.z });
                         const auto walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(player), snap.flippedFrame.deltaYawRad);
-                        const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot(player);
+                        const auto camSnap = Engine::CaptureThirdPersonCameraSnapshot();
 
                         std::scoped_lock lock{ m_stateMutex };
                         if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
@@ -1593,12 +1592,12 @@ namespace OSF::Seamless
 
     bool ShipTransitionController::Hook_PositionPlayerCaller1(RE::PlayerCharacter* player)
     {
-        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer1, "MainCaller1");
+        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer1);
     }
 
     bool ShipTransitionController::Hook_PositionPlayerCaller2(RE::PlayerCharacter* player)
     {
-        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer2, "MainCaller2");
+        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer2);
     }
 
     void ShipTransitionController::Hook_PosPlayerForceLoadExt(Engine::ForceLoadingScreenCtx* ctx)
@@ -1621,8 +1620,7 @@ namespace OSF::Seamless
 
     bool ShipTransitionController::HandlePositionPlayer(
         RE::PlayerCharacter* player,
-        bool (*origFn)(RE::PlayerCharacter*),
-        const char*)
+        bool (*origFn)(RE::PlayerCharacter*))
     {
         const double startMs = Engine::NowMs();
         const auto   cfg = ConfigManager::GetSingleton().Snapshot();
@@ -1962,10 +1960,7 @@ namespace OSF::Seamless
         }
 
         if (isExitWt && doorBId != 0u) {
-            std::uint32_t retainedShipId = 0u;
-            std::uint32_t retainedCellId = 0u;
-            const bool    shipReturnRetained =
-                ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained(retainedShipId, retainedCellId);
+            const bool shipReturnRetained = ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained();
 
             bool          openedB = false;
             std::uint32_t culledDoorA = 0u;

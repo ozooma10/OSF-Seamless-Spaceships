@@ -376,7 +376,6 @@ namespace OSF::Seamless::Engine
         float        freeRotX{ 0.0f };
         float        freeRotY{ 0.0f };
         float        collisionDistFrac{ 1.0f };
-        float        lookPitch{ 0.0f };
         std::uint8_t freeRotEnabled{ 0 };
         std::uint8_t holsteredAbsYaw{ 0 };
         Vec3         prevCamWorldPos{};
@@ -460,7 +459,7 @@ namespace OSF::Seamless::Engine
 
     // Camera continuity
     [[nodiscard]] float                     GetActorPitch(RE::Actor* actor) noexcept;
-    [[nodiscard]] ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot(RE::PlayerCharacter* player) noexcept;
+    [[nodiscard]] ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot() noexcept;
     [[nodiscard]] bool                      SyncThirdPersonCameraForSeamlessArrival(
         RE::PlayerCharacter*             player,
         const ThirdPersonCameraSnapshot* continuousSnap = nullptr,

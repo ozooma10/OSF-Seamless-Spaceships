@@ -476,25 +476,6 @@ namespace OSF::Seamless
         kStarbornSpecial
     };
 
-    [[nodiscard]] constexpr std::string_view ToString(ShipDoorGeometryClass cls) noexcept
-    {
-        switch (cls) {
-        case ShipDoorGeometryClass::kUnknown:
-            return "Unknown";
-        case ShipDoorGeometryClass::kHorizontalLandingBay:
-            return "HorizontalLandingBay";
-        case ShipDoorGeometryClass::kHorizontalOpenableBulkhead:
-            return "HorizontalOpenableBulkhead";
-        case ShipDoorGeometryClass::kStaticPlugDockingDoor:
-            return "StaticPlugDockingDoor";
-        case ShipDoorGeometryClass::kVerticalLadderHatch:
-            return "VerticalLadderHatch";
-        case ShipDoorGeometryClass::kStarbornSpecial:
-            return "StarbornSpecial";
-        }
-        return "Unknown";
-    }
-
     [[nodiscard]] constexpr ShipDoorGeometryClass ClassifyShipDoorGeometry(std::uint32_t baseFormId) noexcept
     {
         switch (baseFormId) {
@@ -620,14 +601,12 @@ namespace OSF::Seamless
         const ShipWalkThroughEligibilityInput& input,
         const ShipTransitionConfig&            cfg) noexcept
     {
+        // Docked airlocks have no corridor that lines up with the other side, so they always stay instant.
         const bool isLandedDoor =
             input.direction == ShipTransitionDirection::kBoardDoor ||
             input.direction == ShipTransitionDirection::kExitDoor;
-        const bool isDockedDoor =
-            input.direction == ShipTransitionDirection::kDockedBoardDoor ||
-            input.direction == ShipTransitionDirection::kDockedReturnDoor;
 
-        if (!input.pluginEnabled || (!isLandedDoor && !isDockedDoor)) {
+        if (!input.pluginEnabled || !isLandedDoor) {
             return { false, ShipWalkThroughRejectReason::kDisabledByConfig };
         }
         if (!cfg.horizontalBayWalkThrough) {
@@ -666,11 +645,6 @@ namespace OSF::Seamless
                  clsB == ShipDoorGeometryClass::kStarbornSpecial)
                     ? ShipWalkThroughRejectReason::kAsymmetricPartnerDoor
                     : ShipWalkThroughRejectReason::kUnknownOrUnsupportedDoorGeometry };
-        }
-
-        // Docked airlocks in space lack MainWorld aligned corridors; always stay on instant handoff.
-        if (isDockedDoor) {
-            return { false, ShipWalkThroughRejectReason::kUnknownOrUnsupportedDoorGeometry };
         }
 
         if (input.direction == ShipTransitionDirection::kBoardDoor && !input.shipSubSceneAlreadyMounted) {

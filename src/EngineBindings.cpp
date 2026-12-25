@@ -595,10 +595,9 @@ namespace OSF::Seamless::Engine
         return std::isfinite(pitch) ? pitch : 0.0f;
     }
 
-    ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot(RE::PlayerCharacter* player) noexcept
+    ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot() noexcept
     {
         ThirdPersonCameraSnapshot snap{};
-        snap.lookPitch = GetActorPitch(player);
         const std::uintptr_t state = ResolveActiveThirdPersonState();
         if (state == 0u) {
             return snap;
@@ -616,9 +615,7 @@ namespace OSF::Seamless::Engine
         std::memcpy(&snap.pushOffTarget, reinterpret_cast<const void*>(state + 0x1D8u), sizeof(Vec3));
 
         if (!std::isfinite(snap.currentYaw) || !std::isfinite(snap.targetYaw) || !std::isfinite(snap.collisionDistFrac)) {
-            ThirdPersonCameraSnapshot fallback{};
-            fallback.lookPitch = snap.lookPitch;
-            return fallback;
+            return {};
         }
         if (!std::isfinite(snap.freeRotX)) {
             snap.freeRotX = 0.0f;

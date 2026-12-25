@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace OSF::Seamless
 {
@@ -337,7 +338,6 @@ namespace OSF::Seamless
                 }
             }
             ctx.resolvedWs = targetWs;
-            ctx.resolvedPos = targetPos;
             ProbeExteriorGridForExit(targetWs, targetPos, probe.destGridCellAttached, probe.tesExteriorCenterMatches);
         }
 
@@ -393,7 +393,6 @@ namespace OSF::Seamless
         probe.destIsExterior = doorInfo ? doorInfo->isExteriorDest : (directReq ? (directReq->worldSpace != nullptr) : true);
         probe.sameCell = (sourceCell != nullptr && sourceCell == destCell);
 
-        ctx.sourceCellFormId = sourceCell ? sourceCell->GetFormID() : 0u;
         ctx.destCellFormId = destCell ? destCell->GetFormID() : 0u;
 
         if (doorInfo) {
@@ -497,7 +496,6 @@ namespace OSF::Seamless
             out.rejectReason = ctx.result.reason;
             out.shipHandle = ctx.shipHandle;
             out.shipFormId = ctx.shipFormId;
-            out.shipCellFormId = ctx.shipCellFormId;
             return out;
         }
 
@@ -510,9 +508,7 @@ namespace OSF::Seamless
             out.rejectReason = ctx.result.reason;
             out.shipHandle = ctx.shipHandle;
             out.shipFormId = ctx.shipFormId;
-            out.shipCellFormId = ctx.shipCellFormId;
             out.resolvedWs = ctx.resolvedWs;
-            out.resolvedPos = ctx.resolvedPos;
             return out;
         }
 
@@ -546,7 +542,6 @@ namespace OSF::Seamless
                 out.eligible = ctx.result.eligible;
                 out.rejectReason = ctx.result.reason;
                 out.shipFormId = ctx.homeShipFormId;
-                out.shipCellFormId = ctx.destCellFormId;
                 return out;
             }
         }
@@ -572,15 +567,12 @@ namespace OSF::Seamless
         out.isExit = isExit;
         out.shipHandle = doorEval.shipHandle;
         out.shipFormId = doorEval.shipFormId;
-        out.shipCellFormId = doorEval.shipCellFormId;
         out.resolvedWs = doorEval.resolvedWs;
 
-        if (info.linkedDoorHandle != 0u) {
-            if (auto linkedRef = Engine::ResolveLinkedDoor(info.linkedDoorHandle); linkedRef) {
-                out.linkedDoorFormId = linkedRef->GetFormID();
-                if (const auto base = linkedRef->GetBaseObject(); base) {
-                    out.linkedDoorBaseFormId = base->GetFormID();
-                }
+        std::uint32_t linkedDoorBaseFormId = 0u;
+        if (const auto linkedRef = Engine::ResolveLinkedDoor(info.linkedDoorHandle); linkedRef) {
+            if (const auto base = linkedRef->GetBaseObject(); base) {
+                linkedDoorBaseFormId = base->GetFormID();
             }
         }
 
@@ -594,7 +586,7 @@ namespace OSF::Seamless
         wtIn.subSceneHelpersVerified = m_status.subSceneHelpersVerified;
         wtIn.shipSubSceneAlreadyMounted = subMounted;
         wtIn.doorABaseFormId = info.baseFormId;
-        wtIn.doorBBaseFormId = out.linkedDoorBaseFormId;
+        wtIn.doorBBaseFormId = linkedDoorBaseFormId;
         wtIn.availPhysMB = Engine::QueryAvailablePhysicalMemoryMB();
 
         const auto wtRes = EvaluateShipWalkThroughEligibility(wtIn, cfg.ship);
@@ -685,14 +677,6 @@ namespace OSF::Seamless
         REX::INFO("[Ship] Bay PREMOUNT_OK ship=0x{:08X} cell=0x{:08X} attachMs={:.2f} mountedNow={} freeMB={}",
             shipFormId, cellId, attachMs, mountedNow, availMB);
         return true;
-    }
-
-    bool ShipSubSceneManager::TryPreMountForBayWalkThrough(
-        std::uint32_t      shipHandle,
-        std::uint32_t      shipFormId,
-        RE::TESObjectCELL* shipInteriorCell)
-    {
-        return PromoteOrPreMountForBayHold(shipHandle, shipFormId, shipInteriorCell);
     }
 
     bool ShipSubSceneManager::DemoteToApproachOrDetach(
@@ -815,23 +799,13 @@ namespace OSF::Seamless
         m_deferExitDetachCellFormId = shipCellFormId;
         m_deferExitDetachArmedMs = Engine::NowMs();
         m_exitReturnRetainedLast = false;
-        m_exitReturnRetainedShipFormId = 0u;
-        m_exitReturnRetainedCellFormId = 0u;
     }
 
-    bool ShipSubSceneManager::ConsumeExitReturnBayRetained(
-        std::uint32_t& outShipFormId,
-        std::uint32_t& outShipCellFormId) noexcept
+    bool ShipSubSceneManager::ConsumeExitReturnBayRetained() noexcept
     {
         std::scoped_lock lock{ m_managedMutex };
-        outShipFormId = m_exitReturnRetainedShipFormId;
-        outShipCellFormId = m_exitReturnRetainedCellFormId;
-        const bool retained = m_exitReturnRetainedLast;
-        m_exitReturnRetainedLast = false;
-        m_exitReturnRetainedShipFormId = 0u;
-        m_exitReturnRetainedCellFormId = 0u;
         m_deferExitDetachActive = false;
-        return retained;
+        return std::exchange(m_exitReturnRetainedLast, false);
     }
 
     void ShipSubSceneManager::OnShipBoardCommitComplete(std::uint32_t shipCellFormId) noexcept
@@ -877,8 +851,6 @@ namespace OSF::Seamless
         m_deferExitDetachCellFormId = 0u;
         m_deferExitDetachArmedMs = 0.0;
         m_exitReturnRetainedLast = false;
-        m_exitReturnRetainedShipFormId = 0u;
-        m_exitReturnRetainedCellFormId = 0u;
     }
 
     bool ShipSubSceneManager::DetachManagedSubSceneIfNeeded(const char* reason)
@@ -935,22 +907,6 @@ namespace OSF::Seamless
     {
         m_armedMs.store(nowMs, std::memory_order_relaxed);
         m_armedKind.store(kind, std::memory_order_release);
-        switch (kind) {
-        case ArmedKind::kLandedDoorBoard:
-        case ArmedKind::kLandedCockpitBoard:
-            break;
-        case ArmedKind::kLandedDoorExit:
-        case ArmedKind::kLandedCockpitExit:
-            break;
-        case ArmedKind::kDockedDoorBoard:
-        case ArmedKind::kDockedCockpitBoard:
-            break;
-        case ArmedKind::kDockedDoorReturn:
-        case ArmedKind::kDockedCockpitReturn:
-            break;
-        case ArmedKind::kNone:
-            break;
-        }
     }
 
     bool ShipSubSceneManager::ConsumeArmedForPositionPlayer(ArmedKind& outKind) noexcept
@@ -1541,8 +1497,6 @@ namespace OSF::Seamless
                 self.m_managedShipCellFormId = self.m_deferExitDetachCellFormId;
                 self.m_managedMountedMs = Engine::NowMs();
                 self.m_exitReturnRetainedLast = true;
-                self.m_exitReturnRetainedShipFormId = self.m_managedShipFormId;
-                self.m_exitReturnRetainedCellFormId = self.m_managedShipCellFormId;
                 REX::INFO("[Ship] DEFER_EXIT_DETACH ship=0x{:08X} cell=0x{:08X} (return bay live behind Door B)",
                     self.m_managedShipFormId, self.m_managedShipCellFormId);
                 return;

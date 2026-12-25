@@ -31,8 +31,6 @@ namespace OSF::Seamless
         bool         blacklisted{ false };
         DoorThinAxis thinAxis{ DoorThinAxis::kAny };
         float        planeOffsetLocal{ 0.0f };
-        float        apertureWidth{ 2.0f };
-        float        apertureHeight{ 2.4f };
         // Landing bay doors only: from the door to the seam, where the bay's floor ends and the cabin's begins.
         float        seamOffsetLocal{ 0.0f };
         float        seamFloorLocal{ 0.0f };  // height of that floor above the door, on both sides
@@ -52,17 +50,13 @@ namespace OSF::Seamless
     {
         bool  valid{ false };
         Vec3  doorAPos{};
-        float doorARotZ{ 0.0f };
         Vec3  doorBPos{};
-        float doorBRotZ{ 0.0f };
         Vec2  nAIn{};   // unit 2D normal pointing into Cell A (player side)
         Vec2  nAOut{};  // unit 2D normal pointing through Door A
         Vec2  rightA{};
         Vec2  nBIn{};   // unit 2D normal pointing into Cell B (destination side)
         Vec2  rightB{};
         float deltaYawRad{ 0.0f };
-        float axisAlignDotA{ 0.0f };
-        float axisAlignDotB{ 0.0f };
         bool  atSeam{ false };  // both planes are the same spot on the ship, so crossing does not move the player
     };
 
