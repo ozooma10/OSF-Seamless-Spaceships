@@ -11,8 +11,9 @@
 namespace OSF::Seamless::Engine
 {
     // Verified on Starfield 1.16.244.0 (Steam) with SFSE Address Library v21 (versionlib-1-16-244-0.bin).
-    // On any other version the plugin does nothing. tools/audit-hygiene.py compares the IDs, and what the patched calls and
-    // table slots below lead to, with the game's own files.
+    // The Address Library finds the functions in other versions too, but not the offsets and table slots inside them. A hook only
+    // goes in where there still is a call. tools/audit-hygiene.py compares the IDs, and what the patched calls and table slots
+    // below lead to, with the game's own files.
     namespace IDs
     {
         // Core engine globals, extra data, and teleport lookup
