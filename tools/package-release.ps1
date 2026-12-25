@@ -1,0 +1,62 @@
+# Builds the release archive and checks it:
+#   build/release/OSF-Seamless-Spaceships-v<version>.zip  to publish, with SHA256SUMS.txt next to it
+#   build/symbols/v<version>/                             the matching PDB. Keep it, it is needed to read crash logs.
+param(
+    [switch]$SkipBuild,
+    [switch]$SkipChecks
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$name = 'OSF Seamless Spaceships'
+
+function Invoke-Checked([scriptblock]$Command, [string]$What) {
+    & $Command
+    if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
+}
+
+Push-Location $root
+try {
+    if ((Get-Content -Raw 'xmake.lua') -notmatch 'local version = "([^"]+)"') {
+        throw 'xmake.lua has no version'
+    }
+    $version = $Matches[1]
+
+    # The GPL asks for the source of exactly this build, so it has to be committed.
+    if (git status --porcelain) { throw 'Commit or remove all changes first' }
+
+    if (-not $SkipBuild) {
+        Invoke-Checked { xmake f -m releasedbg -y } 'Configuration'
+        Invoke-Checked { xmake build $name } 'Build'
+    }
+    if (-not $SkipChecks) {
+        Invoke-Checked { xmake test -v } 'Unit tests'
+        Invoke-Checked { python tools/audit-hygiene.py } 'Audit'
+    }
+
+    $built = 'build\windows\x64\releasedbg'
+    $releaseDir = 'build\release'
+    $stage = Join-Path $releaseDir 'stage'
+    $symbols = "build\symbols\v$version"
+    $zip = Join-Path $releaseDir "OSF-Seamless-Spaceships-v$version.zip"
+
+    Remove-Item -Recurse -Force $stage, $zip -ErrorAction Ignore
+    New-Item -ItemType Directory -Force "$stage\SFSE\Plugins", $symbols | Out-Null
+    Copy-Item "$built\$name.dll", "assets\$name.ini" "$stage\SFSE\Plugins"
+    Copy-Item 'README.md', 'LICENSE', 'EXCEPTIONS' $stage
+    Copy-Item "$built\$name.pdb" $symbols
+
+    Compress-Archive -Path "$stage\*" -DestinationPath $zip
+    Remove-Item -Recurse -Force $stage
+
+    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini")
+    $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+    try { $entries = $archive.Entries.FullName -replace '\\', '/' | Where-Object { $_ -notlike '*/' } } finally { $archive.Dispose() }
+    if (Compare-Object $expected $entries) { throw "Unexpected content: $($entries -join ', ')" }
+
+    $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+    "$hash  $(Split-Path -Leaf $zip)" | Set-Content (Join-Path $releaseDir 'SHA256SUMS.txt')
+    Write-Host "Packaged $zip" -ForegroundColor Green
+} finally {
+    Pop-Location
+}
