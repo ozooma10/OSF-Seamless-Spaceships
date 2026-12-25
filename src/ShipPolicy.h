@@ -807,6 +807,12 @@ namespace OSF::Seamless
         bool                     adopt{ false };  // already mounted with no owner: take it over instead of mounting
     };
 
+    // False for a distance that is not a number, which a broken position leads to.
+    [[nodiscard]] constexpr bool IsWithinMeters(float distMeters, float radiusMeters) noexcept
+    {
+        return distMeters >= 0.0f && distMeters <= radiusMeters;
+    }
+
     [[nodiscard]] constexpr float EffectiveShipApproachCancelRadius(
         ShipApproachPreMountKind    kind,
         const ShipTransitionConfig& cfg) noexcept
@@ -887,7 +893,7 @@ namespace OSF::Seamless
         const float triggerRadius = (input.kind == ShipApproachPreMountKind::kDockedBoardPartner)
                                         ? cfg.dockedPartnerPreMountRadiusMeters
                                         : cfg.approachPreMountRadiusMeters;
-        if (input.distMeters < 0.0f || input.distMeters > triggerRadius) {
+        if (!IsWithinMeters(input.distMeters, triggerRadius)) {
             return { false, ShipApproachRejectReason::kOutOfTriggerRadius };
         }
         if (input.destAlreadyMounted) {
@@ -920,8 +926,7 @@ namespace OSF::Seamless
             playerInSpaceCombat) {
             return true;
         }
-        const float cancelRadius = EffectiveShipApproachCancelRadius(kind, cfg);
-        return distMeters < 0.0f || distMeters > cancelRadius;
+        return !IsWithinMeters(distMeters, EffectiveShipApproachCancelRadius(kind, cfg));
     }
 
     // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. Walking away

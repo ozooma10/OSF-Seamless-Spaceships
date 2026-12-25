@@ -44,14 +44,6 @@ namespace OSF::Seamless::Engine
             return true;
         }
 
-        [[nodiscard]] float Dist3D(const RE::NiPoint3& a, const RE::NiPoint3& b) noexcept
-        {
-            const float dx = a.x - b.x;
-            const float dy = a.y - b.y;
-            const float dz = a.z - b.z;
-            return std::sqrt(dx * dx + dy * dy + dz * dz);
-        }
-
         // Safe RTTI cast using verified NiNodeVtable slot 3 (returns `this` on NiNode/BSFadeNode, nullptr otherwise).
         [[nodiscard]] RE::NiNode* SafeGetAsNiNode(RE::NiAVObject* obj) noexcept
         {
@@ -660,7 +652,7 @@ namespace OSF::Seamless::Engine
         epB.pos = Vec3{ doorBPos.x, doorBPos.y, doorBPos.z };
         epB.rot = Vec3{ doorBRot.x, doorBRot.y, doorBRot.z };
         RE::NiPoint3 destPosB = doorInfo.destPos;
-        if (doorInfo.isExteriorDest && Dist3D(destPosB, doorBPos) > 15.0f && doorInfo.teleportData != nullptr) {
+        if (doorInfo.isExteriorDest && destPosB.GetDistance(doorBPos) > 15.0f && doorInfo.teleportData != nullptr) {
             const float yaw = doorInfo.teleportData->rotation.z;
             if (std::isfinite(yaw)) {
                 destPosB = RE::NiPoint3{
@@ -679,7 +671,7 @@ namespace OSF::Seamless::Engine
 
         DoorInfo linkedInfo{};
         if (InspectDoor(linkedRef.get(), linkedInfo)) {
-            const float revDist = Dist3D(linkedInfo.destPos, doorInfo.doorPos);
+            const float revDist = linkedInfo.destPos.GetDistance(doorInfo.doorPos);
             const bool  reverseMatchesInt =
                 !linkedInfo.isExteriorDest &&
                 linkedInfo.destCellFormId == doorInfo.sourceCellFormId &&

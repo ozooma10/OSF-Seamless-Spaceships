@@ -17,14 +17,6 @@ namespace OSF::Seamless
 {
     namespace
     {
-        [[nodiscard]] float Dist3D(const RE::NiPoint3& a, const RE::NiPoint3& b) noexcept
-        {
-            const float dx = a.x - b.x;
-            const float dy = a.y - b.y;
-            const float dz = a.z - b.z;
-            return std::sqrt(dx * dx + dy * dy + dz * dz);
-        }
-
         constexpr float         kDoorLeafClearMeters = 1.30f;
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
         constexpr std::uint32_t kKeepSpeedMs = 250u;           // OSF Locomotion only needs the next frame it moves the player
@@ -499,7 +491,7 @@ namespace OSF::Seamless
             if (!base || !IsStroudBayUncutHullShellBase(base->GetFormID())) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
-            const float d = Dist3D(ref->GetPosition(), origin);
+            const float d = ref->GetPosition().GetDistance(origin);
             if (d < bestDist) {
                 bestDist = d;
                 bestId = ref->GetFormID();
@@ -1000,7 +992,7 @@ namespace OSF::Seamless
             auto* const doorBRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
             // The player arrives inside the frame of a door that only just swung open. Once they are clear of it the leaf
             // is solid again, which is also what lets them press it shut.
-            if (doorBRef && Dist3D(pPos, doorBRef->GetPosition()) > kDoorLeafClearMeters) {
+            if (doorBRef && pPos.GetDistance(doorBRef->GetPosition()) > kDoorLeafClearMeters) {
                 g_passableRefs.Remove(snap.doorFormId);
             }
 
@@ -1785,7 +1777,7 @@ namespace OSF::Seamless
                 REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
                     doneCommit.isBoard ? "BoardDoor" : "ExitDoor", doneCommit.frame.atSeam, target.x, target.y, target.z,
                     player->GetAngle().z, pushedMeters,
-                    Dist3D(player->GetPosition(), RE::NiPoint3{ target.x, target.y, target.z }),
+                    player->GetPosition().GetDistance(RE::NiPoint3{ target.x, target.y, target.z }),
                     std::hypot(doneCommit.walkingVelocity.x, doneCommit.walkingVelocity.y));
             }
 
@@ -1793,7 +1785,7 @@ namespace OSF::Seamless
             if (doneCommit.active && doneCommit.openedDoorB && doneCommit.doorBFormId != 0u &&
                 player && player->parentCell) {
                 const Vec3  doorBPos = doneCommit.frame.doorBPos;
-                const float arrDist = Dist3D(player->GetPosition(), RE::NiPoint3{ doorBPos.x, doorBPos.y, doorBPos.z });
+                const float arrDist = player->GetPosition().GetDistance(RE::NiPoint3{ doorBPos.x, doorBPos.y, doorBPos.z });
                 std::scoped_lock lock{ m_stateMutex };
                 m_arrivalDoor = ArrivalDoorWatch{};
                 m_arrivalDoor.active = true;

@@ -13,18 +13,6 @@ namespace OSF::Seamless
 {
     namespace
     {
-        [[nodiscard]] float Dist3DSafe(const RE::NiPoint3& a, const RE::NiPoint3& b) noexcept
-        {
-            const float dx = a.x - b.x;
-            const float dy = a.y - b.y;
-            const float dz = a.z - b.z;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            if (!std::isfinite(d2) || d2 < 0.0f) {
-                return 9999.0f;
-            }
-            return std::sqrt(d2);
-        }
-
         [[nodiscard]] RE::NiPoint3 TransformShipLocalExitPos(
             const RE::TESObjectREFR* shipRef,
             const RE::NiPoint3&      localOffset) noexcept
@@ -743,8 +731,8 @@ namespace OSF::Seamless
                     Engine::GetRefParentWorldSpaceSafe(homeShip.get()) == playerWs;
 
                 if (shipAndDoorOk) {
-                    const float distMeters = Dist3DSafe(player->GetPosition(), doorRef->GetPosition());
-                    if (distMeters >= 0.0f && distMeters <= cfg.ship.approachPreMountRadiusMeters) {
+                    const float distMeters = player->GetPosition().GetDistance(doorRef->GetPosition());
+                    if (IsWithinMeters(distMeters, cfg.ship.approachPreMountRadiusMeters)) {
                         bool demoted = false;
                         {
                             std::scoped_lock lock{ m_managedMutex };
@@ -1134,7 +1122,7 @@ namespace OSF::Seamless
                         if (auto* doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(curDoorId);
                             doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted()) {
                             stillValidState = true;
-                            distMeters = Dist3DSafe(playerPos, doorRef->GetPosition());
+                            distMeters = playerPos.GetDistance(doorRef->GetPosition());
                         }
                     }
                 } else if (homeShip && !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
@@ -1152,7 +1140,7 @@ namespace OSF::Seamless
                             doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
                             doorRef->parentCell == player->parentCell) {
                             stillValidState = true;
-                            distMeters = Dist3DSafe(playerPos, doorRef->GetPosition());
+                            distMeters = playerPos.GetDistance(doorRef->GetPosition());
                         }
                     }
                 }
@@ -1281,8 +1269,7 @@ namespace OSF::Seamless
             if (!playerWs || Engine::GetRefParentWorldSpaceSafe(hs) != playerWs) {
                 return;
             }
-            const float roughDist = Dist3DSafe(playerPos, hs->GetPosition());
-            if (roughDist > cfg.ship.approachPreMountRadiusMeters + 60.0f) {
+            if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), cfg.ship.approachPreMountRadiusMeters + 60.0f)) {
                 return;
             }
 
@@ -1369,7 +1356,7 @@ namespace OSF::Seamless
                 tryMountCandidate(
                     foundKind,
                     hs, foundHandle, foundInfo,
-                    Dist3DSafe(playerPos, foundInfo.doorPos));
+                    playerPos.GetDistance(foundInfo.doorPos));
             }
             return;
         }
@@ -1474,7 +1461,7 @@ namespace OSF::Seamless
                 m_cachedDockedDoorFormId = foundInfo.doorFormId;
                 tryMountCandidate(
                     kind, targetShip, foundHandle, foundInfo,
-                    Dist3DSafe(playerPos, foundInfo.doorPos));
+                    playerPos.GetDistance(foundInfo.doorPos));
             }
         }
     }
