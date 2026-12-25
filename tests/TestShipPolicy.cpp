@@ -264,33 +264,22 @@ void TestApproachPreMountAndHysteresis()
     ShipTransitionConfig      cfg{};
     ShipApproachPreMountInput in{};
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
-    in.pluginEnabled = true;
-    in.shipStateValid = true;
-    in.doorBaseFormId = 0x00144F85u;  // Nova/Deimos/Hope vertical hatch
-    in.destIsSpaceshipInterior = true;
     in.distMeters = 14.0f;
     in.availPhysMB = 8192u;
 
     CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
-
-    // Horizontal bay door is rejected for vertical approach pre-mount
-    in.doorBaseFormId = 0x001721E1u;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kNotVerticalHatch);
-
-    // Horizontal bay approach pre-mount accepts openable horizontal bay doors and rejects vertical hatches
     in.kind = ShipApproachPreMountKind::kLandedHorizontalBay;
     CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
-    in.doorBaseFormId = 0x00144F85u;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kUnsupportedBayDoor);
-    in.doorBaseFormId = 0x001721E1u;
-    {
-        auto noHorizPre = cfg;
-        noHorizPre.horizontalBayApproachPreMount = false;
-        CHECK(EvaluateShipApproachPreMount(in, noHorizPre).reason == ShipApproachRejectReason::kDisabledByConfig);
-    }
+
+    // Not in combat or a conversation, and not for a locked door
+    in.playerBusy = true;
+    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kPlayerBusy);
+    in.playerBusy = false;
+    in.doorLocked = true;
+    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kDoorLocked);
+    in.doorLocked = false;
 
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
-    in.doorBaseFormId = 0x00144F85u;
 
     // Out of radius & low RAM
     in.distMeters = 22.0f;
@@ -319,9 +308,8 @@ void TestApproachPreMountAndHysteresis()
     CHECK(!ShouldWaitForMountBeforeDetach(true, 1400.0));
     CHECK(!ShouldWaitForMountBeforeDetach(false, kMaxMountWaitMs));
 
-    // Docked starstation accepts 45 m trigger radius & any door base
+    // Docked starstation accepts 45 m trigger radius
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;
-    in.doorBaseFormId = 0x00169FABu;
     in.distMeters = 40.0f;
     in.availPhysMB = 8192u;
     CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
@@ -335,27 +323,30 @@ void TestApproachPreMountAndHysteresis()
 
     // Walk-away hysteresis: with keepBayOpenWhileNearShip=true (30 m + 4 m = 34 m), holds at 30 m and cancels at 35 m
     CHECK(!ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, false, 30.0f, cfg));
+        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f, cfg));
     CHECK(ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, false, 35.0f, cfg));
+        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 35.0f, cfg));
     CHECK(!ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, false, 30.0f, cfg));
+        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 30.0f, cfg));
     CHECK(ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, false, 35.0f, cfg));
+        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 35.0f, cfg));
 
     // With keepBayOpenWhileNearShip=false, falls back to approachCancelRadiusMeters (28 m)
     {
         auto noKeep = cfg;
         noKeep.keepBayOpenWhileNearShip = false;
         CHECK(!ShouldCancelShipApproachPreMount(
-            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, false, 24.0f, noKeep));
+            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 24.0f, noKeep));
         CHECK(ShouldCancelShipApproachPreMount(
-            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, false, 30.0f, noKeep));
+            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f, noKeep));
     }
 
-    // Never cancel while player is inside managed cell
-    CHECK(!ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedVerticalBay, false, false, true, true, true, 999.0f, cfg));
+    // Close by, it still ends when the feature is off, the ship has changed, a menu opens or a space battle starts
+    const auto kind = ShipApproachPreMountKind::kLandedVerticalBay;
+    CHECK(ShouldCancelShipApproachPreMount(kind, false, true, false, false, 5.0f, cfg));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, false, false, false, 5.0f, cfg));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, true, false, 5.0f, cfg));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f, cfg));
 }
 
 void TestAutosaveNpcAndVisualSnapPolicies()

@@ -698,14 +698,8 @@ namespace OSF::Seamless
     enum class ShipApproachRejectReason : std::uint8_t
     {
         kEligible = 0,
-        kDisabledByConfig,
-        kBlockingUiOrBusy,
-        kInSpaceCombat,
-        kInvalidShipState,
-        kNotVerticalHatch,
-        kUnsupportedBayDoor,
+        kPlayerBusy,
         kDoorLocked,
-        kDestNotSpaceshipInterior,
         kNotStarstation,
         kOutOfTriggerRadius,
         kLowMemory,
@@ -717,22 +711,10 @@ namespace OSF::Seamless
         switch (reason) {
         case ShipApproachRejectReason::kEligible:
             return "Eligible";
-        case ShipApproachRejectReason::kDisabledByConfig:
-            return "DisabledByConfig";
-        case ShipApproachRejectReason::kBlockingUiOrBusy:
-            return "BlockingUiOrBusy";
-        case ShipApproachRejectReason::kInSpaceCombat:
-            return "InSpaceCombat";
-        case ShipApproachRejectReason::kInvalidShipState:
-            return "InvalidShipState";
-        case ShipApproachRejectReason::kNotVerticalHatch:
-            return "NotVerticalHatch";
-        case ShipApproachRejectReason::kUnsupportedBayDoor:
-            return "UnsupportedBayDoor";
+        case ShipApproachRejectReason::kPlayerBusy:
+            return "PlayerBusy";
         case ShipApproachRejectReason::kDoorLocked:
             return "DoorLocked";
-        case ShipApproachRejectReason::kDestNotSpaceshipInterior:
-            return "DestNotSpaceshipInterior";
         case ShipApproachRejectReason::kNotStarstation:
             return "NotStarstation";
         case ShipApproachRejectReason::kOutOfTriggerRadius:
@@ -745,17 +727,12 @@ namespace OSF::Seamless
         return "Unknown";
     }
 
+    // For a door that is known to lead into the ship, on a kind of approach that the settings allow.
     struct ShipApproachPreMountInput
     {
         ShipApproachPreMountKind kind{ ShipApproachPreMountKind::kNone };
-        bool                     pluginEnabled{ false };
-        bool                     blockingUiOpen{ false };
         bool                     playerBusy{ false };
-        bool                     playerInSpaceCombat{ false };
-        bool                     shipStateValid{ false };
-        std::uint32_t            doorBaseFormId{ 0 };
         bool                     doorLocked{ false };
-        bool                     destIsSpaceshipInterior{ false };
         bool                     destIsStarstation{ false };
         bool                     destAlreadyMounted{ false };
         float                    distMeters{ 999.0f };
@@ -765,7 +742,7 @@ namespace OSF::Seamless
     struct ShipApproachPreMountResult
     {
         bool                     eligible{ false };
-        ShipApproachRejectReason reason{ ShipApproachRejectReason::kDisabledByConfig };
+        ShipApproachRejectReason reason{ ShipApproachRejectReason::kEligible };
         bool                     adopt{ false };  // already mounted with no owner: take it over instead of mounting
     };
 
@@ -800,45 +777,11 @@ namespace OSF::Seamless
         const ShipApproachPreMountInput& input,
         const ShipTransitionConfig&      cfg) noexcept
     {
-        if (!input.pluginEnabled || input.kind == ShipApproachPreMountKind::kNone) {
-            return { false, ShipApproachRejectReason::kDisabledByConfig };
-        }
-        if (input.kind == ShipApproachPreMountKind::kLandedVerticalBay) {
-            if (!cfg.landedEnabled || !cfg.verticalBayApproachPreMount) {
-                return { false, ShipApproachRejectReason::kDisabledByConfig };
-            }
-        } else if (input.kind == ShipApproachPreMountKind::kLandedHorizontalBay) {
-            if (!cfg.landedEnabled || !cfg.horizontalBayWalkThrough || !cfg.horizontalBayApproachPreMount) {
-                return { false, ShipApproachRejectReason::kDisabledByConfig };
-            }
-        } else {
-            if (!cfg.dockedEnabled || !cfg.dockedApproachPreMount) {
-                return { false, ShipApproachRejectReason::kDisabledByConfig };
-            }
-        }
-
-        if (input.blockingUiOpen || input.playerBusy) {
-            return { false, ShipApproachRejectReason::kBlockingUiOrBusy };
-        }
-        if (input.playerInSpaceCombat) {
-            return { false, ShipApproachRejectReason::kInSpaceCombat };
-        }
-        if (!input.shipStateValid) {
-            return { false, ShipApproachRejectReason::kInvalidShipState };
+        if (input.playerBusy) {
+            return { false, ShipApproachRejectReason::kPlayerBusy };
         }
         if (input.doorLocked) {
             return { false, ShipApproachRejectReason::kDoorLocked };
-        }
-        if (input.kind == ShipApproachPreMountKind::kLandedVerticalBay &&
-            ClassifyShipDoorGeometry(input.doorBaseFormId) != ShipDoorGeometryClass::kVerticalLadderHatch) {
-            return { false, ShipApproachRejectReason::kNotVerticalHatch };
-        }
-        if (input.kind == ShipApproachPreMountKind::kLandedHorizontalBay &&
-            !IsOpenableHorizontalShipDoor(input.doorBaseFormId)) {
-            return { false, ShipApproachRejectReason::kUnsupportedBayDoor };
-        }
-        if (!input.destIsSpaceshipInterior) {
-            return { false, ShipApproachRejectReason::kDestNotSpaceshipInterior };
         }
         // To the quests for boarding a ship, its cockpit loading means that the player has come aboard: they sound the
         // alarm and send the crew after the player. So that has to wait until the player goes through the door.
@@ -875,13 +818,9 @@ namespace OSF::Seamless
         bool                        stillValidState,
         bool                        blockingUiOpen,
         bool                        playerInSpaceCombat,
-        bool                        playerInsideManagedCell,
         float                       distMeters,
         const ShipTransitionConfig& cfg) noexcept
     {
-        if (playerInsideManagedCell) {
-            return false;
-        }
         if (kind == ShipApproachPreMountKind::kNone ||
             !featureEnabled ||
             !stillValidState ||

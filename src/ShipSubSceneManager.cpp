@@ -1099,7 +1099,7 @@ namespace OSF::Seamless
             }
 
             if (ShouldCancelShipApproachPreMount(
-                    curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, false, distMeters, cfg.ship)) {
+                    curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, distMeters, cfg.ship)) {
                 (void)DetachManagedSubSceneIfNeeded(
                     !stillValidState ? "approach ship state changed"
                                      : (blockingUi ? "approach blocking UI"
@@ -1139,14 +1139,8 @@ namespace OSF::Seamless
             }
             ShipApproachPreMountInput in{};
             in.kind = kind;
-            in.pluginEnabled = cfg.enabled;
-            in.blockingUiOpen = blockingUi;
             in.playerBusy = Engine::IsPlayerInCombat(player) || Engine::IsPlayerInDialogue();
-            in.playerInSpaceCombat = inSpaceCombat;
-            in.shipStateValid = true;
-            in.doorBaseFormId = doorInfo.baseFormId;
             in.doorLocked = doorInfo.isLocked;
-            in.destIsSpaceshipInterior = (doorInfo.destCellKind == InteriorCellKind::kSpaceshipInterior);
             in.destIsStarstation = Engine::IsStarstation(*targetShip);
             in.destAlreadyMounted = Engine::CellHasMountedSubScene(doorInfo.destCell);
             in.distMeters = distMeters;
