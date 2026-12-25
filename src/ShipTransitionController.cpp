@@ -1765,6 +1765,10 @@ namespace OSF::Seamless
         const auto& cfg = ConfigManager::GetSingleton().Get();
         const auto  eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
         if (!eval.isShipCandidate || !eval.eligible) {
+            if (eval.isShipCandidate) {
+                REX::INFO("[Ship] Door REJECT dir={} door=0x{:08X} reason={}",
+                    ToString(eval.direction), info.doorFormId, ToString(eval.rejectReason));
+            }
             Hooks::DoorHandleOpen::Original(self, doorRef, player);
             return;
         }
