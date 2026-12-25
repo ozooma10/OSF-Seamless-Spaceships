@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace OSF::Seamless
@@ -51,7 +52,7 @@ namespace OSF::Seamless
         void MoveOutOfDoorway(RE::PlayerCharacter& player, const DoorwayFrame& frame)
         {
             const auto pos = player.GetPosition();
-            if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z }, ConfigManager::GetSingleton().Get().walkThrough)) {
+            if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z })) {
                 (void)Engine::SetPlayerPositionSafe(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
             }
         }
@@ -592,12 +593,12 @@ namespace OSF::Seamless
                     ? (inspected && snap.destWorldSpaceFormId != 0u)
                     : (inspected && (shipSubMounted || shipSubPending));
 
-            const auto        openState = doorRef ? Engine::GetDoorOpenState(doorRef) : DoorOpenState::kNone;
-            const auto        pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
-            WalkThroughConfig wtCfg = cfg.walkThrough;
+            const auto    openState = doorRef ? Engine::GetDoorOpenState(doorRef) : DoorOpenState::kNone;
+            const auto    pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
+            BayHoldLimits limits{};
             if (cfg.ship.keepBayOpenWhileNearShip) {
-                wtCfg.cancelDistMeters = (std::max)(wtCfg.cancelDistMeters, cfg.ship.bayKeepOpenRadiusMeters);
-                wtCfg.timeoutMs = 1e9;
+                limits.cancelDistMeters = (std::max)(limits.cancelDistMeters, cfg.ship.bayKeepOpenRadiusMeters);
+                limits.timeoutMs = std::numeric_limits<double>::infinity();
             }
             const auto step = EvaluateWalkThroughStep(
                 snap.frame,
@@ -605,7 +606,7 @@ namespace OSF::Seamless
                 openState,
                 destReady,
                 nextElapsedMs,
-                wtCfg);
+                limits);
 
             if (step.action == WalkThroughAction::kCommit) {
                 const auto  pRot = player->GetAngle();
@@ -830,8 +831,7 @@ namespace OSF::Seamless
                     openState,
                     destReady,
                     nextElapsedMs,
-                    snap.returnWalkArmed,
-                    cfg.walkThrough);
+                    snap.returnWalkArmed);
 
                 if (ret.commit) {
                     if (void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorBRef); openCloseSelf) {
@@ -896,7 +896,6 @@ namespace OSF::Seamless
                         nextElapsedMs,
                         snap.effectiveCloseDistMeters,
                         snap.flippedFrame.atSeam,
-                        cfg.walkThrough,
                         cfg.ship.keepBayOpenWhileNearShip,
                         cfg.ship.bayKeepOpenRadiusMeters)) {
                     std::scoped_lock lock{ m_stateMutex };
@@ -2018,7 +2017,7 @@ namespace OSF::Seamless
                 m_arrivalDoor.doorPos = doorBPos;
                 m_arrivalDoor.flippedFrame = FlipDoorwayFrame(doneCommit.frame);
                 m_arrivalDoor.effectiveCloseDistMeters =
-                    (std::max)(cfg.walkThrough.arrivalDoorCloseDistMeters, arrDist + 0.90f);
+                    (std::max)(kArrivalDoorCloseDistMeters, arrDist + 0.90f);
                 m_arrivalDoor.lastTickMs = endMs;
                 m_arrivalDoor.elapsedActiveMs = 0.0;
             }

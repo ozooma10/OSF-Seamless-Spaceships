@@ -82,17 +82,14 @@ namespace OSF::Seamless
         float dist3D{ 0.0f };
     };
 
-    struct WalkThroughConfig
+    // The door the player came through closes once they are at least this far from it.
+    inline constexpr float kArrivalDoorCloseDistMeters = 4.5f;
+
+    // When a bay door that the player opened gives up on them walking through.
+    struct BayHoldLimits
     {
-        float  triggerDistMeters{ 0.02f };
-        float  maxLateralTriggerMeters{ 1.20f };
-        float  maxPastPlaneMeters{ 1.50f };
-        float  maxDeltaZMeters{ 1.50f };
         float  cancelDistMeters{ 6.0f };  // from the seam, which can be 1.25 m behind the door the player opened
         double timeoutMs{ 15000.0 };
-        float  arrivalDoorCloseDistMeters{ 4.5f };
-        double arrivalDoorMinOpenMs{ 1200.0 };
-        double arrivalDoorCloseTimeoutMs{ 10000.0 };
     };
 
     enum class WalkThroughAction : std::uint8_t
@@ -175,8 +172,7 @@ namespace OSF::Seamless
         DoorOpenState            doorBOpenState,
         bool                     destinationReady,
         double                   elapsedMs,
-        bool                     armed,
-        const WalkThroughConfig& cfg) noexcept;
+        bool                     armed) noexcept;
 
     [[nodiscard]] WalkThroughStepResult EvaluateWalkThroughStep(
         const DoorwayFrame&      frame,
@@ -184,7 +180,7 @@ namespace OSF::Seamless
         DoorOpenState            openState,
         bool                     destinationReady,
         double                   elapsedMs,
-        const WalkThroughConfig& cfg) noexcept;
+        const BayHoldLimits&     limits) noexcept;
 
     [[nodiscard]] ContinuousArrival ComputeContinuousArrival(
         const DoorwayFrame& frame,
@@ -196,9 +192,8 @@ namespace OSF::Seamless
 
     // Where a player in Cell A has to stand before Door A shuts at once, or nothing when it would not catch them.
     [[nodiscard]] std::optional<Vec3> StepOutOfDoorway(
-        const DoorwayFrame&      frame,
-        Vec3                     playerPos,
-        const WalkThroughConfig& cfg) noexcept;
+        const DoorwayFrame& frame,
+        Vec3                playerPos) noexcept;
 
     // How far from a crossing plane a player has to be before the door next to it may shut without catching them.
     [[nodiscard]] float ShutDoorClearanceMeters(bool atSeam) noexcept;
@@ -209,7 +204,6 @@ namespace OSF::Seamless
         double                   elapsedMs,
         float                    effectiveCloseDistMeters,
         bool                     atSeam,
-        const WalkThroughConfig& cfg,
         bool                     keepOpenWhileNearShip = false,
         float                    keepOpenRadiusMeters = 30.0f) noexcept;
 

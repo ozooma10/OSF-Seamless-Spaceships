@@ -1,6 +1,5 @@
 #pragma once
 
-#include "DoorwayMath.h"
 #include "ShipPolicy.h"
 
 #include <istream>
@@ -16,7 +15,6 @@ namespace OSF::Seamless
         bool                 instantVisualSnap{ true };
         bool                 blendLighting{ true };
         ShipTransitionConfig ship{};
-        WalkThroughConfig    walkThrough{};
     };
 
     // Pure engine-free INI stream parser (tested directly by unit tests).

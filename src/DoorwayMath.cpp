@@ -18,6 +18,15 @@ namespace OSF::Seamless
         constexpr float kMaxDestZDelta = 1.25f;
         constexpr float kMaxPitchRad = 1.48f;
 
+        // Where the player counts as going through a doorway.
+        constexpr float kCrossingDistMeters = 0.02f;
+        constexpr float kMaxPastPlaneMeters = 1.50f;
+        constexpr float kMaxLateralMeters = 1.20f;
+        constexpr float kMaxDeltaZMeters = 1.50f;
+
+        constexpr double kArrivalDoorMinOpenMs = 1200.0;
+        constexpr double kArrivalDoorCloseTimeoutMs = 10000.0;
+
         // The cabin door sits at the seam on some walls and up to 1.25 m inside it on Nova's.
         constexpr float kMinCabinDoorPastSeam = -0.10f;
         constexpr float kMaxCabinDoorPastSeam = 1.35f;
@@ -32,6 +41,15 @@ namespace OSF::Seamless
         constexpr float kBayFloorHalfWidthMeters = 1.20f;
         constexpr float kBayFloorSlipMeters = 0.03f;
         constexpr float kBayFloorMaxSlipMeters = 0.60f;
+
+        // Whether a player who is this close to the plane is in the opening, and not beside, above or far behind it.
+        [[nodiscard]] bool IsInOpening(const DoorwaySample& sample, float maxSignedDist) noexcept
+        {
+            return sample.signedDist <= maxSignedDist &&
+                   sample.signedDist >= -kMaxPastPlaneMeters &&
+                   std::fabs(sample.lateralOffset) <= kMaxLateralMeters &&
+                   std::fabs(sample.deltaZ) <= kMaxDeltaZMeters;
+        }
 
         [[nodiscard]] bool IsFiniteVec3(Vec3 v) noexcept
         {
@@ -274,8 +292,7 @@ namespace OSF::Seamless
         DoorOpenState            doorBOpenState,
         bool                     destinationReady,
         double                   elapsedMs,
-        bool                     armed,
-        const WalkThroughConfig& cfg) noexcept
+        bool                     armed) noexcept
     {
         HorizontalArrivalReturnResult res{};
         res.armed = armed;
@@ -297,13 +314,7 @@ namespace OSF::Seamless
             return res;
         }
 
-        const float commitAt = res.armed ? cfg.triggerDistMeters : -kHorizontalReturnWalkUnarmedDepthMeters;
-        if (res.sample.signedDist <= commitAt &&
-            res.sample.signedDist >= -cfg.maxPastPlaneMeters &&
-            std::fabs(res.sample.lateralOffset) <= cfg.maxLateralTriggerMeters &&
-            std::fabs(res.sample.deltaZ) <= cfg.maxDeltaZMeters) {
-            res.commit = true;
-        }
+        res.commit = IsInOpening(res.sample, res.armed ? kCrossingDistMeters : -kHorizontalReturnWalkUnarmedDepthMeters);
         return res;
     }
 
@@ -313,7 +324,7 @@ namespace OSF::Seamless
         DoorOpenState            openState,
         bool                     destinationReady,
         double                   elapsedMs,
-        const WalkThroughConfig& cfg) noexcept
+        const BayHoldLimits&     limits) noexcept
     {
         WalkThroughStepResult res{};
         res.sample = SamplePlayerAtDoorA(frame, playerPos);
@@ -328,20 +339,17 @@ namespace OSF::Seamless
             res.reason = WalkThroughCancelReason::kDestinationNotReady;
             return res;
         }
-        if (res.sample.dist3D > cfg.cancelDistMeters) {
+        if (res.sample.dist3D > limits.cancelDistMeters) {
             res.action = WalkThroughAction::kCancelAndCloseDoor;
             res.reason = WalkThroughCancelReason::kPlayerWalkedAway;
             return res;
         }
-        if (elapsedMs >= cfg.timeoutMs && res.sample.dist3D >= ShutDoorClearanceMeters(frame.atSeam)) {
+        if (elapsedMs >= limits.timeoutMs && res.sample.dist3D >= ShutDoorClearanceMeters(frame.atSeam)) {
             res.action = WalkThroughAction::kCancelAndCloseDoor;
             res.reason = WalkThroughCancelReason::kTimedOut;
             return res;
         }
-        if (res.sample.signedDist <= cfg.triggerDistMeters &&
-            res.sample.signedDist >= -cfg.maxPastPlaneMeters &&
-            std::fabs(res.sample.lateralOffset) <= cfg.maxLateralTriggerMeters &&
-            std::fabs(res.sample.deltaZ) <= cfg.maxDeltaZMeters) {
+        if (IsInOpening(res.sample, kCrossingDistMeters)) {
             res.action = WalkThroughAction::kCommit;
             res.reason = WalkThroughCancelReason::kNone;
             return res;
@@ -375,16 +383,14 @@ namespace OSF::Seamless
     }
 
     std::optional<Vec3> StepOutOfDoorway(
-        const DoorwayFrame&      frame,
-        Vec3                     playerPos,
-        const WalkThroughConfig& cfg) noexcept
+        const DoorwayFrame& frame,
+        Vec3                playerPos) noexcept
     {
         if (!frame.valid || !IsFiniteVec3(playerPos)) {
             return std::nullopt;
         }
         const auto sample = SamplePlayerAtDoorA(frame, playerPos);
-        if (sample.signedDist >= ShutDoorClearanceMeters(frame.atSeam) || sample.signedDist < -cfg.maxPastPlaneMeters ||
-            std::fabs(sample.lateralOffset) > cfg.maxLateralTriggerMeters || std::fabs(sample.deltaZ) > cfg.maxDeltaZMeters) {
+        if (!IsInOpening(sample, ShutDoorClearanceMeters(frame.atSeam))) {
             return std::nullopt;
         }
         return MoveClearOfShutDoor(FlipDoorwayFrame(frame), playerPos);
@@ -402,14 +408,13 @@ namespace OSF::Seamless
         double                   elapsedMs,
         float                    effectiveCloseDistMeters,
         bool                     atSeam,
-        const WalkThroughConfig& cfg,
         bool                     keepOpenWhileNearShip,
         float                    keepOpenRadiusMeters) noexcept
     {
         if (!std::isfinite(elapsedMs) || !IsFiniteVec3(doorBPos) || !IsFiniteVec3(playerPos)) {
             return false;
         }
-        if (elapsedMs < cfg.arrivalDoorMinOpenMs) {
+        if (elapsedMs < kArrivalDoorMinOpenMs) {
             return false;
         }
 
@@ -422,13 +427,13 @@ namespace OSF::Seamless
         if (keepOpenWhileNearShip) {
             const float radius = (std::isfinite(keepOpenRadiusMeters) && keepOpenRadiusMeters > 0.0f)
                                      ? keepOpenRadiusMeters
-                                     : cfg.arrivalDoorCloseDistMeters;
-            return dist3D >= (std::max)({ cfg.arrivalDoorCloseDistMeters, effectiveCloseDistMeters, radius });
+                                     : kArrivalDoorCloseDistMeters;
+            return dist3D >= (std::max)({ kArrivalDoorCloseDistMeters, effectiveCloseDistMeters, radius });
         }
 
-        const float closeDist = (std::max)(cfg.arrivalDoorCloseDistMeters, effectiveCloseDistMeters);
+        const float closeDist = (std::max)(kArrivalDoorCloseDistMeters, effectiveCloseDistMeters);
         return dist3D >= closeDist ||
-               (elapsedMs >= cfg.arrivalDoorCloseTimeoutMs && dist2D >= ShutDoorClearanceMeters(atSeam));
+               (elapsedMs >= kArrivalDoorCloseTimeoutMs && dist2D >= ShutDoorClearanceMeters(atSeam));
     }
 
     DoorwayCameraTransform TransformPointAcrossDoorway(const DoorwayFrame& frame, Vec3 pointA) noexcept
