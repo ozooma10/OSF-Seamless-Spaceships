@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 
 namespace OSF::Seamless
 {
@@ -88,42 +89,33 @@ namespace OSF::Seamless
             double             elapsedActiveMs{ 0.0 };
         };
 
-        struct PendingArrivalOverride
+        // Someone walking through a landing bay, from the door they leave by (A) to the one they come out of (B)
+        struct BayCrossing
         {
-            bool                              active{ false };
-            bool                              isBoard{ false };
-            std::uint32_t                     sourceDoorFormId{ 0 };
-            std::uint32_t                     linkedDoorFormId{ 0 };
+            bool                              isBoard{ false };  // into the ship, otherwise out of it
+            std::uint32_t                     doorAFormId{ 0 };
+            std::uint32_t                     doorBFormId{ 0 };
             std::uint32_t                     hiddenDoorBFormId{ 0 };
             std::uint32_t                     sourceWorldSpaceFormId{ 0 };
             std::uint32_t                     destCellFormId{ 0 };
             std::uint32_t                     shipHandle{ 0 };
             std::uint32_t                     shipFormId{ 0 };
-            Vec3                              position{};
+            Vec3                              target{};
             Vec3                              rotation{};
             Vec3                              walkingVelocity{};  // as seen from the far side
             DoorwayFrame                      frame{};
             Engine::ThirdPersonCameraSnapshot camSnap{};
         };
 
+        // The crossing while the game moves the player
         struct ActiveCommitContext
         {
-            bool                              active{ false };
-            bool                              isBoard{ false };
-            bool                              camSynced{ false };
-            std::uint32_t                     doorAFormId{ 0 };
-            std::uint32_t                     doorBFormId{ 0 };
-            std::uint32_t                     sourceWorldSpaceFormId{ 0 };
-            std::uint32_t                     destCellFormId{ 0 };
-            std::uint32_t                     shipHandle{ 0 };
-            std::uint32_t                     shipFormId{ 0 };
-            std::uint32_t                     hiddenPartnerDoorAId{ 0 };
-            bool                              openedDoorB{ false };
-            bool                              shipReturnRetained{ false };
-            Vec3                              target{};
-            Vec3                              walkingVelocity{};
-            DoorwayFrame                      frame{};
-            Engine::ThirdPersonCameraSnapshot camSnap{};
+            bool          active{ false };
+            BayCrossing   crossing{};
+            bool          camSynced{ false };
+            std::uint32_t hiddenPartnerDoorAId{ 0 };
+            bool          openedDoorB{ false };
+            bool          shipReturnRetained{ false };
         };
 
         struct ArrivalDoorWatch
@@ -166,7 +158,7 @@ namespace OSF::Seamless
 
         mutable std::mutex          m_stateMutex;
         WalkThroughSession          m_walkThrough{};
-        PendingArrivalOverride      m_pendingArrival{};
+        std::optional<BayCrossing>  m_pendingCrossing;  // from the last step up to the move itself
         ActiveCommitContext         m_activeCommit{};
         ArrivalDoorWatch            m_arrivalDoor{};
         HiddenDoorParts             m_hiddenDoorParts{};

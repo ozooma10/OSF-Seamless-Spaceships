@@ -280,7 +280,7 @@ namespace OSF::Seamless
         {
             std::scoped_lock lock{ m_stateMutex };
             m_walkThrough = WalkThroughSession{};
-            m_pendingArrival = PendingArrivalOverride{};
+            m_pendingCrossing.reset();
             m_activeCommit = ActiveCommitContext{};
             m_arrivalDoor = ArrivalDoorWatch{};
             m_hiddenDoorParts = HiddenDoorParts{};
@@ -618,21 +618,20 @@ namespace OSF::Seamless
 
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
-                    m_pendingArrival = PendingArrivalOverride{};
-                    m_pendingArrival.active = true;
-                    m_pendingArrival.isBoard = snap.isBoard;
-                    m_pendingArrival.sourceDoorFormId = snap.doorFormId;
-                    m_pendingArrival.linkedDoorFormId = snap.linkedDoorFormId;
-                    m_pendingArrival.hiddenDoorBFormId = snap.hiddenDoorBFormId;
-                    m_pendingArrival.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
-                    m_pendingArrival.destCellFormId = snap.destCellFormId;
-                    m_pendingArrival.shipHandle = snap.shipHandle;
-                    m_pendingArrival.shipFormId = snap.shipFormId;
-                    m_pendingArrival.position = arrival.position;
-                    m_pendingArrival.rotation = arrival.rotation;
-                    m_pendingArrival.walkingVelocity = walkingVelocity;
-                    m_pendingArrival.frame = snap.frame;
-                    m_pendingArrival.camSnap = camSnap;
+                    auto& crossing = m_pendingCrossing.emplace();
+                    crossing.isBoard = snap.isBoard;
+                    crossing.doorAFormId = snap.doorFormId;
+                    crossing.doorBFormId = snap.linkedDoorFormId;
+                    crossing.hiddenDoorBFormId = snap.hiddenDoorBFormId;
+                    crossing.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
+                    crossing.destCellFormId = snap.destCellFormId;
+                    crossing.shipHandle = snap.shipHandle;
+                    crossing.shipFormId = snap.shipFormId;
+                    crossing.target = arrival.position;
+                    crossing.rotation = arrival.rotation;
+                    crossing.walkingVelocity = walkingVelocity;
+                    crossing.frame = snap.frame;
+                    crossing.camSnap = camSnap;
 
                     fire.active = true;
                     fire.openCloseSelf = snap.openCloseSelf;
@@ -842,21 +841,20 @@ namespace OSF::Seamless
 
                         std::scoped_lock lock{ m_stateMutex };
                         if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
-                            m_pendingArrival = PendingArrivalOverride{};
-                            m_pendingArrival.active = true;
-                            m_pendingArrival.isBoard = revIsBoard;
-                            m_pendingArrival.sourceDoorFormId = snap.doorFormId;
-                            m_pendingArrival.linkedDoorFormId = snap.partnerDoorFormId;
-                            m_pendingArrival.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
-                            m_pendingArrival.sourceWorldSpaceFormId = snap.worldSpaceFormId;
-                            m_pendingArrival.destCellFormId = revIsBoard ? revInfo.destCellFormId : 0u;
-                            m_pendingArrival.shipHandle = snap.shipHandle;
-                            m_pendingArrival.shipFormId = snap.shipFormId;
-                            m_pendingArrival.position = arrival.position;
-                            m_pendingArrival.rotation = arrival.rotation;
-                            m_pendingArrival.walkingVelocity = walkingVelocity;
-                            m_pendingArrival.frame = snap.flippedFrame;
-                            m_pendingArrival.camSnap = camSnap;
+                            auto& crossing = m_pendingCrossing.emplace();
+                            crossing.isBoard = revIsBoard;
+                            crossing.doorAFormId = snap.doorFormId;
+                            crossing.doorBFormId = snap.partnerDoorFormId;
+                            crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
+                            crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
+                            crossing.destCellFormId = revIsBoard ? revInfo.destCellFormId : 0u;
+                            crossing.shipHandle = snap.shipHandle;
+                            crossing.shipFormId = snap.shipFormId;
+                            crossing.target = arrival.position;
+                            crossing.rotation = arrival.rotation;
+                            crossing.walkingVelocity = walkingVelocity;
+                            crossing.frame = snap.flippedFrame;
+                            crossing.camSnap = camSnap;
 
                             revCommit.active = true;
                             revCommit.isBoard = revIsBoard;
@@ -930,8 +928,10 @@ namespace OSF::Seamless
                 std::uint32_t leftoverHidden = 0u;
                 {
                     std::scoped_lock lock{ m_stateMutex };
-                    leftoverHidden = m_pendingArrival.hiddenDoorBFormId;
-                    m_pendingArrival = PendingArrivalOverride{};
+                    if (m_pendingCrossing) {
+                        leftoverHidden = m_pendingCrossing->hiddenDoorBFormId;
+                        m_pendingCrossing.reset();
+                    }
                 }
                 RestoreHiddenRefById(leftoverHidden, "reverse arrival commit rejected");
                 RestoreStroudBayHull("reverse arrival commit rejected");
@@ -1237,19 +1237,11 @@ namespace OSF::Seamless
                     // Someone who walks through a bay carries on from where they are.
                     if (ctrl.m_inScopedNoFadeActivation && localReq->skipLoadingScreen != 0u) {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
-                        if (ctrl.m_pendingArrival.active &&
-                            (localReq->sourceDoorRef == nullptr ||
-                             localReq->sourceDoorRef->GetFormID() == ctrl.m_pendingArrival.sourceDoorFormId)) {
-                            localReq->position = RE::NiPoint3{
-                                ctrl.m_pendingArrival.position.x,
-                                ctrl.m_pendingArrival.position.y,
-                                ctrl.m_pendingArrival.position.z
-                            };
-                            localReq->rotation = RE::NiPoint3{
-                                ctrl.m_pendingArrival.rotation.x,
-                                ctrl.m_pendingArrival.rotation.y,
-                                ctrl.m_pendingArrival.rotation.z
-                            };
+                        if (const auto& crossing = ctrl.m_pendingCrossing;
+                            crossing && (localReq->sourceDoorRef == nullptr ||
+                                         localReq->sourceDoorRef->GetFormID() == crossing->doorAFormId)) {
+                            localReq->position = RE::NiPoint3{ crossing->target.x, crossing->target.y, crossing->target.z };
+                            localReq->rotation = RE::NiPoint3{ crossing->rotation.x, crossing->rotation.y, crossing->rotation.z };
                         }
                     }
 
@@ -1366,11 +1358,11 @@ namespace OSF::Seamless
                 bool          isBoardWt = false;
                 {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isBoard &&
-                        ctrl.m_activeCommit.destCellFormId == cell->GetFormID()) {
+                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.crossing.isBoard &&
+                        ctrl.m_activeCommit.crossing.destCellFormId == cell->GetFormID()) {
                         isBoardWt = true;
-                        doorAId = ctrl.m_activeCommit.doorAFormId;
-                        doorBId = ctrl.m_activeCommit.doorBFormId;
+                        doorAId = ctrl.m_activeCommit.crossing.doorAFormId;
+                        doorBId = ctrl.m_activeCommit.crossing.doorBFormId;
                     }
                 }
 
@@ -1428,10 +1420,10 @@ namespace OSF::Seamless
                 bool          isExitWt = false;
                 {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_activeCommit.active && !ctrl.m_activeCommit.isBoard) {
+                    if (ctrl.m_activeCommit.active && !ctrl.m_activeCommit.crossing.isBoard) {
                         isExitWt = true;
-                        doorAId = ctrl.m_activeCommit.doorAFormId;
-                        doorBId = ctrl.m_activeCommit.doorBFormId;
+                        doorAId = ctrl.m_activeCommit.crossing.doorAFormId;
+                        doorBId = ctrl.m_activeCommit.crossing.doorBFormId;
                     }
                 }
 
@@ -1562,7 +1554,7 @@ namespace OSF::Seamless
                     {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         activeWt = ctrl.m_activeCommit.active;
-                        targetZ = ctrl.m_activeCommit.target.z;
+                        targetZ = ctrl.m_activeCommit.crossing.target.z;
                     }
                     if (activeWt) {
                         const float dz = pos->z - targetZ;
@@ -1602,12 +1594,12 @@ namespace OSF::Seamless
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         snapCopy = ctrl.m_activeCommit;
                     }
-                    const bool useContinuous = snapCopy.active && snapCopy.camSnap.valid;
+                    const bool useContinuous = snapCopy.active && snapCopy.crossing.camSnap.valid;
                     if (Engine::SyncThirdPersonCameraForSeamlessArrival(
                             player,
-                            useContinuous ? &snapCopy.camSnap : nullptr,
-                            useContinuous ? snapCopy.frame.deltaYawRad : 0.0f,
-                            useContinuous ? &snapCopy.frame : nullptr) &&
+                            useContinuous ? &snapCopy.crossing.camSnap : nullptr,
+                            useContinuous ? snapCopy.crossing.frame.deltaYawRad : 0.0f,
+                            useContinuous ? &snapCopy.crossing.frame : nullptr) &&
                         useContinuous) {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         ctrl.m_activeCommit.camSynced = true;
@@ -1632,7 +1624,7 @@ namespace OSF::Seamless
                     }
                     if (snapCopy.active && snapCopy.camSynced) {
                         (void)Engine::RestoreThirdPersonCameraYawAfterMoveInt(
-                            snapCopy.camSnap, snapCopy.frame.deltaYawRad);
+                            snapCopy.crossing.camSnap, snapCopy.crossing.frame.deltaYawRad);
                         return;
                     }
                 }
@@ -1825,25 +1817,15 @@ namespace OSF::Seamless
             }
 
             m_activeCommit = ActiveCommitContext{};
-            if (isSeamlessShip && m_pendingArrival.active) {
+            if (isSeamlessShip && m_pendingCrossing) {
                 walksThroughBay = true;
                 m_activeCommit.active = true;
-                m_activeCommit.isBoard = m_pendingArrival.isBoard;
-                m_activeCommit.doorAFormId = m_pendingArrival.sourceDoorFormId;
-                m_activeCommit.doorBFormId = m_pendingArrival.linkedDoorFormId;
-                m_activeCommit.sourceWorldSpaceFormId = m_pendingArrival.sourceWorldSpaceFormId;
-                m_activeCommit.destCellFormId = m_pendingArrival.destCellFormId;
-                m_activeCommit.shipHandle = m_pendingArrival.shipHandle;
-                m_activeCommit.shipFormId = m_pendingArrival.shipFormId;
-                m_activeCommit.target = m_pendingArrival.position;
-                m_activeCommit.walkingVelocity = m_pendingArrival.walkingVelocity;
-                m_activeCommit.frame = m_pendingArrival.frame;
-                m_activeCommit.camSnap = m_pendingArrival.camSnap;
-            } else if (m_pendingArrival.active) {
-                staleHiddenDoorB = m_pendingArrival.hiddenDoorBFormId;
+                m_activeCommit.crossing = *m_pendingCrossing;
+            } else if (m_pendingCrossing) {
+                staleHiddenDoorB = m_pendingCrossing->hiddenDoorBFormId;
                 staleBay = true;
             }
-            m_pendingArrival = PendingArrivalOverride{};
+            m_pendingCrossing.reset();
         }
 
         RestoreHiddenRefById(staleHiddenDoorB, "PositionPlayer begin cleanup");
@@ -1958,53 +1940,53 @@ namespace OSF::Seamless
             ActiveCommitContext doneCommit{};
             {
                 std::scoped_lock lock{ m_stateMutex };
-                doneCommit = m_activeCommit;
-                m_activeCommit = ActiveCommitContext{};
+                doneCommit = std::exchange(m_activeCommit, {});
             }
+            const auto& crossing = doneCommit.crossing;
             if (doneCommit.active && player) {
                 const auto  arrived = player->GetPosition();
-                const float pushedMeters = std::hypot(arrived.x - doneCommit.target.x, arrived.y - doneCommit.target.y);
+                const float pushedMeters = std::hypot(arrived.x - crossing.target.x, arrived.y - crossing.target.y);
                 const Vec3  target =
-                    doneCommit.openedDoorB ? doneCommit.target : MoveClearOfShutDoor(doneCommit.frame, doneCommit.target);
+                    doneCommit.openedDoorB ? crossing.target : MoveClearOfShutDoor(crossing.frame, crossing.target);
                 // The game's floor check can still leave the player a little above the target, and in front of a door that
                 // stayed shut the target is another one.
                 (void)Engine::SetPlayerPositionSafe(player, RE::NiPoint3{ target.x, target.y, target.z });
                 if (const auto* const locomotion = GetLocomotion(); locomotion && doneCommit.openedDoorB) {
                     // A ship's interior has coordinates of its own, so to OSF Locomotion this looks like a teleport. It
                     // would stop the player, who then takes half a second to get back up to speed.
-                    locomotion->NotifyTeleportCarry(doneCommit.walkingVelocity.x, doneCommit.walkingVelocity.y, 1u, kKeepSpeedMs);
+                    locomotion->NotifyTeleportCarry(crossing.walkingVelocity.x, crossing.walkingVelocity.y, 1u, kKeepSpeedMs);
                 }
                 REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
-                    doneCommit.isBoard ? "BoardDoor" : "ExitDoor", doneCommit.frame.atSeam, target.x, target.y, target.z,
+                    crossing.isBoard ? "BoardDoor" : "ExitDoor", crossing.frame.atSeam, target.x, target.y, target.z,
                     player->GetAngle().z, pushedMeters,
                     player->GetPosition().GetDistance(RE::NiPoint3{ target.x, target.y, target.z }),
-                    std::hypot(doneCommit.walkingVelocity.x, doneCommit.walkingVelocity.y));
+                    std::hypot(crossing.walkingVelocity.x, crossing.walkingVelocity.y));
             }
 
             // Arm arrival Door B watch for horizontal landing bay walk-throughs
-            if (doneCommit.active && doneCommit.openedDoorB && doneCommit.doorBFormId != 0u &&
+            if (doneCommit.active && doneCommit.openedDoorB && crossing.doorBFormId != 0u &&
                 player && player->parentCell) {
-                const Vec3  doorBPos = doneCommit.frame.doorBPos;
+                const Vec3  doorBPos = crossing.frame.doorBPos;
                 const float arrDist = player->GetPosition().GetDistance(RE::NiPoint3{ doorBPos.x, doorBPos.y, doorBPos.z });
                 std::scoped_lock lock{ m_stateMutex };
                 m_arrivalDoor = ArrivalDoorWatch{};
                 m_arrivalDoor.active = true;
-                m_arrivalDoor.isExterior = !doneCommit.isBoard;
-                m_arrivalDoor.detachShipSubSceneOnClose = !doneCommit.isBoard && doneCommit.shipReturnRetained;
+                m_arrivalDoor.isExterior = !crossing.isBoard;
+                m_arrivalDoor.detachShipSubSceneOnClose = !crossing.isBoard && doneCommit.shipReturnRetained;
                 m_arrivalDoor.returnWalkArmed = false;
-                m_arrivalDoor.doorFormId = doneCommit.doorBFormId;
-                m_arrivalDoor.partnerDoorFormId = doneCommit.doorAFormId;
+                m_arrivalDoor.doorFormId = crossing.doorBFormId;
+                m_arrivalDoor.partnerDoorFormId = crossing.doorAFormId;
                 m_arrivalDoor.hiddenPartnerDoorFormId = doneCommit.hiddenPartnerDoorAId;
                 m_arrivalDoor.cellFormId = player->parentCell->GetFormID();
                 m_arrivalDoor.worldSpaceFormId =
                     (!player->parentCell->IsInterior() && player->parentCell->cellWorldspace)
                         ? player->parentCell->cellWorldspace->GetFormID()
                         : 0u;
-                m_arrivalDoor.partnerWorldSpaceFormId = doneCommit.sourceWorldSpaceFormId;
-                m_arrivalDoor.shipHandle = doneCommit.shipHandle;
-                m_arrivalDoor.shipFormId = doneCommit.shipFormId;
+                m_arrivalDoor.partnerWorldSpaceFormId = crossing.sourceWorldSpaceFormId;
+                m_arrivalDoor.shipHandle = crossing.shipHandle;
+                m_arrivalDoor.shipFormId = crossing.shipFormId;
                 m_arrivalDoor.doorPos = doorBPos;
-                m_arrivalDoor.flippedFrame = FlipDoorwayFrame(doneCommit.frame);
+                m_arrivalDoor.flippedFrame = FlipDoorwayFrame(crossing.frame);
                 m_arrivalDoor.effectiveCloseDistMeters =
                     (std::max)(kArrivalDoorCloseDistMeters, arrDist + 0.90f);
                 m_arrivalDoor.lastTickMs = endMs;
