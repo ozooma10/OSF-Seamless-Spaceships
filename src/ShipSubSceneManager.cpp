@@ -446,9 +446,7 @@ namespace OSF::Seamless
         }
 
         const bool isBoard = (doorEval.direction == ShipTransitionDirection::kBoardDoor);
-        const bool isExit = (doorEval.direction == ShipTransitionDirection::kExitDoor);
         out.isBoard = isBoard;
-        out.isExit = isExit;
         out.shipHandle = doorEval.shipHandle;
         out.shipFormId = doorEval.shipFormId;
         out.resolvedWs = doorEval.resolvedWs;

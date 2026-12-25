@@ -37,7 +37,6 @@ namespace OSF::Seamless
         {
             bool                        eligible{ false };
             bool                        isBoard{ false };
-            bool                        isExit{ false };
             std::uint32_t               shipHandle{ 0 };
             std::uint32_t               shipFormId{ 0 };
             RE::TESWorldSpace*          resolvedWs{ nullptr };

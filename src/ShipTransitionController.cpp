@@ -440,10 +440,10 @@ namespace OSF::Seamless
 
         const std::uint32_t hiddenDoorBId = TryHideRefById(linkedDoorId) ? linkedDoorId : 0u;
         OpenStroudBayHullNearDoor(
-            wtCtx.isExit ? wtCtx.resolvedWs : player->parentCell->cellWorldspace,
-            wtCtx.isExit ? frame.doorBPos : frame.doorAPos,
-            wtCtx.isExit,
-            wtCtx.isExit ? "ship exit OPEN_HOLD" : "ship board OPEN_HOLD");
+            wtCtx.isBoard ? player->parentCell->cellWorldspace : wtCtx.resolvedWs,
+            wtCtx.isBoard ? frame.doorAPos : frame.doorBPos,
+            !wtCtx.isBoard,
+            wtCtx.isBoard ? "ship board OPEN_HOLD" : "ship exit OPEN_HOLD");
 
         {
             std::scoped_lock lock{ m_stateMutex };
@@ -464,7 +464,6 @@ namespace OSF::Seamless
             m_walkThrough.shipHandle = wtCtx.shipHandle;
             m_walkThrough.shipFormId = wtCtx.shipFormId;
             m_walkThrough.isBoard = wtCtx.isBoard;
-            m_walkThrough.isExit = wtCtx.isExit;
             m_walkThrough.frame = frame;
             m_walkThrough.lastTickMs = nowMs;
             m_walkThrough.elapsedActiveMs = 0.0;
@@ -589,9 +588,7 @@ namespace OSF::Seamless
                 snap.isBoard && !shipSubMounted && nextElapsedMs < kShipLoadTimeoutMs &&
                 ShipSubSceneManager::GetSingleton().HasManagedSubSceneForCell(snap.destCellFormId);
             const bool destReady =
-                snap.isExit
-                    ? (inspected && snap.destWorldSpaceFormId != 0u)
-                    : (inspected && (shipSubMounted || shipSubPending));
+                inspected && (snap.isBoard ? (shipSubMounted || shipSubPending) : snap.destWorldSpaceFormId != 0u);
 
             const auto    openState = doorRef ? Engine::GetDoorOpenState(doorRef) : DoorOpenState::kNone;
             const auto    pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
@@ -624,7 +621,6 @@ namespace OSF::Seamless
                     m_pendingArrival = PendingArrivalOverride{};
                     m_pendingArrival.active = true;
                     m_pendingArrival.isBoard = snap.isBoard;
-                    m_pendingArrival.isExit = snap.isExit;
                     m_pendingArrival.sourceDoorFormId = snap.doorFormId;
                     m_pendingArrival.linkedDoorFormId = snap.linkedDoorFormId;
                     m_pendingArrival.hiddenDoorBFormId = snap.hiddenDoorBFormId;
@@ -641,7 +637,7 @@ namespace OSF::Seamless
                     fire.active = true;
                     fire.openCloseSelf = snap.openCloseSelf;
                     fire.doorRef = snap.doorRef;
-                    if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, snap.isExit, snap.shipHandle)) {
+                    if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !snap.isBoard, snap.shipHandle)) {
                         fire.armDeferExitDetach = true;
                         fire.shipHandle = snap.shipHandle;
                         fire.shipFormId = snap.shipFormId;
@@ -772,7 +768,6 @@ namespace OSF::Seamless
         {
             bool               active{ false };
             bool               isBoard{ false };
-            bool               isExit{ false };
             void*              openCloseSelf{ nullptr };
             RE::TESObjectREFR* doorRef{ nullptr };
             RE::TESObjectCELL* boardDestCell{ nullptr };
@@ -818,7 +813,6 @@ namespace OSF::Seamless
                 Engine::DoorInfo revInfo{};
                 const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
                 const bool       revIsBoard = snap.isExterior;
-                const bool       revIsExit = !snap.isExterior;
                 const bool       destReady =
                     inspected &&
                     (revIsBoard
@@ -851,7 +845,6 @@ namespace OSF::Seamless
                             m_pendingArrival = PendingArrivalOverride{};
                             m_pendingArrival.active = true;
                             m_pendingArrival.isBoard = revIsBoard;
-                            m_pendingArrival.isExit = revIsExit;
                             m_pendingArrival.sourceDoorFormId = snap.doorFormId;
                             m_pendingArrival.linkedDoorFormId = snap.partnerDoorFormId;
                             m_pendingArrival.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
@@ -867,11 +860,10 @@ namespace OSF::Seamless
 
                             revCommit.active = true;
                             revCommit.isBoard = revIsBoard;
-                            revCommit.isExit = revIsExit;
                             revCommit.openCloseSelf = openCloseSelf;
                             revCommit.doorRef = doorBRef;
                             revCommit.boardDestCell = revIsBoard ? revInfo.destCell : nullptr;
-                            if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, revIsExit, snap.shipHandle)) {
+                            if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !revIsBoard, snap.shipHandle)) {
                                 revCommit.armDeferExitDetach = true;
                                 revCommit.shipHandle = snap.shipHandle;
                                 revCommit.shipFormId = snap.shipFormId;
@@ -1406,7 +1398,6 @@ namespace OSF::Seamless
                     }
                     std::scoped_lock lock{ ctrl.m_stateMutex };
                     ctrl.m_activeCommit.openedDoorB = openedB;
-                    ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
                     ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
                 }
             }
@@ -1437,7 +1428,7 @@ namespace OSF::Seamless
                 bool          isExitWt = false;
                 {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isExit) {
+                    if (ctrl.m_activeCommit.active && !ctrl.m_activeCommit.isBoard) {
                         isExitWt = true;
                         doorAId = ctrl.m_activeCommit.doorAFormId;
                         doorBId = ctrl.m_activeCommit.doorBFormId;
@@ -1475,7 +1466,6 @@ namespace OSF::Seamless
 
                     std::scoped_lock lock{ ctrl.m_stateMutex };
                     ctrl.m_activeCommit.openedDoorB = openedB;
-                    ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
                     ctrl.m_activeCommit.shipReturnRetained = shipReturnRetained && openedB;
                     ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
                 }
@@ -1839,10 +1829,8 @@ namespace OSF::Seamless
                 walksThroughBay = true;
                 m_activeCommit.active = true;
                 m_activeCommit.isBoard = m_pendingArrival.isBoard;
-                m_activeCommit.isExit = m_pendingArrival.isExit;
                 m_activeCommit.doorAFormId = m_pendingArrival.sourceDoorFormId;
                 m_activeCommit.doorBFormId = m_pendingArrival.linkedDoorFormId;
-                m_activeCommit.hiddenDoorBFormId = m_pendingArrival.hiddenDoorBFormId;
                 m_activeCommit.sourceWorldSpaceFormId = m_pendingArrival.sourceWorldSpaceFormId;
                 m_activeCommit.destCellFormId = m_pendingArrival.destCellFormId;
                 m_activeCommit.shipHandle = m_pendingArrival.shipHandle;
@@ -2001,8 +1989,8 @@ namespace OSF::Seamless
                 std::scoped_lock lock{ m_stateMutex };
                 m_arrivalDoor = ArrivalDoorWatch{};
                 m_arrivalDoor.active = true;
-                m_arrivalDoor.isExterior = doneCommit.isExit;
-                m_arrivalDoor.detachShipSubSceneOnClose = doneCommit.isExit && doneCommit.shipReturnRetained;
+                m_arrivalDoor.isExterior = !doneCommit.isBoard;
+                m_arrivalDoor.detachShipSubSceneOnClose = !doneCommit.isBoard && doneCommit.shipReturnRetained;
                 m_arrivalDoor.returnWalkArmed = false;
                 m_arrivalDoor.doorFormId = doneCommit.doorBFormId;
                 m_arrivalDoor.partnerDoorFormId = doneCommit.doorAFormId;

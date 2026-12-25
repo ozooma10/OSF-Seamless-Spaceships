@@ -83,7 +83,6 @@ namespace OSF::Seamless
             std::uint32_t      shipHandle{ 0 };
             std::uint32_t      shipFormId{ 0 };
             bool               isBoard{ false };
-            bool               isExit{ false };
             DoorwayFrame       frame{};
             double             lastTickMs{ 0.0 };
             double             elapsedActiveMs{ 0.0 };
@@ -93,7 +92,6 @@ namespace OSF::Seamless
         {
             bool                              active{ false };
             bool                              isBoard{ false };
-            bool                              isExit{ false };
             std::uint32_t                     sourceDoorFormId{ 0 };
             std::uint32_t                     linkedDoorFormId{ 0 };
             std::uint32_t                     hiddenDoorBFormId{ 0 };
@@ -112,11 +110,9 @@ namespace OSF::Seamless
         {
             bool                              active{ false };
             bool                              isBoard{ false };
-            bool                              isExit{ false };
             bool                              camSynced{ false };
             std::uint32_t                     doorAFormId{ 0 };
             std::uint32_t                     doorBFormId{ 0 };
-            std::uint32_t                     hiddenDoorBFormId{ 0 };
             std::uint32_t                     sourceWorldSpaceFormId{ 0 };
             std::uint32_t                     destCellFormId{ 0 };
             std::uint32_t                     shipHandle{ 0 };
