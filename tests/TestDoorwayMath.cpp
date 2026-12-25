@@ -1,0 +1,449 @@
+#include "DoorwayMath.h"
+#include "TestHarness.h"
+
+#include <cmath>
+
+using namespace OSF::Seamless;
+using OSF::Seamless::Tests::Near;
+
+void TestDoorwayFrameAndSampling()
+{
+    // Door bounds from Starfield.esm for Taiyo Ship Bed 200 (ExLg) & Stroud Stability Pro (ExSm)
+    const auto taiyoExt = GetShipDoorArchetypeGeometry(0x001721E1u);
+    CHECK(taiyoExt.thinAxis == DoorThinAxis::kLocalY);
+    CHECK(!taiyoExt.blacklisted);
+    CHECK(Near(taiyoExt.apertureWidth, 2.40f));
+    CHECK(Near(taiyoExt.planeOffsetLocal, 0.570f));
+
+    const auto stroudExt = GetShipDoorArchetypeGeometry(0x0016C025u);
+    CHECK(stroudExt.thinAxis == DoorThinAxis::kLocalX);
+    CHECK(!stroudExt.blacklisted);
+    CHECK(Near(stroudExt.apertureWidth, 1.71f));
+    CHECK(Near(stroudExt.planeOffsetLocal, 0.639f));
+
+    // Straight-through Taiyo doorway: leaf plane shifts +0.570 m along LocalY (+Y)
+    DoorEndpoint epA{};
+    epA.pos = { 0.0f, 0.0f, 0.0f };
+    epA.rot = { 0.0f, 0.0f, 0.0f };
+    epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
+    epA.archetype = taiyoExt;
+
+    DoorEndpoint epB{};
+    epB.pos = { 100.0f, 200.0f, 10.0f };
+    epB.rot = { 0.0f, 0.0f, 0.0f };
+    epB.interiorSidePoint = { 100.0f, 202.0f, 10.0f };
+    epB.archetype = GetShipDoorArchetypeGeometry(0x001FCA00u);
+
+    const auto frame = BuildDoorwayFrame(epA, epB);
+    CHECK(frame.valid);
+    CHECK(Near(frame.doorAPos.y, 0.570f));
+    CHECK(Near(frame.doorBPos.y, 200.570f));
+    CHECK(Near(frame.nAIn.x, 0.0f) && Near(frame.nAIn.y, -1.0f));
+    CHECK(Near(frame.nAOut.x, 0.0f) && Near(frame.nAOut.y, 1.0f));
+    CHECK(Near(frame.nBIn.x, 0.0f) && Near(frame.nBIn.y, 1.0f));
+    CHECK(Near(frame.deltaYawRad, 0.0f));
+
+    // Player standing 1.5 m on Cell A side of shifted leaf plane (y = 0.57 - 1.50 = -0.93), 0.3 m right
+    const auto s1 = SamplePlayerAtDoorA(frame, Vec3{ 0.3f, -0.93f, 0.0f });
+    CHECK(Near(s1.signedDist, 1.5f));
+    CHECK(Near(s1.lateralOffset, 0.3f));
+
+    // Player crossed 0.1 m past shifted leaf plane (y = 0.67)
+    const auto s2 = SamplePlayerAtDoorA(frame, Vec3{ 0.0f, 0.67f, 0.0f });
+    CHECK(Near(s2.signedDist, -0.1f));
+
+    // Vertical hatch archetypes use DoorThinAxis::kLocalZ and remain rejected by horizontal BuildDoorwayFrame
+    const auto ceilArch = GetShipDoorArchetypeGeometry(0x00144F86u);
+    const auto floorArch = GetShipDoorArchetypeGeometry(0x00144F85u);
+    CHECK(ceilArch.blacklisted && ceilArch.thinAxis == DoorThinAxis::kLocalZ);
+    CHECK(floorArch.blacklisted && floorArch.thinAxis == DoorThinAxis::kLocalZ);
+    {
+        DoorEndpoint vertA = epA;
+        vertA.archetype = ceilArch;
+        vertA.archetype.blacklisted = false;  // even if un-blacklisted, kLocalZ must reject horizontal doorway
+        CHECK(!BuildDoorwayFrame(vertA, epB).valid);
+    }
+}
+
+namespace
+{
+    // Both sides of a walk-in bay, placed on the ship. Everything is in ship coordinates, x to starboard and y forward.
+    struct BayDoorPair
+    {
+        std::uint32_t bayDoorBase;
+        Vec3          bayDoor;
+        float         bayDoorRot;
+        std::uint32_t cabinDoorBase;
+        Vec3          cabinDoor;
+        float         cabinDoorRot;
+        Vec2          intoCabin;
+        Vec3          shipPos;
+        float         shipRot;
+
+        [[nodiscard]] Vec3 ToWorld(Vec3 onShip) const
+        {
+            const float c = std::cos(shipRot);
+            const float s = std::sin(shipRot);
+            return Vec3{ shipPos.x + onShip.x * c + onShip.y * s, shipPos.y - onShip.x * s + onShip.y * c, shipPos.z + onShip.z };
+        }
+
+        [[nodiscard]] DoorEndpoint Outside() const
+        {
+            DoorEndpoint door{};
+            door.pos = ToWorld(bayDoor);
+            door.rot.z = bayDoorRot + shipRot;
+            door.interiorSidePoint = ToWorld(Vec3{ bayDoor.x - intoCabin.x * 2.0f, bayDoor.y - intoCabin.y * 2.0f, bayDoor.z });
+            door.archetype = GetShipDoorArchetypeGeometry(bayDoorBase);
+            return door;
+        }
+
+        [[nodiscard]] DoorEndpoint Inside() const
+        {
+            DoorEndpoint door{};
+            door.pos = cabinDoor;
+            door.rot.z = cabinDoorRot;
+            door.interiorSidePoint = Vec3{ cabinDoor.x + intoCabin.x * 2.0f, cabinDoor.y + intoCabin.y * 2.0f, cabinDoor.z };
+            door.archetype = GetShipDoorArchetypeGeometry(cabinDoorBase);
+            return door;
+        }
+
+        [[nodiscard]] bool Align(DoorwayFrame& frame, bool boarding) const
+        {
+            frame = boarding ? BuildDoorwayFrame(Outside(), Inside()) : BuildDoorwayFrame(Inside(), Outside());
+            return MoveFrameToSeam(frame, Outside(), cabinDoor, shipPos, shipRot, boarding);
+        }
+    };
+}
+
+void TestCrossingAtSeam()
+{
+    constexpr float kPi = 3.14159265359f;
+    const Vec3      ship{ -915.095f, 1617.187f, -154.43f };
+
+    // Taiyo Ship Bed 200 Fore as measured on a landed ship, a Stroud port bay, and a Nova cabin, whose door sits furthest in.
+    const BayDoorPair bays[] = {
+        { 0x001721E1u, { -0.02f, 16.23f, -4.75f }, 0.0f, 0x001FCA00u, { 0.0f, 15.39f, -4.75f }, kPi, { 0.0f, -1.0f }, ship, 1.58064f },
+        { 0x0016C025u, { -4.20f, 8.0f, -1.25f }, kPi, 0x001FCA01u, { -3.50f, 8.0f, -1.20f }, 0.0f, { 1.0f, 0.0f }, ship, 0.65f },
+        { 0x001721E1u, { 0.0f, -8.60f, -1.20f }, kPi, 0x001FCA01u, { 0.0f, -6.75f, -1.20f }, -0.5f * kPi, { 0.0f, 1.0f }, ship, -2.4f },
+    };
+
+    for (const auto& bay : bays) {
+        const Vec2 intoCabin = bay.intoCabin;
+        const Vec2 right{ intoCabin.y, -intoCabin.x };
+        const bool  taiyo = bay.bayDoorBase == 0x001721E1u;
+        const float floor = taiyo ? 0.09f : 0.01f;  // the raised end of the floor, on both sides
+        const auto  seam = [&](float past, float side) {
+            const float along = (taiyo ? 0.60f : 0.20f) + past;
+            return Vec3{ bay.bayDoor.x + intoCabin.x * along + right.x * side,
+                bay.bayDoor.y + intoCabin.y * along + right.y * side, bay.bayDoor.z + floor };
+        };
+
+        DoorwayFrame boarding{};
+        CHECK(bay.Align(boarding, true));
+        CHECK(boarding.atSeam);
+
+        // Off-centre and just past the seam: the player stays at the same spot on the ship, looking the same way.
+        const Vec3 inSeam = seam(0.08f, 0.55f);
+        const Vec3 outside = bay.ToWorld(inSeam);
+        const float headingOutside = 1.0f;
+        CHECK(EvaluateWalkThroughStep(boarding, outside, 1u, true, 100.0, WalkThroughConfig{}).action == WalkThroughAction::kCommit);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), 1u, true, 100.0, WalkThroughConfig{}).action ==
+              WalkThroughAction::kWait);
+        // Standing in the door frame, between leaf and seam, never has the door shut on them.
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), 1u, true, 60000.0, WalkThroughConfig{}).action ==
+              WalkThroughAction::kWait);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-1.70f, 0.0f)), 1u, true, 60000.0, WalkThroughConfig{}).reason ==
+              WalkThroughCancelReason::kTimedOut);
+        const auto inside = ComputeContinuousArrival(boarding, outside, Vec3{ 0.0f, 0.0f, headingOutside });
+        CHECK(Near(inside.position.x, inSeam.x, 0.03f));
+        CHECK(Near(inside.position.y, inSeam.y, 0.03f));
+        CHECK(Near(inside.position.z, bay.cabinDoor.z + floor, 0.001f));
+        CHECK(Near(WrapAnglePi(inside.rotation.z + bay.shipRot - headingOutside), 0.0f, 0.01f));
+
+        // A player who sinks over the last bit of the bay's floor is put back on it, and never arrives below the cabin's.
+        const auto at = [&](float past, float height) {
+            Vec3 pos = bay.ToWorld(seam(past, 0.4f));
+            pos.z += height;
+            return pos;
+        };
+        CHECK(HasSlippedUnderBayFloor(boarding, at(-0.30f, -0.09f)));
+        CHECK(HasSlippedUnderBayFloor(boarding, at(0.05f, -0.45f)));
+        CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.30f, 0.0f)));
+        CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.30f, 0.60f)));
+        CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.60f, -0.05f)));  // on their way up the step
+        CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.30f, -2.0f)));
+        CHECK(Near(ComputeContinuousArrival(boarding, at(0.08f, -0.45f), Vec3{}).position.z, bay.cabinDoor.z + floor, 0.001f));
+
+        // The camera makes the same move, wherever it is.
+        const Vec3 camera = bay.ToWorld(seam(-2.5f, -0.8f));
+        const auto cameraInside = TransformPointAcrossDoorway(boarding, camera);
+        CHECK(cameraInside.valid);
+        CHECK(Near(cameraInside.posB.x, seam(-2.5f, -0.8f).x, 0.03f));
+        CHECK(Near(cameraInside.posB.y, seam(-2.5f, -0.8f).y, 0.03f));
+
+        // The crossing starts just before the seam, but the player always arrives just past it.
+        const DoorwayFrame walkBack = FlipDoorwayFrame(boarding);
+        const auto         early = ComputeContinuousArrival(boarding, bay.ToWorld(seam(-0.018f, 0.55f)), Vec3{});
+        CHECK(Near(SamplePlayerAtDoorA(walkBack, early.position).signedDist, 0.02f, 0.001f));
+        CHECK(Near(SamplePlayerAtDoorA(walkBack, inside.position).signedDist, 0.08f, 0.001f));
+
+        // Walking back out lands exactly where the player came from, and so does opening the door from inside.
+        const Vec3 outsideAgain = bay.ToWorld(seam(-0.10f, 0.55f));
+        const Vec3 leavingFrom = TransformPointAcrossDoorway(boarding, outsideAgain).posB;
+        const auto back = ComputeContinuousArrival(walkBack, leavingFrom, inside.rotation);
+        CHECK(walkBack.atSeam);
+        CHECK(Near(back.position.x, outsideAgain.x, 0.01f) && Near(back.position.y, outsideAgain.y, 0.01f));
+        CHECK(Near(back.position.z, outsideAgain.z, 0.001f));
+        DoorwayFrame leaving{};
+        CHECK(bay.Align(leaving, false));
+        const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.rotation);
+        CHECK(Near(out.position.x, outsideAgain.x, 0.01f) && Near(out.position.y, outsideAgain.y, 0.01f));
+
+        // A bay door that shuts behind the player leaves them well outside it.
+        const Vec3 clear = MoveClearOfShutDoor(leaving, out.position);
+        const Vec3 bayDoorWorld = bay.ToWorld(bay.bayDoor);
+        CHECK(std::hypot(clear.x - bayDoorWorld.x, clear.y - bayDoorWorld.y) > 0.95f);
+
+        // A door that has to shut at once first moves a player who stands in it back to their own side, and nobody else.
+        const auto stepped = StepOutOfDoorway(boarding, at(-0.04f, 0.0f), WalkThroughConfig{});
+        CHECK(stepped.has_value());
+        CHECK(Near(SamplePlayerAtDoorA(boarding, *stepped).signedDist, ShutDoorClearanceMeters(true), 0.001f));
+        CHECK(Near(SamplePlayerAtDoorA(boarding, *stepped).lateralOffset, SamplePlayerAtDoorA(boarding, at(-0.04f, 0.0f)).lateralOffset, 0.001f));
+        CHECK(StepOutOfDoorway(walkBack, inside.position, WalkThroughConfig{}).has_value());
+        CHECK(!StepOutOfDoorway(boarding, at(-1.70f, 0.0f), WalkThroughConfig{}));
+        CHECK(!StepOutOfDoorway(boarding, bay.ToWorld(seam(-0.30f, 2.5f)), WalkThroughConfig{}));  // beside the door
+        CHECK(!StepOutOfDoorway(boarding, bay.ToWorld(seam(4.0f, 0.4f)), WalkThroughConfig{}));    // behind the ship
+        CHECK(!StepOutOfDoorway(DoorwayFrame{}, at(-0.04f, 0.0f), WalkThroughConfig{}));
+    }
+
+    // Doors that do not meet on the ship keep their own planes.
+    const auto rejects = [&](auto&& change) {
+        BayDoorPair bay = bays[0];
+        change(bay);
+        DoorwayFrame frame{};
+        const bool   moved = bay.Align(frame, true);
+        const auto   plain = BuildDoorwayFrame(bay.Outside(), bay.Inside());
+        return !moved && frame.valid && !frame.atSeam && Near(frame.doorAPos.x, plain.doorAPos.x) &&
+               Near(frame.doorBPos.y, plain.doorBPos.y);
+    };
+    CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoor.x += 0.4f; }));
+    CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoor.y -= 1.5f; }));
+    CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoor.y += 0.6f; }));
+    CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoorRot += 0.2f; }));
+    CHECK(rejects([](BayDoorPair& bay) { bay.bayDoorBase = 0x000F009Du; }));
+}
+
+void TestWalkThroughStepAndContinuousArrival()
+{
+    WalkThroughConfig cfg{};
+    DoorEndpoint      epA{};
+    epA.pos = { 0.0f, 0.0f, 0.0f };
+    epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
+    epA.archetype = GetShipDoorArchetypeGeometry(0x001721E1u);
+
+    DoorEndpoint epB{};
+    epB.pos = { 50.0f, 60.0f, 5.0f };
+    epB.interiorSidePoint = { 50.0f, 62.0f, 5.0f };
+    epB.archetype = GetShipDoorArchetypeGeometry(0x001FCA00u);
+
+    const auto frame = BuildDoorwayFrame(epA, epB);
+    CHECK(frame.valid);
+
+    // Waiting while standing 1.2 m back from shifted leaf plane (y = 0.57 - 1.2 = -0.63)
+    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, 1u, true, 500.0, cfg);
+    CHECK(step.action == WalkThroughAction::kWait);
+
+    // Commit when crossing shifted leaf plane (y = 0.58) while open & ready
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, 1u, true, 800.0, cfg);
+    CHECK(step.action == WalkThroughAction::kCommit);
+
+    // Fail-closed cancel if destination is not ready (e.g. async ship mount failed/timed out)
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, 1u, false, 800.0, cfg);
+    CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
+    CHECK(step.reason == WalkThroughCancelReason::kDestinationNotReady);
+
+    // Cancel if player walks away beyond cancelDistMeters
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, 1u, true, 1200.0, cfg);
+    CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
+    CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
+
+    // Cancel if timed out
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, 1u, true, 16000.0, cfg);
+    CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
+    CHECK(step.reason == WalkThroughCancelReason::kTimedOut);
+
+    // External door closure cancels without re-closing
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, 3u, true, 900.0, cfg);
+    CHECK(step.action == WalkThroughAction::kCancelKeepDoorState);
+    CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
+
+    // Doors without a known seam cross from leaf plane to leaf plane (60.57), keeping the offset from the plane
+    const auto arrOpen = ComputeContinuousArrival(frame, Vec3{ 0.90f, 0.670f, 0.0f }, Vec3{ 0.1f, 0.0f, 0.2f });
+    CHECK(Near(arrOpen.position.x, 50.90f));
+    CHECK(Near(arrOpen.position.y, 60.670f));
+    CHECK(Near(arrOpen.position.z, 5.0f));
+    CHECK(Near(arrOpen.rotation.x, 0.1f));
+
+    // Clipped into the floor on one side must not mean arriving below it on the other
+    CHECK(Near(ComputeContinuousArrival(frame, Vec3{ 0.0f, 0.570f, -1.0f }, Vec3{}).position.z, 5.0f));
+    CHECK(!HasSlippedUnderBayFloor(frame, Vec3{ 0.0f, 0.90f, -0.2f }));  // nothing is known about this door's floor
+
+    // A shut Door B pushes the arrival clear of its leaf, and leaves one that is already clear alone
+    CHECK(Near(MoveClearOfShutDoor(frame, arrOpen.position).y, 61.020f));
+    CHECK(Near(MoveClearOfShutDoor(frame, arrOpen.position).x, 50.90f));
+    CHECK(Near(MoveClearOfShutDoor(frame, Vec3{ 50.0f, 62.0f, 5.0f }).y, 62.0f));
+}
+
+void TestArrivalDoorAutoCloseAndCameraTransform()
+{
+    WalkThroughConfig cfg{};
+    const Vec3        doorB{ 10.0f, 20.0f, 0.0f };
+
+    // Too early (below minOpenMs)
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 500.0, 4.5f, false, cfg));
+    // Past minOpenMs and beyond closeDist
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 1500.0, 4.5f, false, cfg));
+    // Hard timeout closes even near door when keepOpenWhileNearShip=false
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.0f, 0.0f }, 11000.0, 4.5f, false, cfg));
+    // From the seam the player is still walking through the door frame there, so it waits until they are out of it
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.0f, 0.0f }, 11000.0, 4.5f, true, cfg));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.7f, 0.0f }, 11000.0, 4.5f, true, cfg));
+
+    // keepOpenWhileNearShip=true holds open past 10 s timeout while within keepOpenRadiusMeters (30 m)
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0, 4.5f, false, cfg, true, 30.0f));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0, 4.5f, false, cfg, true, 30.0f));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0, 4.5f, false, cfg, true, 30.0f));
+
+    // Camera transform across doorway (zero-offset endpoints)
+    DoorEndpoint epA{};
+    epA.pos = { 0.0f, 0.0f, 0.0f };
+    epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
+    DoorEndpoint epB{};
+    epB.pos = { 10.0f, 20.0f, 3.0f };
+    epB.interiorSidePoint = { 10.0f, 22.0f, 3.0f };
+    const auto frame = BuildDoorwayFrame(epA, epB);
+    const auto camB = TransformPointAcrossDoorway(frame, Vec3{ 0.5f, -1.0f, 1.5f });
+    CHECK(camB.valid);
+    CHECK(Near(camB.posB.x, 10.5f));
+    CHECK(Near(camB.posB.y, 19.0f));
+    CHECK(Near(camB.posB.z, 4.5f));
+
+    // Bidirectional horizontal return walk: FlipDoorwayFrame + EvaluateArrivalDoorReturnWalk
+    {
+        const auto flipped = FlipDoorwayFrame(frame);
+        CHECK(flipped.valid);
+        CHECK(Near(flipped.doorAPos.x, 10.0f) && Near(flipped.doorAPos.y, 20.0f));
+        CHECK(Near(flipped.doorBPos.x, 0.0f) && Near(flipped.doorBPos.y, 0.0f));
+        CHECK(Near(flipped.nAIn.x, 0.0f) && Near(flipped.nAIn.y, 1.0f));
+        CHECK(Near(flipped.nBIn.x, 0.0f) && Near(flipped.nBIn.y, -1.0f));
+
+        // Right after arrival (y = 20.22, elapsed = 100 ms): must NOT arm or bounce
+        auto ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.22f, 3.0f }, 1u, true, 100.0, false, cfg);
+        CHECK(!ret.armed && !ret.commit);
+
+        // Step clear past 0.45 m into Cell B (y = 20.60): arms without committing
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.60f, 3.0f }, 1u, true, 200.0, false, cfg);
+        CHECK(ret.armed && !ret.commit);
+
+        // Turn around and cross back through open Door B (y = 20.01 <= 0.02): commits reverse crossing!
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 1u, true, 1200.0, true, cfg);
+        CHECK(ret.armed && ret.commit);
+
+        // Closed Door B (state=3) or unready destination must NOT commit
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 3u, true, 1200.0, true, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 1u, false, 1200.0, true, cfg).commit);
+
+        // Turning straight back crosses too, without ever arming, once it is clearly more than settling
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.95f, 3.0f }, 1u, true, 300.0, false, cfg).commit);
+        CHECK(EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, true, 300.0, false, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, false, 300.0, false, cfg).commit);
+
+        // Nobody turns around that fast: the arrival itself pushed the player back
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, true, 112.0, false, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.54f, 3.0f }, 1u, true, 8.0, true, cfg).commit);
+
+        // Lateral continuity on reverse arrival: standing 0.3 m East in Cell B arrives 0.3 m East in Cell A!
+        const auto revArr = ComputeContinuousArrival(flipped, Vec3{ 10.3f, 20.00f, 3.0f }, Vec3{ 0.0f, 0.0f, 3.14159f });
+        CHECK(Near(revArr.position.x, 0.3f));
+        CHECK(Near(revArr.position.y, 0.0f));
+        CHECK(Near(revArr.position.z, 0.0f));
+
+        // Settling at +0.22 m for >= 600 ms also arms return walk so peeking and stepping back works
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.0f, 20.22f, 3.0f }, 1u, true, 700.0, false, cfg);
+        CHECK(ret.armed && !ret.commit);
+    }
+
+    // A quarter turn to the right takes north to east and leaves the height alone
+    const Vec3 turned = RotateVelocityXY(Vec3{ 0.0f, 2.0f, 3.5f }, 1.57079632679f);
+    CHECK(Near(turned.x, 2.0f) && Near(turned.y, 0.0f) && Near(turned.z, 3.5f));
+}
+
+void TestCompanionEntrance()
+{
+    constexpr double kFrameMs = 20.0;
+    constexpr Vec3   kCrossing{ 10.0f, 20.0f, 1.0f };
+    constexpr Vec3   kNorth{ 0.0f, 1.0f, 0.0f };
+    constexpr Vec3   kSouth{ 0.0f, -1.0f, 0.0f };
+    const auto       metersIn = [&](float meters) { return Vec3{ kCrossing.x, kCrossing.y + meters, kCrossing.z }; };
+    const auto       eyes = [](Vec3 player, float metersBehind) {
+        return Vec3{ player.x, player.y - metersBehind, player.z + 1.7f };
+    };
+    // Walks north at 2 m/s and returns how far in the player is when the companions come in.
+    const auto walkIn = [&](CompanionEntrance& entrance, float cameraMeters, Vec3 viewDir) {
+        for (float meters = 0.0f; meters < 100.0f; meters += 0.04f) {
+            if (entrance.Advance(kFrameMs, metersIn(meters), eyes(metersIn(meters), cameraMeters), viewDir)) {
+                return meters;
+            }
+        }
+        return -1.0f;
+    };
+
+    // They come in clear of the doorway, behind the player and behind the camera, and face the player.
+    for (const float cameraMeters : { 0.0f, 2.7f }) {
+        CompanionEntrance entrance{ kCrossing };
+        const float       meters = walkIn(entrance, cameraMeters, kNorth);
+        const auto        place = entrance.Place(metersIn(meters));
+        const float       spot = place.position.y - kCrossing.y;
+        CHECK(meters > 0.0f && meters < 7.0f);
+        CHECK(spot >= 2.5f && spot < 2.6f);
+        CHECK(Near(place.metersFromPlayer, meters - spot) && place.metersFromPlayer >= 1.3f);
+        CHECK(spot <= meters - cameraMeters - 1.0f);
+        CHECK(Near(place.yaw, 0.0f));
+    }
+
+    // Nobody appears in view while the player looks back at the doorway, but they do not wait forever.
+    CompanionEntrance lookingBack{ kCrossing };
+    CHECK(Near(walkIn(lookingBack, 0.0f, kSouth), 20.0f, 0.1f));
+
+    // Looking at the ceiling from close by does not hide someone's head.
+    CompanionEntrance lookingUp{ kCrossing };
+    CHECK(!lookingUp.Advance(kFrameMs, metersIn(2.5f), eyes(metersIn(2.5f), 0.0f), kNorth));
+    CHECK(!lookingUp.Advance(kFrameMs, metersIn(4.0f), eyes(metersIn(4.0f), 0.0f), Vec3{ 0.0f, 0.1f, 0.995f }));
+
+    // Someone who stops in the doorway gets them on the side away from it, where there is a floor. The game puts them behind
+    // the direction it is given.
+    CompanionEntrance stopped{ kCrossing };
+    const Vec3        inDoorway = metersIn(0.5f);
+    int               frames = 1;
+    while (frames < 10000 && !stopped.Advance(kFrameMs, inDoorway, eyes(inDoorway, 0.0f), kNorth)) {
+        ++frames;
+    }
+    CHECK(frames == 500);
+    const auto beside = stopped.Place(inDoorway);
+    CHECK(Near(beside.position.y, inDoorway.y) && beside.metersFromPlayer == 0.0f);
+    CHECK(Near(YawToForward2D(beside.yaw).y, -1.0f));
+
+    // The same goes for someone who has come back to that very spot.
+    CompanionEntrance cameBack{ kCrossing };
+    CHECK(!cameBack.Advance(kFrameMs, metersIn(3.0f), eyes(metersIn(3.0f), 0.0f), kNorth));
+    CHECK(cameBack.Place(metersIn(2.5f)).metersFromPlayer == 0.0f);
+}
+
+void TestShipDoorAnimGraphRedirect()
+{
+    CHECK(ResolveRedirectedShipDoorGraphPath("AnimTextData\\Tables\\Graphs\\SimpleOpenClose01_Load.agx") != nullptr);
+    CHECK(ResolveRedirectedShipDoorGraphPath("animtextdata/tables/graphs/SIMPLEOPENCLOSE07_LOAD.AGX") != nullptr);
+    CHECK(ResolveRedirectedShipDoorGraphPath("AnimTextData\\Tables\\Graphs\\SimpleOpenClose01.agx") == nullptr);
+    CHECK(ResolveRedirectedShipDoorGraphPath("AnimTextData\\Tables\\Graphs\\DockingDoor01_Load.agx") == nullptr);
+    CHECK(ResolveRedirectedShipDoorGraphPath(nullptr) == nullptr);
+}

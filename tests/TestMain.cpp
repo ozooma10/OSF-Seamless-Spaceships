@@ -1,0 +1,31 @@
+#include "TestHarness.h"
+
+#include <cstdio>
+
+int main()
+{
+    TestCellClassification();
+    TestLandedShipEligibility();
+    TestDockedShipEligibility();
+    TestShipDoorGeometryAndWalkThroughPolicy();
+    TestApproachPreMountAndHysteresis();
+    TestAutosaveNpcAndVisualSnapPolicies();
+    TestLightingBlend();
+
+    TestDoorwayFrameAndSampling();
+    TestCrossingAtSeam();
+    TestWalkThroughStepAndContinuousArrival();
+    TestArrivalDoorAutoCloseAndCameraTransform();
+    TestCompanionEntrance();
+    TestShipDoorAnimGraphRedirect();
+
+    TestConfigParsingAndClamping();
+    TestShippedIniDefaultParity();
+
+    if (OSF::Seamless::Tests::g_failures == 0) {
+        std::printf("ALL OSF SEAMLESS SPACESHIPS TESTS PASSED\n");
+        return 0;
+    }
+    std::fprintf(stderr, "%d TEST FAILURE(S)\n", OSF::Seamless::Tests::g_failures);
+    return OSF::Seamless::Tests::g_failures;
+}
