@@ -673,7 +673,7 @@ namespace OSF::Seamless
     {
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
-        const auto  cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
         if (!main || main->quitGame || main->resetGame) {
             g_passableRefs.Forget();
         }
@@ -923,7 +923,7 @@ namespace OSF::Seamless
     {
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
-        const auto  cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
 
         ArrivalDoorWatch snap{};
         {
@@ -1177,7 +1177,7 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceDeferredTravelAutosave(double nowMs)
     {
-        const auto        cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto&       cfg = ConfigManager::GetSingleton().Get();
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());
@@ -1226,7 +1226,7 @@ namespace OSF::Seamless
             return;
         }
         const auto pos = player->GetPosition();
-        if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z }, ConfigManager::GetSingleton().Snapshot().walkThrough)) {
+        if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z }, ConfigManager::GetSingleton().Get().walkThrough)) {
             (void)Engine::SetPlayerPositionSafe(player, RE::NiPoint3{ clear->x, clear->y, clear->z });
         }
     }
@@ -1386,8 +1386,8 @@ namespace OSF::Seamless
             return;
         }
 
-        const auto cfg = ConfigManager::GetSingleton().Snapshot();
-        const auto eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
+        const auto& cfg = ConfigManager::GetSingleton().Get();
+        const auto  eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
         if (!eval.isShipCandidate || !eval.eligible) {
             s_origHandleOpen(self, doorRef, activator);
             return;
@@ -1455,10 +1455,10 @@ namespace OSF::Seamless
                 const auto        holderVtbl = *reinterpret_cast<const std::uintptr_t*>(holder);
                 static const auto kRefrHolderVtbl = REL::ID(Engine::IDs::RefrAnimGraphHolderVtable).address();
                 if (holderVtbl == kRefrHolderVtbl) {
-                    const auto cfg = ConfigManager::GetSingleton().Snapshot();
-                    auto*      doorRef = reinterpret_cast<RE::TESObjectREFR*>(
+                    const auto& cfg = ConfigManager::GetSingleton().Get();
+                    auto*       doorRef = reinterpret_cast<RE::TESObjectREFR*>(
                         reinterpret_cast<std::uintptr_t>(holder) - Engine::Offsets::kRefrAnimGraphHolderOffset);
-                    const auto base = doorRef->GetBaseObject();
+                    const auto  base = doorRef->GetBaseObject();
                     if (base && ShouldRedirectShipDoorAnimGraph(base->GetFormID(), cfg.enabled, cfg.ship.landedEnabled)) {
                         IAnimGraphComponentView copy = *src;
                         copy.graphPath = RE::BSFixedString{ redirected };
@@ -1592,7 +1592,7 @@ namespace OSF::Seamless
         bool (*origFn)(RE::PlayerCharacter*))
     {
         const double startMs = Engine::NowMs();
-        const auto   cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto&  cfg = ConfigManager::GetSingleton().Get();
 
         const auto direction = ShipSubSceneManager::GetSingleton().TakeArmedTransition();
         const bool isSeamlessShip = direction != ShipTransitionDirection::kNone;

@@ -198,7 +198,7 @@ namespace OSF::Seamless
         const Engine::TeleportRequestView* directReq) const
     {
         LiveLandedProbeContext ctx{};
-        const auto             cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto&            cfg = ConfigManager::GetSingleton().Get();
         const auto             ctrlHooks = ShipTransitionController::GetSingleton().GetHookStatus();
 
         LandedShipProbe probe{};
@@ -333,7 +333,7 @@ namespace OSF::Seamless
         const Engine::TeleportRequestView* directReq) const
     {
         LiveDockedProbeContext ctx{};
-        const auto             cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto&            cfg = ConfigManager::GetSingleton().Get();
         const auto             ctrlHooks = ShipTransitionController::GetSingleton().GetHookStatus();
 
         DockedShipProbe probe{};
@@ -531,7 +531,7 @@ namespace OSF::Seamless
         RE::PlayerCharacter*    player) const
     {
         ShipWalkThroughContext out{};
-        const auto             cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto&            cfg = ConfigManager::GetSingleton().Get();
         const auto             doorEval = EvaluateDoorTransition(info, player);
         if (!doorEval.isShipCandidate || doorEval.isDocked) {
             out.rejectReason = ShipWalkThroughRejectReason::kBaseShipTransitionIneligible;
@@ -620,7 +620,7 @@ namespace OSF::Seamless
             return true;
         }
 
-        const auto          cfg = ConfigManager::GetSingleton().Snapshot().ship;
+        const auto&         cfg = ConfigManager::GetSingleton().Get().ship;
         const std::uint64_t availMB = Engine::QueryAvailablePhysicalMemoryMB();
         if (cfg.preMountMinFreeMB > 0u && availMB < cfg.preMountMinFreeMB) {
             REX::INFO("[Ship] Bay PREMOUNT_SKIP_RAM ship=0x{:08X} freeMB={} < minMB={}", shipFormId, availMB, cfg.preMountMinFreeMB);
@@ -685,7 +685,7 @@ namespace OSF::Seamless
              curMode == ManagedSubSceneMode::kRetainedForReturnBay);
 
         if (allowDemote && doorFormId != 0u && modeEligible) {
-            const auto  cfg = ConfigManager::GetSingleton().Snapshot();
+            const auto& cfg = ConfigManager::GetSingleton().Get();
             auto* const main = RE::Main::GetSingleton();
             auto* const player = RE::PlayerCharacter::GetSingleton();
             const auto* ui = RE::UI::GetSingleton();
@@ -1036,7 +1036,7 @@ namespace OSF::Seamless
         }
         m_lastApproachEvalMs = nowMs;
 
-        const auto  cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const main = RE::Main::GetSingleton();
         const auto* ui = RE::UI::GetSingleton();
@@ -1494,8 +1494,8 @@ namespace OSF::Seamless
         void*                        playerSlot,
         Engine::TeleportRequestView* localReq)
     {
-        auto&      self = GetSingleton();
-        const auto cfg = ConfigManager::GetSingleton().Snapshot();
+        auto&       self = GetSingleton();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
 
         if (cfg.enabled &&
             localReq != nullptr &&
@@ -1536,8 +1536,8 @@ namespace OSF::Seamless
         void*                        playerSlot,
         Engine::TeleportRequestView* localReq)
     {
-        auto&      self = GetSingleton();
-        const auto cfg = ConfigManager::GetSingleton().Snapshot();
+        auto&       self = GetSingleton();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
 
         if (cfg.enabled &&
             localReq != nullptr &&
@@ -1564,8 +1564,8 @@ namespace OSF::Seamless
         void*         baseDoor,
         std::uint32_t doorRefHandle)
     {
-        auto&      self = GetSingleton();
-        const auto cfg = ConfigManager::GetSingleton().Snapshot();
+        auto&       self = GetSingleton();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
 
         struct ScopedFlagGuard
         {

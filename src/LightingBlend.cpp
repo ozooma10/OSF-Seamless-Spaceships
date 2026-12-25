@@ -120,7 +120,7 @@ namespace OSF::Seamless::LightingBlend
 
     void Start()
     {
-        if (!g_shownLook || !ConfigManager::GetSingleton().Snapshot().blendLighting) {
+        if (!g_shownLook || !ConfigManager::GetSingleton().Get().blendLighting) {
             return;
         }
         g_oldLook = *g_shownLook;

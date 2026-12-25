@@ -4,7 +4,6 @@
 #include "ShipPolicy.h"
 
 #include <istream>
-#include <mutex>
 
 namespace OSF::Seamless
 {
@@ -28,13 +27,14 @@ namespace OSF::Seamless
     public:
         static ConfigManager& GetSingleton();
 
-        void                        LoadFromPluginDirectory();
-        [[nodiscard]] RuntimeConfig Snapshot() const;
+        // Only while the plugin loads, before any hook is in place. The config never changes after that, so every thread
+        // can read it.
+        void                               LoadFromPluginDirectory();
+        [[nodiscard]] const RuntimeConfig& Get() const noexcept { return m_config; }
 
     private:
         ConfigManager() = default;
 
-        mutable std::mutex m_mutex;
-        RuntimeConfig      m_config{};
+        RuntimeConfig m_config{};
     };
 }

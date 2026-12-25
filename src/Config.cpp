@@ -189,25 +189,14 @@ namespace OSF::Seamless
             return;
         }
 
-        RuntimeConfig loaded{};
-        ParseConfigStream(in, loaded);
-        {
-            std::scoped_lock lock{ m_mutex };
-            m_config = loaded;
-        }
+        ParseConfigStream(in, m_config);
         REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} returnBay={} preMount=({},{},{}) keepOpen=({},r={:.1f}) minFreeMB={})",
-            iniPath.string(), loaded.enabled, loaded.ship.landedEnabled, loaded.ship.dockedEnabled,
-            loaded.ship.horizontalBayWalkThrough, loaded.ship.horizontalBayReturnView,
-            loaded.ship.verticalBayApproachPreMount, loaded.ship.horizontalBayApproachPreMount,
-            loaded.ship.dockedApproachPreMount,
-            loaded.ship.keepBayOpenWhileNearShip, loaded.ship.bayKeepOpenRadiusMeters,
-            loaded.ship.preMountMinFreeMB);
+            iniPath.string(), m_config.enabled, m_config.ship.landedEnabled, m_config.ship.dockedEnabled,
+            m_config.ship.horizontalBayWalkThrough, m_config.ship.horizontalBayReturnView,
+            m_config.ship.verticalBayApproachPreMount, m_config.ship.horizontalBayApproachPreMount,
+            m_config.ship.dockedApproachPreMount,
+            m_config.ship.keepBayOpenWhileNearShip, m_config.ship.bayKeepOpenRadiusMeters,
+            m_config.ship.preMountMinFreeMB);
     }
 #endif
-
-    RuntimeConfig ConfigManager::Snapshot() const
-    {
-        std::scoped_lock lock{ m_mutex };
-        return m_config;
-    }
 }

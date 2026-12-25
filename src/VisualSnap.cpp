@@ -247,7 +247,7 @@ namespace OSF::Seamless
 
     void VisualSnap::ArmOnArrival(const char* reason, bool restartExposure)
     {
-        const auto cfg = ConfigManager::GetSingleton().Snapshot();
+        const auto& cfg = ConfigManager::GetSingleton().Get();
         if (!cfg.instantVisualSnap || !m_status.AnyVerified()) {
             return;
         }
