@@ -610,9 +610,6 @@ namespace OSF::Seamless
             if (step.action == WalkThroughAction::kCommit) {
                 const auto  pRot = player->GetAngle();
                 const float pPitch = Engine::GetActorPitch(player);
-                const bool  arrivalDoorWillOpen =
-                    snap.isBoard ||
-                    ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, snap.isExit, snap.shipHandle);
 
                 const auto arrival = ComputeContinuousArrival(
                     snap.frame,
@@ -643,7 +640,7 @@ namespace OSF::Seamless
                     fire.active = true;
                     fire.openCloseSelf = snap.openCloseSelf;
                     fire.doorRef = snap.doorRef;
-                    if (snap.isExit && arrivalDoorWillOpen) {
+                    if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, snap.isExit, snap.shipHandle)) {
                         fire.armDeferExitDetach = true;
                         fire.shipHandle = snap.shipHandle;
                         fire.shipFormId = snap.shipFormId;
@@ -840,9 +837,6 @@ namespace OSF::Seamless
                     if (void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorBRef); openCloseSelf) {
                         const auto  pRot = player->GetAngle();
                         const float pPitch = Engine::GetActorPitch(player);
-                        const bool  arrivalDoorWillOpen =
-                            revIsBoard ||
-                            ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, revIsExit, snap.shipHandle);
 
                         const auto arrival = ComputeContinuousArrival(
                             snap.flippedFrame,
@@ -876,7 +870,7 @@ namespace OSF::Seamless
                             revCommit.openCloseSelf = openCloseSelf;
                             revCommit.doorRef = doorBRef;
                             revCommit.boardDestCell = revIsBoard ? revInfo.destCell : nullptr;
-                            if (revIsExit && arrivalDoorWillOpen) {
+                            if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, revIsExit, snap.shipHandle)) {
                                 revCommit.armDeferExitDetach = true;
                                 revCommit.shipHandle = snap.shipHandle;
                                 revCommit.shipFormId = snap.shipFormId;
