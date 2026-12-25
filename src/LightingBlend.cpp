@@ -113,9 +113,8 @@ namespace OSF::Seamless::LightingBlend
     {
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
-        constexpr std::string_view kSudden = "the lighting changes within one frame";
-        Engine::HookCall<FinishedLook>(MainUpdateLighting, kUpdateLightingImageSpaceCall, ImageSpaceToSceneLighting, kSudden);
-        Engine::HookCall<FinishedColorGrade>(PushSceneLighting, kPushLightingColorGradeCall, PushColorGrade, kSudden);
+        Engine::HookCall<FinishedLook>(MainUpdateLighting, kUpdateLightingImageSpaceCall);
+        Engine::HookCall<FinishedColorGrade>(PushSceneLighting, kPushLightingColorGradeCall);
     }
 
     void Start()

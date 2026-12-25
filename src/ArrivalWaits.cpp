@@ -124,12 +124,11 @@ namespace OSF::Seamless::ArrivalWaits
     {
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
-        constexpr std::string_view kKept = "transitions keep this wait";
-        Engine::HookCall<LoadingWait<0>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall1, SyncStreamingFlush, kKept);
-        Engine::HookCall<LoadingWait<1>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall2, SyncStreamingFlush, kKept);
-        Engine::HookCall<LoadingWait<2>>(MovePlayerToInteriorCell, kMoveIntLoadingWaitCall, SyncStreamingFlush, kKept);
-        Engine::HookCall<PathingWait>(MovePlayerToInteriorCell, kMoveIntPathingWaitCall, PathingManagerSyncFlush, kKept);
-        Engine::HookCall<OutdoorAttachWait>(TES_UpdateCellQueue, kCellQueueFinishAllCall, CellAttachDetachQueue_Step, kKept);
+        Engine::HookCall<LoadingWait<0>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall1);
+        Engine::HookCall<LoadingWait<1>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall2);
+        Engine::HookCall<LoadingWait<2>>(MovePlayerToInteriorCell, kMoveIntLoadingWaitCall);
+        Engine::HookCall<PathingWait>(MovePlayerToInteriorCell, kMoveIntPathingWaitCall);
+        Engine::HookCall<OutdoorAttachWait>(TES_UpdateCellQueue, kCellQueueFinishAllCall);
     }
 
     Scope::Scope(bool seamlessShip)

@@ -9,16 +9,6 @@
 
 namespace OSF::Seamless
 {
-    struct ShipHookStatus
-    {
-        bool helpersVerified{ false };
-        bool subSceneHelpersVerified{ false };
-        bool cockpitBoardHooked{ false };
-        bool cockpitExitHooked{ false };
-        bool dockedCockpitBoardHooked{ false };
-        bool switchExtDetachHooked{ false };
-    };
-
     class ShipSubSceneManager
     {
     public:
@@ -57,7 +47,6 @@ namespace OSF::Seamless
 
         void InstallHooks();
 
-        [[nodiscard]] ShipHookStatus GetStatus() const noexcept { return m_status; }
 
         // Door activation & horizontal bay walk-through evaluation
         [[nodiscard]] ShipDoorEvaluation     EvaluateDoorTransition(const Engine::DoorInfo& info, RE::PlayerCharacter* player) const;
@@ -150,7 +139,6 @@ namespace OSF::Seamless
         static void Hook_DockedCockpitBoardDoorTeleport(void* baseDoor, std::uint32_t doorRefHandle);
         static void Hook_SwitchExtDetachShipInterior(std::uint32_t shipHandle);
 
-        ShipHookStatus m_status{};
 
         // Game-thread scoped handoff from Hook_DockedCockpitBoardDoorTeleport to Hook_SwapTeleportRequest
         bool          m_scopedDockedCockpitActive{ false };

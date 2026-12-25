@@ -110,85 +110,22 @@ namespace OSF::Seamless
 
     void ShipSubSceneManager::InstallHooks()
     {
-        m_status = ShipHookStatus{};
-        m_status.helpersVerified = Engine::VerifyShipBoardingHelpers();
-        m_status.subSceneHelpersVerified = Engine::VerifyShipSubSceneHelpers();
-
+        using namespace Engine::IDs;
+        using namespace Engine::Offsets;
         auto& trampoline = REL::GetTrampoline();
 
-        if (m_status.helpersVerified) {
-            const auto expectedSwap = REL::ID(Engine::IDs::SwapTeleportRequest).address();
-
-            // 1. UIMenuShipLoadToCockpit (86522) + 0x0211 -> SwapTeleportRequest (landed [R] & docked return [R])
-            {
-                const auto     callsite = REL::ID(Engine::IDs::UIMenuShipLoadToCockpit).address() +
-                                          static_cast<std::uintptr_t>(Engine::Offsets::kCockpitBoardSwapReqCall);
-                std::uintptr_t actualTarget = 0u;
-                if (Engine::VerifyCallRel32(callsite, expectedSwap, actualTarget)) {
-                    s_origCockpitBoardSwapReq = reinterpret_cast<SwapTeleportFn>(
-                        trampoline.write_call<5>(callsite, &ShipSubSceneManager::Hook_CockpitBoardSwapReq));
-                    m_status.cockpitBoardHooked = (s_origCockpitBoardSwapReq != nullptr);
-                } else {
-                    REX::ERROR("[Ship] Verification FAILED for UIMenuShipLoadToCockpit+0x211 at RVA 0x{:X}",
-                        Engine::ToRva(callsite));
-                }
-            }
-
-            // 2. TakeoffMenu_ExitShip_Travel (93836) + 0x01A6 -> SwapTeleportRequest (landed [X] Exit Ship)
-            {
-                const auto     callsite = REL::ID(Engine::IDs::TakeoffMenu_ExitShip_Travel).address() +
-                                          static_cast<std::uintptr_t>(Engine::Offsets::kTakeoffExitSwapReqCall);
-                std::uintptr_t actualTarget = 0u;
-                if (Engine::VerifyCallRel32(callsite, expectedSwap, actualTarget)) {
-                    s_origTakeoffExitSwapReq = reinterpret_cast<SwapTeleportFn>(
-                        trampoline.write_call<5>(callsite, &ShipSubSceneManager::Hook_TakeoffExitSwapReq));
-                    m_status.cockpitExitHooked = (s_origTakeoffExitSwapReq != nullptr);
-                } else {
-                    REX::ERROR("[Ship] Verification FAILED for TakeoffMenu_ExitShip_Travel+0x1A6 at RVA 0x{:X}",
-                        Engine::ToRva(callsite));
-                }
-            }
-
-            // 3. TakeoffMenu_BoardDocked (93838) + 0x0380 -> DoorTeleport (docked [X] Board)
-            {
-                const auto     expectedDoorTp = REL::ID(Engine::IDs::DoorTeleport).address();
-                const auto     callsite = REL::ID(Engine::IDs::TakeoffMenu_BoardDocked).address() +
-                                          static_cast<std::uintptr_t>(Engine::Offsets::kDockedBoardDoorTeleportCall);
-                std::uintptr_t actualTarget = 0u;
-                if (Engine::VerifyCallRel32(callsite, expectedDoorTp, actualTarget)) {
-                    s_origDockedCockpitBoardDoorTeleport = reinterpret_cast<DoorTeleportFn>(
-                        trampoline.write_call<5>(callsite, &ShipSubSceneManager::Hook_DockedCockpitBoardDoorTeleport));
-                    m_status.dockedCockpitBoardHooked = (s_origDockedCockpitBoardDoorTeleport != nullptr);
-                } else {
-                    REX::ERROR("[Ship] Verification FAILED for TakeoffMenu_BoardDocked+0x380 at RVA 0x{:X}",
-                        Engine::ToRva(callsite));
-                }
-            }
-        }
-
-        // 4. SwitchExteriorGrid (46038) + 0x00BF -> Spaceship_DetachInteriorCellByHandle (57118)
-        if (m_status.subSceneHelpersVerified) {
-            const auto     expectedDetach = REL::ID(Engine::IDs::Spaceship_DetachInteriorCellByHandle).address();
-            const auto     callsite = REL::ID(Engine::IDs::SwitchExteriorGrid).address() +
-                                      static_cast<std::uintptr_t>(Engine::Offsets::kSwitchExtDetachShipCellCall);
-            std::uintptr_t actualTarget = 0u;
-            if (Engine::VerifyCallRel32(callsite, expectedDetach, actualTarget)) {
-                s_origSwitchExtDetachShipInterior = reinterpret_cast<DetachShipByHandleFn>(
-                    trampoline.write_call<5>(callsite, &ShipSubSceneManager::Hook_SwitchExtDetachShipInterior));
-                m_status.switchExtDetachHooked = (s_origSwitchExtDetachShipInterior != nullptr);
-            } else {
-                REX::ERROR("[Ship] Verification FAILED for SwitchExteriorGrid+0x00BF at RVA 0x{:X}",
-                    Engine::ToRva(callsite));
-            }
-        }
-
-        REX::INFO("[Ship] Hooks summary: helpers={} subScene={} cockpitBoard={} cockpitExit={} dockedCockpit={} extDetachDefer={}",
-            m_status.helpersVerified,
-            m_status.subSceneHelpersVerified,
-            m_status.cockpitBoardHooked,
-            m_status.cockpitExitHooked,
-            m_status.dockedCockpitBoardHooked,
-            m_status.switchExtDetachHooked);
+        // 1. Landed [R] & docked return [R]
+        s_origCockpitBoardSwapReq = reinterpret_cast<SwapTeleportFn>(trampoline.write_call<5>(
+            REL::ID(UIMenuShipLoadToCockpit).address() + kCockpitBoardSwapReqCall, &Hook_CockpitBoardSwapReq));
+        // 2. Landed [X] Exit Ship
+        s_origTakeoffExitSwapReq = reinterpret_cast<SwapTeleportFn>(trampoline.write_call<5>(
+            REL::ID(TakeoffMenu_ExitShip_Travel).address() + kTakeoffExitSwapReqCall, &Hook_TakeoffExitSwapReq));
+        // 3. Docked [X] Board
+        s_origDockedCockpitBoardDoorTeleport = reinterpret_cast<DoorTeleportFn>(trampoline.write_call<5>(
+            REL::ID(TakeoffMenu_BoardDocked).address() + kDockedBoardDoorTeleportCall, &Hook_DockedCockpitBoardDoorTeleport));
+        // 4. The unload of the ship's interior on the way out
+        s_origSwitchExtDetachShipInterior = reinterpret_cast<DetachShipByHandleFn>(trampoline.write_call<5>(
+            REL::ID(SwitchExteriorGrid).address() + kSwitchExtDetachShipCellCall, &Hook_SwitchExtDetachShipInterior));
     }
 
     ShipSubSceneManager::LiveLandedProbeContext ShipSubSceneManager::EvaluateLiveLandedProbe(
@@ -199,13 +136,9 @@ namespace OSF::Seamless
     {
         LiveLandedProbeContext ctx{};
         const auto&            cfg = ConfigManager::GetSingleton().Get();
-        const auto             ctrlHooks = ShipTransitionController::GetSingleton().GetHookStatus();
 
         LandedShipProbe probe{};
         probe.direction = direction;
-        probe.coreHooksHealthy = ctrlHooks.CoreHooksHealthy();
-        probe.shipHelpersVerified = m_status.helpersVerified;
-        probe.exitForceLoadHooked = ctrlHooks.posPlayerForceLoadHooked;
 
         if (const auto* ui = RE::UI::GetSingleton(); ui) {
             probe.spaceshipEditorOpen = ui->IsMenuOpen("SpaceshipEditorMenu");
@@ -252,24 +185,20 @@ namespace OSF::Seamless
         RE::NiPointer<RE::TESObjectREFR> shipRefStrong;
         RE::TESObjectREFR*               shipRef = nullptr;
         std::uint32_t                    shipHandle = 0u;
-        if (m_status.helpersVerified) {
-            if (shipInteriorCell) {
-                shipHandle = Engine::LookupSpaceshipHandleByCellPtr(shipInteriorCell);
-                if (shipHandle != 0u) {
-                    shipRefStrong = Engine::ResolveLinkedDoor(shipHandle);
-                    shipRef = shipRefStrong.get();
-                }
+        if (shipInteriorCell) {
+            shipHandle = Engine::LookupSpaceshipHandleByCellPtr(shipInteriorCell);
+            if (shipHandle != 0u) {
+                shipRefStrong = Engine::ResolveLinkedDoor(shipHandle);
+                shipRef = shipRefStrong.get();
             }
-            if (!shipRef && player &&
-                (direction == ShipTransitionDirection::kExitDoor || direction == ShipTransitionDirection::kExitCockpit)) {
-                shipRef = Engine::GetActorSpaceshipRef(player, true);
-            }
+        }
+        if (!shipRef && player &&
+            (direction == ShipTransitionDirection::kExitDoor || direction == ShipTransitionDirection::kExitCockpit)) {
+            shipRef = Engine::GetActorSpaceshipRef(player, true);
         }
         ctx.shipHandle = shipHandle;
 
-        Engine::ScopedRefrPtr homeShip = (m_status.helpersVerified && player)
-                                             ? Engine::GetPlayerHomeShipSafe(player)
-                                             : Engine::ScopedRefrPtr{};
+        Engine::ScopedRefrPtr homeShip = Engine::GetPlayerHomeShipSafe(player);
         RE::TESWorldSpace*    shipWs = nullptr;
 
         probe.shipRefValid = (shipRef != nullptr &&
@@ -334,14 +263,9 @@ namespace OSF::Seamless
     {
         LiveDockedProbeContext ctx{};
         const auto&            cfg = ConfigManager::GetSingleton().Get();
-        const auto             ctrlHooks = ShipTransitionController::GetSingleton().GetHookStatus();
 
         DockedShipProbe probe{};
         probe.direction = direction;
-        probe.coreHooksHealthy = ctrlHooks.CoreHooksHealthy();
-        probe.shipHelpersVerified = m_status.helpersVerified;
-        probe.cockpitBoardHooked = m_status.cockpitBoardHooked;
-        probe.dockedCockpitBoardHooked = m_status.dockedCockpitBoardHooked;
 
         if (const auto* ui = RE::UI::GetSingleton(); ui) {
             probe.spaceshipEditorOpen = ui->IsMenuOpen("SpaceshipEditorMenu");
@@ -381,9 +305,7 @@ namespace OSF::Seamless
             probe.hasTargetFurnHandle = (directReq->targetFurnHandle != 0u);
         }
 
-        Engine::ScopedRefrPtr homeShip = (m_status.helpersVerified && player)
-                                             ? Engine::GetPlayerHomeShipSafe(player)
-                                             : Engine::ScopedRefrPtr{};
+        Engine::ScopedRefrPtr homeShip = Engine::GetPlayerHomeShipSafe(player);
         probe.homeShipValid = (homeShip &&
                                Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(homeShip.get()), sizeof(RE::TESObjectREFR)));
         if (probe.homeShipValid) {
@@ -400,26 +322,24 @@ namespace OSF::Seamless
         RE::TESObjectREFR*               srcShip = nullptr;
         RE::NiPointer<RE::TESObjectREFR> dstShipStrong;
         RE::TESObjectREFR*               dstShip = nullptr;
-        if (m_status.helpersVerified) {
-            if (sourceCell) {
-                if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(sourceCell); h != 0u) {
-                    srcShipStrong = Engine::ResolveLinkedDoor(h);
-                    srcShip = srcShipStrong.get();
-                }
+        if (sourceCell) {
+            if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(sourceCell); h != 0u) {
+                srcShipStrong = Engine::ResolveLinkedDoor(h);
+                srcShip = srcShipStrong.get();
             }
-            if (!srcShip && player) {
-                srcShip = Engine::GetActorSpaceshipRef(player, true);
+        }
+        if (!srcShip && player) {
+            srcShip = Engine::GetActorSpaceshipRef(player, true);
+        }
+        if (destCell) {
+            if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(destCell); h != 0u) {
+                dstShipStrong = Engine::ResolveLinkedDoor(h);
+                dstShip = dstShipStrong.get();
             }
-            if (destCell) {
-                if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(destCell); h != 0u) {
-                    dstShipStrong = Engine::ResolveLinkedDoor(h);
-                    dstShip = dstShipStrong.get();
-                }
-            }
-            if (!dstShip && doorInfo && doorInfo->linkedDoorHandle != 0u) {
-                if (auto linkedRef = Engine::ResolveLinkedDoor(doorInfo->linkedDoorHandle); linkedRef) {
-                    dstShip = Engine::GetActorSpaceshipRef(linkedRef.get(), true);
-                }
+        }
+        if (!dstShip && doorInfo && doorInfo->linkedDoorHandle != 0u) {
+            if (auto linkedRef = Engine::ResolveLinkedDoor(doorInfo->linkedDoorHandle); linkedRef) {
+                dstShip = Engine::GetActorSpaceshipRef(linkedRef.get(), true);
             }
         }
 
@@ -492,8 +412,7 @@ namespace OSF::Seamless
         // Case 3: Docked in-space ship / starstation boarding & return (Interior <-> Interior)
         if (!info.isExteriorDest &&
             (playerKind == InteriorCellKind::kSpaceshipInterior || playerKind == InteriorCellKind::kStandardInterior) &&
-            (info.destCellKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kStandardInterior) &&
-            m_status.helpersVerified) {
+            (info.destCellKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kStandardInterior)) {
             auto homeShip = Engine::GetPlayerHomeShipSafe(player);
             if (homeShip && !Engine::IsSpaceshipRefLanded(homeShip.get()) &&
                 Engine::IsSpaceshipRefDocked(homeShip.get()) && Engine::IsRefInSpace(homeShip.get(), true)) {
@@ -560,7 +479,6 @@ namespace OSF::Seamless
         wtIn.direction = doorEval.direction;
         wtIn.pluginEnabled = cfg.enabled;
         wtIn.baseShipEligible = doorEval.eligible;
-        wtIn.subSceneHelpersVerified = m_status.subSceneHelpersVerified;
         wtIn.shipSubSceneAlreadyMounted = subMounted;
         wtIn.doorABaseFormId = info.baseFormId;
         wtIn.doorBBaseFormId = linkedDoorBaseFormId;
@@ -577,7 +495,7 @@ namespace OSF::Seamless
         std::uint32_t      shipFormId,
         RE::TESObjectCELL* shipInteriorCell)
     {
-        if (!m_status.subSceneHelpersVerified || shipHandle == 0u || !shipInteriorCell) {
+        if (shipHandle == 0u || !shipInteriorCell) {
             return false;
         }
 
@@ -703,7 +621,7 @@ namespace OSF::Seamless
                 !player || player->IsDead() || !player->parentCell ||
                 Engine::IsPlayerInCombat(player) ||
                 Engine::IsPlayerInDialogue() ||
-                (m_status.helpersVerified && Engine::IsPlayerInSpaceCombatSafe());
+                Engine::IsPlayerInSpaceCombatSafe();
 
             if (cfg.enabled && cfg.ship.landedEnabled &&
                 !blockingUi && !combatOrBusy &&
@@ -711,7 +629,7 @@ namespace OSF::Seamless
                 player->parentCell->GetFormID() != curCellId) {
                 auto* const playerWs = player->parentCell->cellWorldspace;
                 auto* const doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorFormId);
-                auto        homeShip = m_status.helpersVerified ? Engine::GetPlayerHomeShipSafe(player) : Engine::ScopedRefrPtr{};
+                auto        homeShip = Engine::GetPlayerHomeShipSafe(player);
                 const auto  doorBase = doorRef ? doorRef->GetBaseObject() : RE::NiPointer<RE::TESBoundObject>{};
 
                 const bool isWalkInBay =
@@ -768,7 +686,7 @@ namespace OSF::Seamless
         std::uint32_t shipFormId,
         std::uint32_t shipCellFormId) noexcept
     {
-        if (!m_status.switchExtDetachHooked || shipHandle == 0u || shipCellFormId == 0u) {
+        if (shipHandle == 0u || shipCellFormId == 0u) {
             return;
         }
         std::scoped_lock lock{ m_managedMutex };
@@ -1061,7 +979,7 @@ namespace OSF::Seamless
                          ui->IsMenuOpen("FaderMenu") ||
                          ui->IsMenuOpen("DialogueMenu");
         }
-        const bool inSpaceCombat = m_status.helpersVerified && Engine::IsPlayerInSpaceCombatSafe();
+        const bool inSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
 
         // 1. Service active approach pre-mount lifecycle & hysteresis first.
         ManagedSubSceneMode      curMode = ManagedSubSceneMode::kNone;
@@ -1105,7 +1023,7 @@ namespace OSF::Seamless
 
             bool  stillValidState = false;
             float distMeters = 9999.0f;
-            if (player && player->parentCell && m_status.helpersVerified) {
+            if (player && player->parentCell) {
                 const auto playerPos = player->GetPosition();
                 auto       homeShip = Engine::GetPlayerHomeShipSafe(player);
                 if (isLandedApproach) {
@@ -1165,18 +1083,12 @@ namespace OSF::Seamless
 
         // 2. Do not mount a new approach target while another managed sub-scene, walk-through, or cooldown is active.
         if (HasAnyManagedSubScene() || walkThroughBusy || !cfg.enabled ||
-            !m_status.helpersVerified || !m_status.subSceneHelpersVerified ||
             blockingUi || inSpaceCombat || !player || !player->parentCell || player->IsDead()) {
             return;
         }
         if ((nowMs - m_lastPreSaveMs) < 1000.0 ||
             (nowMs - m_lastWorldTeardownMs) < 1500.0 ||
             (nowMs - m_lastPositionPlayerEndMs) < 500.0) {
-            return;
-        }
-
-        const auto ctrlHooks = ShipTransitionController::GetSingleton().GetHookStatus();
-        if (!ctrlHooks.CoreHooksHealthy() || !ctrlHooks.saveInternalHooked) {
             return;
         }
 
@@ -1201,10 +1113,6 @@ namespace OSF::Seamless
             ShipApproachPreMountInput in{};
             in.kind = kind;
             in.pluginEnabled = cfg.enabled;
-            in.coreHooksHealthy = ctrlHooks.CoreHooksHealthy();
-            in.shipHelpersVerified = m_status.helpersVerified;
-            in.subSceneHelpersVerified = m_status.subSceneHelpersVerified;
-            in.saveInternalHooked = ctrlHooks.saveInternalHooked;
             in.blockingUiOpen = blockingUi;
             in.playerBusy = Engine::IsPlayerInCombat(player) || Engine::IsPlayerInDialogue();
             in.playerInSpaceCombat = inSpaceCombat;

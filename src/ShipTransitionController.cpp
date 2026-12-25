@@ -186,202 +186,96 @@ namespace OSF::Seamless
         return instance;
     }
 
-    void ShipTransitionController::OnPluginLoad(REL::Version runtimeVersion)
+    void ShipTransitionController::OnPluginLoad()
     {
         ConfigManager::GetSingleton().LoadFromPluginDirectory();
-
-        m_hooks.runtimeVersionOk = (runtimeVersion == SFSE::RUNTIME_SF_1_16_244);
-        if (!m_hooks.runtimeVersionOk) {
-            REX::WARN("[OSF Seamless] Unsupported Starfield runtime {}.{}.{}.{} (target: 1.16.244.0). Failing closed.",
-                runtimeVersion.major(), runtimeVersion.minor(), runtimeVersion.patch(), runtimeVersion.build());
-            return;
-        }
-
         InstallHooks();
     }
 
     void ShipTransitionController::InstallHooks()
     {
-        auto& trampoline = REL::GetTrampoline();
-
-        auto installCall = [&](const char* label, std::uint64_t callerId, std::ptrdiff_t offset,
-                               std::uint64_t expectedTargetId, auto hookFn, auto& outOrig, bool& outFlag) {
-            const auto     callsite = REL::ID(callerId).address() + static_cast<std::uintptr_t>(offset);
-            const auto     expectedTarget = REL::ID(expectedTargetId).address();
-            std::uintptr_t actualTarget = 0u;
-            if (Engine::VerifyCallRel32(callsite, expectedTarget, actualTarget)) {
-                outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(
-                    trampoline.write_call<5>(callsite, hookFn));
-                outFlag = (outOrig != nullptr);
-            } else {
-                REX::ERROR("[Hook] Verification FAILED for {} at RVA 0x{:X}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                    label, Engine::ToRva(callsite), Engine::ToRva(expectedTarget), Engine::ToRva(actualTarget));
-                outFlag = false;
-            }
+        // The original is what was there before, which can be another mod's hook.
+        const auto installCall = [](std::uint64_t callerId, std::ptrdiff_t offset, auto hookFn, auto& outOrig) {
+            outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(
+                REL::GetTrampoline().write_call<5>(REL::ID(callerId).address() + offset, hookFn));
+        };
+        const auto installVfunc = [](std::uint64_t vtableId, std::size_t slot, auto hookFn, auto& outOrig) {
+            REL::Relocation<std::uintptr_t> vtbl{ REL::ID(vtableId) };
+            outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(vtbl.write_vfunc(slot, hookFn));
         };
 
-        auto installVfunc = [&](const char* label, std::uint64_t vtableId, std::size_t slot,
-                                std::uint64_t expectedFnId, auto hookFn, auto& outOrig, bool& outFlag) {
-            const auto     vtableAddr = REL::ID(vtableId).address();
-            const auto     expectedFn = REL::ID(expectedFnId).address();
-            std::uintptr_t actualFn = 0u;
-            if (Engine::VerifyVtableSlot(vtableAddr, slot, expectedFn, actualFn)) {
-                REL::Relocation<std::uintptr_t> vtbl{ vtableAddr };
-                outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(
-                    vtbl.write_vfunc(slot, hookFn));
-                outFlag = (outOrig != nullptr);
-            } else {
-                REX::ERROR("[Hook] Verification FAILED for {} slot {}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                    label, slot, Engine::ToRva(expectedFn), Engine::ToRva(actualFn));
-                outFlag = false;
-            }
-        };
+        // 1. Door & AnimGraph vfunc hooks
+        installVfunc(Engine::IDs::DoorOpenCloseVtable, Engine::Offsets::kDoorHandleOpenVtableSlot,
+            &ShipTransitionController::Hook_DoorHandleOpen, s_origHandleOpen);
+        installVfunc(Engine::IDs::DoorPrimaryVtable, Engine::Offsets::kDoorActivateVtableSlot,
+            &ShipTransitionController::Hook_DoorActivate, s_origDoorActivate);
+        installVfunc(Engine::IDs::AnimGraphCompInterfaceVtable, Engine::Offsets::kAnimGraphCompInstantiateVtableSlot,
+            &ShipTransitionController::Hook_AnimGraphInstantiate, s_origAnimGraphInstantiate);
 
-        // 1. Helper verifications
-        m_hooks.renderPumpVerified = Engine::VerifyCreationRendererEmptyFramePump();
-        m_hooks.doorHelpersVerified = Engine::VerifyDoorOpenHelpers();
-        m_hooks.doorLockHelperVerified = Engine::VerifyDoorLockHelper();
-        m_hooks.doorAudioHelpersVerified = Engine::VerifyDoorAudioHelpers();
-        m_hooks.visualHideHelpersVerified = Engine::VerifyVisualHideHelpers();
-        m_hooks.havokHelpersVerified = Engine::VerifyHavokHelpers();
-        m_hooks.movementHelpersVerified = Engine::VerifyPlayerMovementHelpers();
+        // 2. Teleport, PositionPlayer, RenderPump, and Flag Hygiene callsite hooks
+        installCall(Engine::IDs::DoorTeleport, Engine::Offsets::kDoorTeleportSwapCall,
+            &ShipTransitionController::Hook_SwapTeleportRequest, s_origSwapTeleportRequest);
+        installCall(Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateWaitPumpCall,
+            &ShipTransitionController::Hook_MainWaitPumpMessages, s_origMainWaitPumpMessages);
+        installCall(Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateStartLoadingCall,
+            &ShipTransitionController::Hook_MainUpdateStartLoadingScreen, s_origMainUpdateStartLoading);
+        installCall(Engine::IDs::MainPositionPlayerCaller1, Engine::Offsets::kMainCaller1PositionCall,
+            &ShipTransitionController::Hook_PositionPlayerCaller1, s_origPositionPlayer1);
+        installCall(Engine::IDs::MainPositionPlayerCaller2, Engine::Offsets::kMainCaller2PositionCall,
+            &ShipTransitionController::Hook_PositionPlayerCaller2, s_origPositionPlayer2);
+        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerForceLoadExtCall,
+            &ShipTransitionController::Hook_PosPlayerForceLoadExt, s_origPosPlayerForceLoadExt);
+        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveInteriorCall,
+            &ShipTransitionController::Hook_MovePlayerToInteriorCell, s_origMoveInterior);
+        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveExteriorCall,
+            &ShipTransitionController::Hook_MovePlayerToExteriorWorldSpace, s_origMoveExterior);
+        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerEndLoadingCall,
+            &ShipTransitionController::Hook_EndLoadingScreen, s_origEndLoadingScreen);
+        installVfunc(Engine::IDs::LoadScreenRenderingMoveSinkVtable, Engine::Offsets::kLoadScreenPlayerMovedVtableSlot,
+            &ShipTransitionController::Hook_LoadScreenPlayerMoved, s_origLoadScreenPlayerMoved);
 
-        // 2. Door & AnimGraph vfunc hooks
-        installVfunc("Door::HandleOpen", Engine::IDs::DoorOpenCloseVtable, Engine::Offsets::kDoorHandleOpenVtableSlot,
-            Engine::IDs::DoorHandleOpen, &ShipTransitionController::Hook_DoorHandleOpen,
-            s_origHandleOpen, m_hooks.doorHandleOpenHooked);
+        // 3. MovePlayerToInteriorCell sync ship PackIn guard & continuous camera/Z-snap hooks
+        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntSwitchCellCall,
+            &ShipTransitionController::Hook_MoveIntSwitchCell, s_origMoveIntSwitchCell);
+        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosCall,
+            &ShipTransitionController::Hook_MoveIntFloorSnapSetPos, s_origMoveIntFloorSnapSetPos);
+        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosOffset2,
+            &ShipTransitionController::Hook_MoveIntFloorSnapSetPos2, s_origMoveIntFloorSnapSetPos2);
+        Engine::HookCall<FallToGround>(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFallToGroundCall);
+        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntUpdateCameraCall,
+            &ShipTransitionController::Hook_MoveIntUpdateCamera, s_origMoveIntUpdateCamera);
+        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntResetCamRigidBodyCall,
+            &ShipTransitionController::Hook_MoveIntResetCamRigidBody, s_origMoveIntResetCamRigidBody);
 
-        installVfunc("Door::Activate", Engine::IDs::DoorPrimaryVtable, Engine::Offsets::kDoorActivateVtableSlot,
-            Engine::IDs::DoorActivate, &ShipTransitionController::Hook_DoorActivate,
-            s_origDoorActivate, m_hooks.doorActivateHooked);
+        // 4. SaveGuard, cell eviction, and external RefMoveTo safety hooks
+        installCall(Engine::IDs::SaveLoadManagerSave, Engine::Offsets::kSaveMgrSaveInternalCall,
+            &ShipTransitionController::Hook_SaveInternal, s_origSaveInternal);
+        installCall(Engine::IDs::LoadedCellDB_Evict, Engine::Offsets::kLoadedCellDBEvictDestroyCall,
+            &ShipTransitionController::Hook_EvictDestroyCell, s_origEvictDestroyCell);
+        installCall(Engine::IDs::CacheEvictUnloadCell, Engine::Offsets::kCacheEvictUnload3DCall,
+            &ShipTransitionController::Hook_CacheEvictUnload3D, s_origCacheEvictUnload3D);
+        installCall(Engine::IDs::RefMoveToCaller1, Engine::Offsets::kRefMoveToCall1,
+            &ShipTransitionController::Hook_RefMoveTo1, s_origRefMoveTo1);
+        installCall(Engine::IDs::RefMoveToCaller2, Engine::Offsets::kRefMoveToCall2,
+            &ShipTransitionController::Hook_RefMoveTo2, s_origRefMoveTo2);
+        installCall(Engine::IDs::RefMoveToCallerConsole, Engine::Offsets::kRefMoveToCallConsole,
+            &ShipTransitionController::Hook_RefMoveToConsole, s_origRefMoveToConsole);
+        installCall(Engine::IDs::RefMoveToCallerTask1, Engine::Offsets::kRefMoveToCallTask1,
+            &ShipTransitionController::Hook_RefMoveToTask1, s_origRefMoveToTask1);
+        installCall(Engine::IDs::RefMoveToCallerTask2, Engine::Offsets::kRefMoveToCallTask2,
+            &ShipTransitionController::Hook_RefMoveToTask2, s_origRefMoveToTask2);
 
-        installVfunc("AnimGraphComp::Instantiate", Engine::IDs::AnimGraphCompInterfaceVtable,
-            Engine::Offsets::kAnimGraphCompInstantiateVtableSlot, Engine::IDs::AnimGraphCompInstantiate,
-            &ShipTransitionController::Hook_AnimGraphInstantiate,
-            s_origAnimGraphInstantiate, m_hooks.animGraphRedirectHooked);
-
-        // 3. Teleport, PositionPlayer, RenderPump, and Flag Hygiene callsite hooks
-        installCall("DoorTeleport->SwapTeleportRequest", Engine::IDs::DoorTeleport, Engine::Offsets::kDoorTeleportSwapCall,
-            Engine::IDs::SwapTeleportRequest, &ShipTransitionController::Hook_SwapTeleportRequest,
-            s_origSwapTeleportRequest, m_hooks.swapRequestHooked);
-
-        installCall("MainUpdate->WaitPumpMessages", Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateWaitPumpCall,
-            Engine::IDs::MainWaitPumpMessages, &ShipTransitionController::Hook_MainWaitPumpMessages,
-            s_origMainWaitPumpMessages, m_hooks.mainUpdateWaitPumpHooked);
-
-        installCall("MainUpdate->StartLoadingScreen", Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateStartLoadingCall,
-            Engine::IDs::StartLoadingScreen, &ShipTransitionController::Hook_MainUpdateStartLoadingScreen,
-            s_origMainUpdateStartLoading, m_hooks.mainUpdateStartLoadingHooked);
-
-        installCall("MainCaller1->PositionPlayer", Engine::IDs::MainPositionPlayerCaller1, Engine::Offsets::kMainCaller1PositionCall,
-            Engine::IDs::PositionPlayer, &ShipTransitionController::Hook_PositionPlayerCaller1,
-            s_origPositionPlayer1, m_hooks.positionPlayerCaller1Hooked);
-
-        installCall("MainCaller2->PositionPlayer", Engine::IDs::MainPositionPlayerCaller2, Engine::Offsets::kMainCaller2PositionCall,
-            Engine::IDs::PositionPlayer, &ShipTransitionController::Hook_PositionPlayerCaller2,
-            s_origPositionPlayer2, m_hooks.positionPlayerCaller2Hooked);
-
-        installCall("PosPlayer->ForceLoadExt", Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerForceLoadExtCall,
-            Engine::IDs::PositionPlayer_ForceLoadingScreen, &ShipTransitionController::Hook_PosPlayerForceLoadExt,
-            s_origPosPlayerForceLoadExt, m_hooks.posPlayerForceLoadHooked);
-
-        installCall("PosPlayer->MovePlayerToInteriorCell", Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveInteriorCall,
-            Engine::IDs::MovePlayerToInteriorCell, &ShipTransitionController::Hook_MovePlayerToInteriorCell,
-            s_origMoveInterior, m_hooks.moveInteriorHooked);
-
-        installCall("PosPlayer->MovePlayerToExteriorWorldSpace", Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveExteriorCall,
-            Engine::IDs::MovePlayerToExteriorWorldSpace, &ShipTransitionController::Hook_MovePlayerToExteriorWorldSpace,
-            s_origMoveExterior, m_hooks.moveExteriorHooked);
-
-        installCall("PosPlayer->EndLoadingScreen", Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerEndLoadingCall,
-            Engine::IDs::EndLoadingScreen, &ShipTransitionController::Hook_EndLoadingScreen,
-            s_origEndLoadingScreen, m_hooks.endLoadingHooked);
-
-        installVfunc("LoadScreenRendering::PlayerMoved", Engine::IDs::LoadScreenRenderingMoveSinkVtable,
-            Engine::Offsets::kLoadScreenPlayerMovedVtableSlot, Engine::IDs::LoadScreenRendering_PlayerMoved,
-            &ShipTransitionController::Hook_LoadScreenPlayerMoved,
-            s_origLoadScreenPlayerMoved, m_hooks.loadScreenPlayerMovedHooked);
-
-        // 4. MovePlayerToInteriorCell sync ship PackIn guard & continuous camera/Z-snap hooks
-        installCall("MoveInt->SwitchInteriorCell", Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntSwitchCellCall,
-            Engine::IDs::SwitchInteriorCell, &ShipTransitionController::Hook_MoveIntSwitchCell,
-            s_origMoveIntSwitchCell, m_hooks.moveIntSwitchCellHooked);
-
-        installCall("MoveInt->FloorSnapSetPos", Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosCall,
-            Engine::IDs::Actor_SetPosition, &ShipTransitionController::Hook_MoveIntFloorSnapSetPos,
-            s_origMoveIntFloorSnapSetPos, m_hooks.moveIntFloorSnapHooked);
-
-        installCall("MoveInt->FloorSnapSetPos2", Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosOffset2,
-            Engine::IDs::Actor_SetPosition, &ShipTransitionController::Hook_MoveIntFloorSnapSetPos2,
-            s_origMoveIntFloorSnapSetPos2, m_hooks.moveIntFloorSnap2Hooked);
-
-        Engine::HookCall<FallToGround>(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFallToGroundCall,
-            Engine::IDs::ActorFallToGround, "the player can land beside the spot they walk to");
-
-        installCall("MoveInt->UpdateCamera", Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntUpdateCameraCall,
-            Engine::IDs::PlayerUpdateCamera, &ShipTransitionController::Hook_MoveIntUpdateCamera,
-            s_origMoveIntUpdateCamera, m_hooks.moveIntUpdateCameraHooked);
-
-        installCall("MoveInt->ResetCamRigidBody", Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntResetCamRigidBodyCall,
-            Engine::IDs::PlayerCameraResetRigidBody, &ShipTransitionController::Hook_MoveIntResetCamRigidBody,
-            s_origMoveIntResetCamRigidBody, m_hooks.moveIntResetCamRigidBodyHooked);
-
-        // 5. SaveGuard, cell eviction, and external RefMoveTo safety hooks
-        installCall("SaveMgr->SaveInternal", Engine::IDs::SaveLoadManagerSave, Engine::Offsets::kSaveMgrSaveInternalCall,
-            Engine::IDs::SaveLoadManagerSaveInternal, &ShipTransitionController::Hook_SaveInternal,
-            s_origSaveInternal, m_hooks.saveInternalHooked);
-
-        installCall("LoadedCellDB_Evict->DestroyCell", Engine::IDs::LoadedCellDB_Evict, Engine::Offsets::kLoadedCellDBEvictDestroyCall,
-            Engine::IDs::TES_DestroyCell, &ShipTransitionController::Hook_EvictDestroyCell,
-            s_origEvictDestroyCell, m_hooks.evictDestroyCellHooked);
-
-        installCall("CacheEvictUnloadCell->Unload3D", Engine::IDs::CacheEvictUnloadCell, Engine::Offsets::kCacheEvictUnload3DCall,
-            Engine::IDs::TESCell_Unload3D, &ShipTransitionController::Hook_CacheEvictUnload3D,
-            s_origCacheEvictUnload3D, m_hooks.cacheEvictUnload3DHooked);
-
-        {
-            bool m1 = false, m2 = false, mC = false, mT1 = false, mT2 = false;
-            installCall("RefMoveTo1", Engine::IDs::RefMoveToCaller1, Engine::Offsets::kRefMoveToCall1,
-                Engine::IDs::RefMoveTo, &ShipTransitionController::Hook_RefMoveTo1, s_origRefMoveTo1, m1);
-            installCall("RefMoveTo2", Engine::IDs::RefMoveToCaller2, Engine::Offsets::kRefMoveToCall2,
-                Engine::IDs::RefMoveTo, &ShipTransitionController::Hook_RefMoveTo2, s_origRefMoveTo2, m2);
-            installCall("RefMoveToConsole", Engine::IDs::RefMoveToCallerConsole, Engine::Offsets::kRefMoveToCallConsole,
-                Engine::IDs::RefMoveTo, &ShipTransitionController::Hook_RefMoveToConsole, s_origRefMoveToConsole, mC);
-            installCall("RefMoveToTask1", Engine::IDs::RefMoveToCallerTask1, Engine::Offsets::kRefMoveToCallTask1,
-                Engine::IDs::RefMoveTo, &ShipTransitionController::Hook_RefMoveToTask1, s_origRefMoveToTask1, mT1);
-            installCall("RefMoveToTask2", Engine::IDs::RefMoveToCallerTask2, Engine::Offsets::kRefMoveToCallTask2,
-                Engine::IDs::RefMoveTo, &ShipTransitionController::Hook_RefMoveToTask2, s_origRefMoveToTask2, mT2);
-            m_hooks.refMoveToGuardHooked = (m1 && m2 && mC && mT1 && mT2);
-        }
-
-        // 6. Subsystem hooks & verifications
+        // 5. Subsystem hooks
         ShipSubSceneManager::GetSingleton().InstallHooks();
-        VisualSnap::GetSingleton().VerifyBindings();
         LightingBlend::InstallHooks();
         ArrivalWaits::InstallHooks();
         CompanionArrival::InstallHooks();
 
-        REX::INFO("[Hook] Summary: coreHealthy={} forceLoadExt={} saveGuard={} animGraph={} refMoveTo={} evict=({},{}) doorLock={} doorAudio={} havok={} movement={} floorSnap=({},{})",
-            m_hooks.CoreHooksHealthy(),
-            m_hooks.posPlayerForceLoadHooked,
-            m_hooks.saveInternalHooked,
-            m_hooks.animGraphRedirectHooked,
-            m_hooks.refMoveToGuardHooked,
-            m_hooks.evictDestroyCellHooked,
-            m_hooks.cacheEvictUnload3DHooked,
-            m_hooks.doorLockHelperVerified,
-            m_hooks.doorAudioHelpersVerified,
-            m_hooks.havokHelpersVerified,
-            m_hooks.movementHelpersVerified,
-            m_hooks.moveIntFloorSnapHooked,
-            m_hooks.moveIntFloorSnap2Hooked);
+        REX::INFO("[Hook] Installed");
     }
 
     void ShipTransitionController::OnDataLoaded()
     {
-        if (!m_hooks.runtimeVersionOk) {
-            return;
-        }
         RegisterEventSinks();
     }
 
@@ -473,7 +367,7 @@ namespace OSF::Seamless
         bool               viewedFromInside,
         const char*        reason)
     {
-        if (!ws || !m_hooks.visualHideHelpersVerified) {
+        if (!ws) {
             return;
         }
         auto* persistCell = ws->GetPersistentCell(false);
@@ -563,8 +457,7 @@ namespace OSF::Seamless
         RE::PlayerCharacter*    player,
         double                  nowMs)
     {
-        if (!doorRef || !player || !player->parentCell || !m_hooks.visualHideHelpersVerified ||
-            !Engine::HasDoorAnimGraph(doorRef)) {
+        if (!doorRef || !player || !player->parentCell || !Engine::HasDoorAnimGraph(doorRef)) {
             return false;
         }
 
@@ -706,7 +599,7 @@ namespace OSF::Seamless
         }
 
         const bool shipStillLanded =
-            snap.shipFormId == 0u || !Engine::IsShipBoardingHelpersVerified() ||
+            snap.shipFormId == 0u ||
             [&]() {
                 auto* shipRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.shipFormId);
                 return shipRef && !shipRef->IsDisabled() && !shipRef->IsDeleted() &&
@@ -789,10 +682,7 @@ namespace OSF::Seamless
                 const float pPitch = Engine::GetActorPitch(player);
                 const bool  arrivalDoorWillOpen =
                     snap.isBoard ||
-                    ShouldDeferShipDetachOnExitReturn(
-                        cfg.ship, cfg.enabled, snap.isExit,
-                        ShipSubSceneManager::GetSingleton().GetStatus().switchExtDetachHooked,
-                        snap.shipHandle);
+                    ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, snap.isExit, snap.shipHandle);
 
                 const auto arrival = ComputeContinuousArrival(
                     snap.frame,
@@ -935,7 +825,7 @@ namespace OSF::Seamless
         }
 
         const bool shipStillLanded =
-            snap.shipFormId == 0u || !Engine::IsShipBoardingHelpersVerified() ||
+            snap.shipFormId == 0u ||
             [&]() {
                 auto* shipRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.shipFormId);
                 return shipRef && !shipRef->IsDisabled() && !shipRef->IsDeleted() &&
@@ -1001,7 +891,7 @@ namespace OSF::Seamless
                 snap.flippedFrame.valid &&
                 cfg.enabled && cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough &&
                 !player->IsDead() && !Engine::IsPlayerInCombat(player) && !Engine::IsPlayerInDialogue() &&
-                !(Engine::IsShipBoardingHelpersVerified() && Engine::IsPlayerInSpaceCombatSafe())) {
+                !Engine::IsPlayerInSpaceCombatSafe()) {
                 Engine::DoorInfo revInfo{};
                 const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
                 const bool       revIsBoard = snap.isExterior;
@@ -1028,10 +918,7 @@ namespace OSF::Seamless
                         const float pPitch = Engine::GetActorPitch(player);
                         const bool  arrivalDoorWillOpen =
                             revIsBoard ||
-                            ShouldDeferShipDetachOnExitReturn(
-                                cfg.ship, cfg.enabled, revIsExit,
-                                ShipSubSceneManager::GetSingleton().GetStatus().switchExtDetachHooked,
-                                snap.shipHandle);
+                            ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, revIsExit, snap.shipHandle);
 
                         const auto arrival = ComputeContinuousArrival(
                             snap.flippedFrame,
@@ -1520,7 +1407,7 @@ namespace OSF::Seamless
         s_origMainWaitPumpMessages();
 
         auto& ctrl = GetSingleton();
-        if (!ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire) || !ctrl.m_hooks.renderPumpVerified) {
+        if (!ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire)) {
             return;
         }
         const bool pumpAllowed =

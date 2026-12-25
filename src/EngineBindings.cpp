@@ -10,8 +10,6 @@ namespace OSF::Seamless::Engine
 {
     namespace
     {
-        std::atomic<bool> g_emptyFramePumpVerified{ false };
-
         struct alignas(16) EmptyRenderFrameData
         {
             std::byte data[0x240]{};
@@ -82,12 +80,6 @@ namespace OSF::Seamless::Engine
         return static_cast<double>(now.QuadPart) * kScaleMs;
     }
 
-    std::uintptr_t ToRva(std::uintptr_t addr) noexcept
-    {
-        static const auto kBase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA("Starfield.exe"));
-        return (kBase != 0u && addr >= kBase) ? (addr - kBase) : 0u;
-    }
-
     // Fast SEH page probe for hot/per-frame paths (VirtualQuery stalls ~4-5 ms in Starfield's live address space).
     bool ProbeReadable(std::uintptr_t addr, std::size_t size) noexcept
     {
@@ -109,107 +101,6 @@ namespace OSF::Seamless::Engine
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
         }
-    }
-
-    // Authoritative VirtualQuery range check: init-time hook verification only.
-    bool IsReadableRange(std::uintptr_t addr, std::size_t size) noexcept
-    {
-        if (addr < 0x10000u || size == 0u) {
-            return false;
-        }
-        std::uintptr_t cursor = addr;
-        const auto     end = addr + size;
-        if (end < addr) {
-            return false;
-        }
-        while (cursor < end) {
-            MEMORY_BASIC_INFORMATION mbi{};
-            if (::VirtualQuery(reinterpret_cast<LPCVOID>(cursor), &mbi, sizeof(mbi)) == 0) {
-                return false;
-            }
-            if (mbi.State != MEM_COMMIT) {
-                return false;
-            }
-            const DWORD prot = mbi.Protect & 0xFFu;
-            if ((mbi.Protect & PAGE_GUARD) != 0 || prot == PAGE_NOACCESS) {
-                return false;
-            }
-            const auto regionEnd = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-            if (regionEnd <= cursor) {
-                return false;
-            }
-            cursor = (end < regionEnd) ? end : regionEnd;
-        }
-        return true;
-    }
-
-    bool VerifyCallRel32(
-        std::uintptr_t  callsite,
-        std::uintptr_t  expectedTarget,
-        std::uintptr_t& outActualTarget) noexcept
-    {
-        outActualTarget = 0u;
-        if (!IsReadableRange(callsite, 5u)) {
-            return false;
-        }
-        std::uint8_t opcode = 0u;
-        std::int32_t disp = 0;
-        std::memcpy(&opcode, reinterpret_cast<const void*>(callsite), 1u);
-        if (opcode != 0xE8u) {
-            return false;
-        }
-        std::memcpy(&disp, reinterpret_cast<const void*>(callsite + 1u), 4u);
-        outActualTarget = static_cast<std::uintptr_t>(
-            static_cast<std::intptr_t>(callsite + 5u) + static_cast<std::intptr_t>(disp));
-        return outActualTarget == expectedTarget;
-    }
-
-    bool VerifyVtableSlot(
-        std::uintptr_t  vtableAddr,
-        std::size_t     slot,
-        std::uintptr_t  expectedTarget,
-        std::uintptr_t& outActualTarget) noexcept
-    {
-        outActualTarget = 0u;
-        const auto slotAddr = vtableAddr + (sizeof(std::uintptr_t) * slot);
-        if (!IsReadableRange(slotAddr, sizeof(std::uintptr_t))) {
-            return false;
-        }
-        std::memcpy(&outActualTarget, reinterpret_cast<const void*>(slotAddr), sizeof(std::uintptr_t));
-        return outActualTarget == expectedTarget;
-    }
-
-    bool VerifyRipTarget(
-        const char*         label,
-        std::uint64_t       funcId,
-        std::ptrdiff_t      offset,
-        const std::uint8_t* expectedPrefix,
-        std::size_t         prefixLen,
-        std::uint64_t       expectedGlobalId) noexcept
-    {
-        const std::size_t    insnLen = prefixLen + 4u;
-        const std::uintptr_t site = REL::ID(funcId).address() + static_cast<std::uintptr_t>(offset);
-        const std::uintptr_t expectedTarget = REL::ID(expectedGlobalId).address();
-
-        if (!IsReadableRange(site, insnLen)) {
-            REX::ERROR("[Bind] Verification FAILED for {} at RVA 0x{:X}: unreadable", label, ToRva(site));
-            return false;
-        }
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(site);
-        if (std::memcmp(bytes, expectedPrefix, prefixLen) != 0) {
-            REX::ERROR("[Bind] Verification FAILED for {} at RVA 0x{:X}: opcode prefix mismatch", label, ToRva(site));
-            return false;
-        }
-        std::int32_t disp = 0;
-        std::memcpy(&disp, bytes + prefixLen, sizeof(disp));
-        const auto actualTarget = static_cast<std::uintptr_t>(
-            static_cast<std::intptr_t>(site + insnLen) + static_cast<std::intptr_t>(disp));
-        if (actualTarget != expectedTarget) {
-            REX::ERROR("[Bind] Verification FAILED for {} at RVA 0x{:X}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                label, ToRva(site), ToRva(expectedTarget), ToRva(actualTarget));
-            return false;
-        }
-        return true;
     }
 
     std::uint64_t QueryAvailablePhysicalMemoryMB() noexcept
@@ -781,45 +672,6 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool VerifyCreationRendererEmptyFramePump() noexcept
-    {
-        g_emptyFramePumpVerified.store(false, std::memory_order_release);
-
-        const auto     flushCallsite = REL::ID(IDs::CreationRendererFlushEmptyFrame).address() +
-                                       static_cast<std::uintptr_t>(Offsets::kFlushEmptyFrameSubmitCall);
-        const auto     expectedSubmit = REL::ID(IDs::CreationRendererSubmitFrame).address();
-        std::uintptr_t actualSubmit = 0u;
-        if (!VerifyCallRel32(flushCallsite, expectedSubmit, actualSubmit)) {
-            REX::ERROR("[Hook] Verification FAILED for FlushEmptyFrame->SubmitFrame at RVA 0x{:X}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                ToRva(flushCallsite), ToRva(expectedSubmit), ToRva(actualSubmit));
-            return false;
-        }
-
-        const auto     noopVtable = REL::ID(IDs::CreationRendererNoopCallbackVtable).address();
-        const auto     expectedDtor = REL::ID(IDs::CreationRendererNoopCallbackDtor).address();
-        const auto     expectedInvoke = REL::ID(IDs::CreationRendererNoopCallbackInvoke).address();
-        std::uintptr_t actualFn = 0u;
-        if (!VerifyVtableSlot(noopVtable, 0u, expectedDtor, actualFn) ||
-            !VerifyVtableSlot(noopVtable, 2u, expectedInvoke, actualFn) ||
-            !VerifyVtableSlot(noopVtable, 3u, expectedInvoke, actualFn)) {
-            REX::ERROR("[Hook] Verification FAILED for NoopWaitCallback vtable slots");
-            return false;
-        }
-
-        static constexpr std::uint8_t kMovRaxRip[3] = { 0x48, 0x8B, 0x05 };
-        static constexpr std::uint8_t kMovRbxRip[3] = { 0x48, 0x8B, 0x1D };
-        if (!VerifyRipTarget("SubmitFrame->FrameSyncPtr", IDs::CreationRendererSubmitFrame,
-                Offsets::kSubmitFrameSyncPtrLoad, kMovRaxRip, sizeof(kMovRaxRip), IDs::CreationRendererFrameSyncPtr) ||
-            !VerifyRipTarget("SubmitFrame->RendererPtr", IDs::CreationRendererSubmitFrame,
-                Offsets::kSubmitFrameRendererPtrLoad, kMovRbxRip, sizeof(kMovRbxRip), IDs::CreationRendererPtr)) {
-            return false;
-        }
-
-        g_emptyFramePumpVerified.store(true, std::memory_order_release);
-        REX::INFO("[Hook] Verified CreationRenderer empty-frame pump (SubmitFrame RVA 0x{:X})", ToRva(expectedSubmit));
-        return true;
-    }
-
     bool IsSyncStreamingFlushWaiting() noexcept
     {
         static REL::Relocation<std::uintptr_t*> globalA{ REL::ID(IDs::PendingLoaderGlobalA) };
@@ -834,10 +686,6 @@ namespace OSF::Seamless::Engine
 
     bool PumpCreationRendererEmptyFrame() noexcept
     {
-        if (!g_emptyFramePumpVerified.load(std::memory_order_acquire)) {
-            return false;
-        }
-
         static REL::Relocation<std::uintptr_t*> frameSyncHolderPtr{ REL::ID(IDs::CreationRendererFrameSyncPtr) };
         static REL::Relocation<std::uintptr_t*> rendererPtr{ REL::ID(IDs::CreationRendererPtr) };
 

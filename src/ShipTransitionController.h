@@ -10,57 +10,6 @@
 
 namespace OSF::Seamless
 {
-    struct ControllerHookStatus
-    {
-        bool runtimeVersionOk{ false };
-        bool doorHandleOpenHooked{ false };
-        bool doorActivateHooked{ false };
-        bool animGraphRedirectHooked{ false };
-        bool swapRequestHooked{ false };
-        bool mainUpdateWaitPumpHooked{ false };
-        bool mainUpdateStartLoadingHooked{ false };
-        bool positionPlayerCaller1Hooked{ false };
-        bool positionPlayerCaller2Hooked{ false };
-        bool posPlayerForceLoadHooked{ false };
-        bool moveInteriorHooked{ false };
-        bool moveExteriorHooked{ false };
-        bool endLoadingHooked{ false };
-        bool loadScreenPlayerMovedHooked{ false };
-        bool moveIntSwitchCellHooked{ false };
-        bool moveIntFloorSnapHooked{ false };
-        bool moveIntFloorSnap2Hooked{ false };
-        bool moveIntUpdateCameraHooked{ false };
-        bool moveIntResetCamRigidBodyHooked{ false };
-        bool saveInternalHooked{ false };
-        bool evictDestroyCellHooked{ false };
-        bool cacheEvictUnload3DHooked{ false };
-        bool refMoveToGuardHooked{ false };
-
-        bool renderPumpVerified{ false };
-        bool doorHelpersVerified{ false };
-        bool doorLockHelperVerified{ false };
-        bool doorAudioHelpersVerified{ false };
-        bool visualHideHelpersVerified{ false };
-        bool havokHelpersVerified{ false };
-        bool movementHelpersVerified{ false };
-
-        [[nodiscard]] bool CoreHooksHealthy() const noexcept
-        {
-            return runtimeVersionOk &&
-                   doorHandleOpenHooked &&
-                   swapRequestHooked &&
-                   mainUpdateWaitPumpHooked &&
-                   mainUpdateStartLoadingHooked &&
-                   positionPlayerCaller1Hooked &&
-                   positionPlayerCaller2Hooked &&
-                   moveInteriorHooked &&
-                   moveExteriorHooked &&
-                   moveIntSwitchCellHooked &&
-                   renderPumpVerified &&
-                   doorHelpersVerified;
-        }
-    };
-
     class ShipTransitionController final :
         public RE::BSTEventSink<RE::MenuOpenCloseEvent>,
         public RE::BSTEventSink<RE::TESLoadGameEvent>
@@ -68,12 +17,11 @@ namespace OSF::Seamless
     public:
         static ShipTransitionController& GetSingleton();
 
-        void OnPluginLoad(REL::Version runtimeVersion);
+        void OnPluginLoad();
         void OnDataLoaded();
         void OnFrame();
         void ResetRuntimeState(const char* reason);
 
-        [[nodiscard]] ControllerHookStatus GetHookStatus() const noexcept { return m_hooks; }
         [[nodiscard]] bool                 IsPositionPlayerInFlight() const noexcept { return m_positionPlayerInFlight.load(std::memory_order_acquire); }
 
         RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
@@ -261,7 +209,6 @@ namespace OSF::Seamless
             double doorwayClearSinceMs{ 0.0 };
         };
 
-        ControllerHookStatus m_hooks{};
         bool                 m_eventSinksRegistered{ false };
 
         mutable std::mutex          m_stateMutex;

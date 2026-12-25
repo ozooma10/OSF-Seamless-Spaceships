@@ -13,9 +13,6 @@ namespace
     {
         LandedShipProbe p{};
         p.direction = dir;
-        p.coreHooksHealthy = true;
-        p.shipHelpersVerified = true;
-        p.exitForceLoadHooked = true;
         p.shipRefValid = true;
         p.shipHas3D = true;
         p.shipIsPlayerHomeShip = true;
@@ -42,10 +39,6 @@ namespace
     {
         DockedShipProbe p{};
         p.direction = dir;
-        p.coreHooksHealthy = true;
-        p.shipHelpersVerified = true;
-        p.cockpitBoardHooked = true;
-        p.dockedCockpitBoardHooked = true;
         p.homeShipValid = true;
         p.homeShipHas3D = true;
         p.homeShipInSpace = true;
@@ -104,17 +97,6 @@ void TestLandedShipEligibility()
         disabledCfg = cfg;
         disabledCfg.landedCockpitExit = false;
         CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kExitCockpit), disabledCfg).reason == ShipRejectReason::kDisabled);
-    }
-
-    // Exit requires ForceLoadingScreen hook; boarding does not
-    {
-        auto pExit = MakeValidLandedProbe(ShipTransitionDirection::kExitDoor);
-        pExit.exitForceLoadHooked = false;
-        CHECK(EvaluateLandedShipEligibility(pExit, cfg).reason == ShipRejectReason::kHooksUnhealthy);
-
-        auto pBoard = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        pBoard.exitForceLoadHooked = false;
-        CHECK(EvaluateLandedShipEligibility(pBoard, cfg).eligible);
     }
 
     // Blocking UI, combat, locks, homeShipOnly, space/docked/landed, worldspace/grid checks
@@ -189,10 +171,6 @@ void TestDockedShipEligibility()
         p.dockedPartnerMatches = false;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
 
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardCockpit);
-        p.dockedCockpitBoardHooked = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kHooksUnhealthy);
-
         p = MakeValidDockedProbe(ShipTransitionDirection::kDockedReturnCockpit);
         p.hasTargetFurnHandle = false;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
@@ -234,7 +212,6 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     in.direction = ShipTransitionDirection::kBoardDoor;
     in.pluginEnabled = true;
     in.baseShipEligible = true;
-    in.subSceneHelpersVerified = true;
     in.shipSubSceneAlreadyMounted = false;
     in.doorABaseFormId = 0x001721E1u;
     in.doorBBaseFormId = 0x001FCA00u;
@@ -274,13 +251,12 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kVerticalLadderHatch);
 
     // Deferred exit detach policy
-    CHECK(ShouldDeferShipDetachOnExitReturn(cfg, true, true, true, 0x1234u));
-    CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, false, true, 0x1234u));
-    CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, false, 0x1234u));
-    CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, true, 0u));
+    CHECK(ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0x1234u));
+    CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, false, 0x1234u));
+    CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0u));
     auto noReturnView = cfg;
     noReturnView.horizontalBayReturnView = false;
-    CHECK(!ShouldDeferShipDetachOnExitReturn(noReturnView, true, true, true, 0x1234u));
+    CHECK(!ShouldDeferShipDetachOnExitReturn(noReturnView, true, true, 0x1234u));
 }
 
 void TestApproachPreMountAndHysteresis()
@@ -289,10 +265,6 @@ void TestApproachPreMountAndHysteresis()
     ShipApproachPreMountInput in{};
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
     in.pluginEnabled = true;
-    in.coreHooksHealthy = true;
-    in.shipHelpersVerified = true;
-    in.subSceneHelpersVerified = true;
-    in.saveInternalHooked = true;
     in.shipStateValid = true;
     in.doorBaseFormId = 0x00144F85u;  // Nova/Deimos/Hope vertical hatch
     in.destIsSpaceshipInterior = true;

@@ -82,9 +82,8 @@ namespace OSF::Seamless::CompanionArrival
     {
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
-        constexpr std::string_view kTogether = "companions can arrive on top of the player";
-        Engine::HookCall<PlaceFollowers<0>>(MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall, PlaceFollowersBehind, kTogether);
-        Engine::HookCall<PlaceFollowers<1>>(PositionPlayer, kPosPlayerPlaceFollowersCall, PlaceFollowersBehind, kTogether);
+        Engine::HookCall<PlaceFollowers<0>>(MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall);
+        Engine::HookCall<PlaceFollowers<1>>(PositionPlayer, kPosPlayerPlaceFollowersCall);
     }
 
     Scope::Scope(bool walksThrough)

@@ -8,43 +8,11 @@ namespace OSF::Seamless::Engine
 {
     namespace
     {
-        std::atomic<bool> g_doorHelpersVerified{ false };
-        std::atomic<bool> g_doorLockHelperVerified{ false };
-        std::atomic<bool> g_doorAudioHelpersVerified{ false };
-        std::atomic<bool> g_visualHideHelpersVerified{ false };
-        std::atomic<bool> g_havokHelpersVerified{ false };
-
         constexpr std::uint32_t kMaxSceneWalkVisited = 512u;
         constexpr int           kMaxSceneWalkDepth = 10;
         constexpr std::uint16_t kMaxNodeChildren = 512u;
 
-        [[nodiscard]] bool CheckCall(const char* label, std::uint64_t callerId, std::ptrdiff_t offset, std::uint64_t targetId) noexcept
-        {
-            const auto     callsite = REL::ID(callerId).address() + static_cast<std::uintptr_t>(offset);
-            const auto     expectedTarget = REL::ID(targetId).address();
-            std::uintptr_t actualTarget = 0u;
-            if (!VerifyCallRel32(callsite, expectedTarget, actualTarget)) {
-                REX::ERROR("[Door] Verification FAILED for {} at RVA 0x{:X}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                    label, ToRva(callsite), ToRva(expectedTarget), ToRva(actualTarget));
-                return false;
-            }
-            return true;
-        }
-
-        [[nodiscard]] bool CheckSlot(const char* label, std::uint64_t vtableId, std::size_t slot, std::uint64_t expectedId) noexcept
-        {
-            const auto     vtbl = REL::ID(vtableId).address();
-            const auto     expected = REL::ID(expectedId).address();
-            std::uintptr_t actual = 0u;
-            if (!VerifyVtableSlot(vtbl, slot, expected, actual)) {
-                REX::ERROR("[Door] Verification FAILED for {} slot {}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                    label, slot, ToRva(expected), ToRva(actual));
-                return false;
-            }
-            return true;
-        }
-
-        // Safe RTTI cast using verified NiNodeVtable slot 3 (returns `this` on NiNode/BSFadeNode, nullptr otherwise).
+        // Safe RTTI cast (returns `this` on NiNode/BSFadeNode, nullptr otherwise).
         [[nodiscard]] RE::NiNode* SafeGetAsNiNode(RE::NiAVObject* obj) noexcept
         {
             if (!obj || !ProbeReadable(reinterpret_cast<std::uintptr_t>(obj), sizeof(RE::NiAVObject))) {
@@ -72,7 +40,7 @@ namespace OSF::Seamless::Engine
             return node;
         }
 
-        // Safe RTTI cast on obj->collisionObject via verified bhkNPCollisionObject slot 39 (BhkNPAsSelf 37610).
+        // Safe RTTI cast on obj->collisionObject.
         [[nodiscard]] void* SafeGetAsBhkNP(RE::NiAVObject* obj, std::uintptr_t& outColVtbl) noexcept
         {
             outColVtbl = 0u;
@@ -189,130 +157,19 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    bool VerifyDoorOpenHelpers() noexcept
-    {
-        g_doorHelpersVerified.store(false, std::memory_order_release);
-        const bool ok =
-            CheckCall("GetSmartPointer->Lookup", IDs::HandleGetSmartPointer, Offsets::kGetSmartPtrLookupCall, IDs::HandleManagerLookup) &&
-            CheckCall("SetOpenState->GetOpenState", IDs::DoorSetOpenState, Offsets::kSetOpenStateGetStateCall, IDs::DoorGetOpenState) &&
-            CheckCall("SetOpenState->SetOpenStateImpl", IDs::DoorSetOpenState, Offsets::kSetOpenStateImplCall, IDs::DoorSetOpenStateImpl) &&
-            CheckCall("SetOpenStateImpl->SendAnimGraph", IDs::DoorSetOpenStateImpl, Offsets::kSetOpenStateImplAnimCall, IDs::DoorSendAnimGraphOpenClose) &&
-            CheckCall("SetOpenStateImpl->SetOpenFlag", IDs::DoorSetOpenStateImpl, Offsets::kSetOpenStateImplSetFlagCall, IDs::DoorSetOpenStateFlag) &&
-            CheckCall("SetOpenStateImpl->ClearOpenFlag", IDs::DoorSetOpenStateImpl, Offsets::kSetOpenStateImplClrFlagCall, IDs::DoorClearOpenStateFlag) &&
-            CheckCall("DoorAnimTaskDtor->Remove", IDs::DoorAnimTaskDtor, Offsets::kDoorAnimTaskDtorRemoveCall, IDs::DoorAnimInProgressRemove);
-        g_doorHelpersVerified.store(ok, std::memory_order_release);
-        if (ok) {
-            REX::INFO("[Door] Verified door open/close & handle helpers");
-        }
-        return ok;
-    }
-
-    bool VerifyDoorLockHelper() noexcept
-    {
-        g_doorLockHelperVerified.store(false, std::memory_order_release);
-        const bool ok =
-            CheckCall("RefrGetLock->ExtraLock", IDs::RefrGetLock, Offsets::kGetLockExtraLockCall, IDs::ExtraDataListGetByType) &&
-            CheckCall("RefrGetLock->ExtraTeleport", IDs::RefrGetLock, Offsets::kGetLockExtraTeleportCall, IDs::ExtraDataListGetByType) &&
-            CheckCall("RefrGetLock->Lookup1", IDs::RefrGetLock, Offsets::kGetLockLookup1Call, IDs::HandleManagerLookup) &&
-            CheckCall("RefrGetLock->Lookup2", IDs::RefrGetLock, Offsets::kGetLockLookup2Call, IDs::HandleManagerLookup) &&
-            CheckCall("RefrGetLock->PartnerExtraLock", IDs::RefrGetLock, Offsets::kGetLockPartnerExtraLockCall, IDs::ExtraDataListGetByType);
-        g_doorLockHelperVerified.store(ok, std::memory_order_release);
-        if (ok) {
-            REX::INFO("[Door] Verified partner-aware TESObjectREFR::GetLock (RVA 0x{:X})", ToRva(REL::ID(IDs::RefrGetLock).address()));
-        }
-        return ok;
-    }
-
-    bool VerifyDoorAudioHelpers() noexcept
-    {
-        g_doorAudioHelpersVerified.store(false, std::memory_order_release);
-        const bool ok =
-            CheckSlot("Door::CloseStart", IDs::DoorOpenCloseVtable, Offsets::kDoorCloseStartVtableSlot, IDs::DoorCloseStart) &&
-            CheckCall("DoorCloseStart->ParamsCtor", IDs::DoorCloseStart, Offsets::kDoorCloseStartParamsCtorCall, IDs::AudioPlayParamsCtor) &&
-            CheckCall("DoorCloseStart->PlaySound", IDs::DoorCloseStart, Offsets::kDoorCloseStartPlaySoundCall, IDs::AudioPlaySound) &&
-            CheckCall("AudioPlaySound->PlaySoundImpl", IDs::AudioPlaySound, Offsets::kAudioPlaySoundImplCall, IDs::AudioPlaySoundImpl);
-        g_doorAudioHelpersVerified.store(ok, std::memory_order_release);
-        return ok;
-    }
-
-    bool VerifyVisualHideHelpers() noexcept
-    {
-        g_visualHideHelpersVerified.store(false, std::memory_order_release);
-        const bool ok =
-            CheckSlot("NiAVObject::SetAppCulled", IDs::NiAVObjectVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled) &&
-            CheckSlot("NiNode::SetAppCulled", IDs::NiNodeVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled) &&
-            CheckSlot("BSFadeNode::SetAppCulled", IDs::BSFadeNodeVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled);
-        g_visualHideHelpersVerified.store(ok, std::memory_order_release);
-        return ok;
-    }
-
-    bool VerifyHavokHelpers() noexcept
-    {
-        g_havokHelpersVerified.store(false, std::memory_order_release);
-        static constexpr std::uint8_t kMovRaxRip[3] = { 0x48, 0x8B, 0x05 };
-        const bool                    ok =
-            CheckSlot("NiAVObject::SetAppCulled", IDs::NiAVObjectVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled) &&
-            CheckSlot("NiNode::SetAppCulled", IDs::NiNodeVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled) &&
-            CheckSlot("BSFadeNode::SetAppCulled", IDs::BSFadeNodeVtable, Offsets::kNiAVObjectSetAppCulledSlot, IDs::NiAVObjectSetAppCulled) &&
-            CheckSlot("NiNode::GetAsNiNode", IDs::NiNodeVtable, Offsets::kNiNodeGetAsNiNodeSlot, IDs::BhkNPAsSelf) &&
-            CheckSlot("BSFadeNode::GetAsNiNode", IDs::BSFadeNodeVtable, Offsets::kNiNodeGetAsNiNodeSlot, IDs::BhkNPAsSelf) &&
-            CheckSlot("BhkNP::AsSelf", IDs::BhkNPCollisionObjectVtable, Offsets::kBhkNPAsSelfSlot, IDs::BhkNPAsSelf) &&
-            CheckSlot("BhkNP::AddToWorld", IDs::BhkNPCollisionObjectVtable, Offsets::kBhkNPAddToWorldSlot, IDs::BhkNPAddToWorld) &&
-            CheckSlot("BhkNP::RemoveFromWorld", IDs::BhkNPCollisionObjectVtable, Offsets::kBhkNPRemoveFromWorldSlot, IDs::BhkNPRemoveFromWorld) &&
-            CheckCall("ExtraDataListGetHavokWorld->GetByType", IDs::ExtraDataListGetHavokWorld, Offsets::kGetHavokWorldExtraDataCall, IDs::ExtraDataListGetByType) &&
-            CheckCall("AttachToSceneNode->GetHavokWorld", IDs::AttachToSceneNode, Offsets::kAttachSceneNodeHavokWorldCall, IDs::ExtraDataListGetHavokWorld) &&
-            VerifyRipTarget("AttachToSceneNode->ExteriorHavokWorldPtrPtr", IDs::AttachToSceneNode,
-                Offsets::kAttachSceneNodeExtHavokWorldLoad, kMovRaxRip, sizeof(kMovRaxRip), IDs::ExteriorHavokWorldPtrPtr);
-
-        g_havokHelpersVerified.store(ok, std::memory_order_release);
-        if (ok) {
-            g_visualHideHelpersVerified.store(true, std::memory_order_release);
-            REX::INFO("[Door] Verified collision helpers (BhkNPAdd=0x{:X}, BhkNPRemove=0x{:X}, GetHavokWorld=0x{:X})",
-                ToRva(REL::ID(IDs::BhkNPAddToWorld).address()),
-                ToRva(REL::ID(IDs::BhkNPRemoveFromWorld).address()),
-                ToRva(REL::ID(IDs::ExtraDataListGetHavokWorld).address()));
-        }
-        return ok;
-    }
-
     bool IsDoorLockedSafe(const RE::TESObjectREFR* doorRef)
     {
         if (!doorRef || !doorRef->extraDataList) {
             return false;
         }
-        if (g_doorLockHelperVerified.load(std::memory_order_acquire)) {
-            using getLock_t = RE::REFR_LOCK* (*)(const RE::TESObjectREFR*);
-            static REL::Relocation<getLock_t> getLockFn{ REL::ID(IDs::RefrGetLock) };
-            RE::REFR_LOCK* const              lock = getLockFn(doorRef);
-            if (!lock || !ProbeReadable(reinterpret_cast<std::uintptr_t>(lock), sizeof(RE::REFR_LOCK))) {
-                return false;
-            }
-            return lock->IsLocked();
+        // Goes by the door on the other side as well.
+        using getLock_t = RE::REFR_LOCK* (*)(const RE::TESObjectREFR*);
+        static REL::Relocation<getLock_t> getLockFn{ REL::ID(IDs::RefrGetLock) };
+        RE::REFR_LOCK* const              lock = getLockFn(doorRef);
+        if (!lock || !ProbeReadable(reinterpret_cast<std::uintptr_t>(lock), sizeof(RE::REFR_LOCK))) {
+            return false;
         }
-
-        auto checkSingle = [](const RE::TESObjectREFR* ref) -> bool {
-            if (!ref || !ref->extraDataList) {
-                return false;
-            }
-            auto* extraLock = static_cast<RE::ExtraLock*>(GetExtraDataSafe(ref->extraDataList.get(), RE::ExtraDataType::kLock));
-            if (!extraLock || !extraLock->lock ||
-                !ProbeReadable(reinterpret_cast<std::uintptr_t>(extraLock->lock), sizeof(RE::REFR_LOCK))) {
-                return false;
-            }
-            return extraLock->lock->IsLocked();
-        };
-        if (checkSingle(doorRef)) {
-            return true;
-        }
-        auto* extraTel = static_cast<RE::ExtraTeleport*>(GetExtraDataSafe(doorRef->extraDataList.get(), RE::ExtraDataType::kTeleport));
-        if (extraTel && extraTel->teleportData &&
-            ProbeReadable(reinterpret_cast<std::uintptr_t>(extraTel->teleportData), sizeof(DoorTeleportDataRaw))) {
-            const auto* td = reinterpret_cast<const DoorTeleportDataRaw*>(extraTel->teleportData);
-            if (auto partner = ResolveLinkedDoor(td->linkedDoorHandle); partner) {
-                return checkSingle(partner.get());
-            }
-        }
-        return false;
+        return lock->IsLocked();
     }
 
     bool InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out)
@@ -386,7 +243,7 @@ namespace OSF::Seamless::Engine
     RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept
     {
         RE::NiPointer<RE::TESObjectREFR> out;
-        if (!g_doorHelpersVerified.load(std::memory_order_acquire) || handle == 0u) {
+        if (handle == 0u) {
             return out;
         }
         using getSmartPtr_t = RE::NiPointer<RE::TESObjectREFR>& (*)(RE::NiPointer<RE::TESObjectREFR>&, const std::uint32_t*);
@@ -397,7 +254,7 @@ namespace OSF::Seamless::Engine
 
     DoorOpenState GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept
     {
-        if (!g_doorHelpersVerified.load(std::memory_order_acquire) || !doorRef) {
+        if (!doorRef) {
             return DoorOpenState::kNone;
         }
         using getOpenState_t = DoorOpenState (*)(RE::TESObjectREFR*);
@@ -416,7 +273,7 @@ namespace OSF::Seamless::Engine
 
     bool SetDoorOpenAnim(RE::TESObjectREFR* doorRef, bool open, bool instant) noexcept
     {
-        if (!g_doorHelpersVerified.load(std::memory_order_acquire) || !doorRef || !HasDoorAnimGraph(doorRef)) {
+        if (!doorRef || !HasDoorAnimGraph(doorRef)) {
             return false;
         }
         using sendAnim_t = bool (*)(RE::TESObjectREFR*, bool, bool);
@@ -437,7 +294,7 @@ namespace OSF::Seamless::Engine
 
     bool ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept
     {
-        if (!g_doorHelpersVerified.load(std::memory_order_acquire) || !doorRef) {
+        if (!doorRef) {
             return false;
         }
         if (!IsDoorMoving(GetDoorOpenState(doorRef))) {
@@ -461,7 +318,7 @@ namespace OSF::Seamless::Engine
     // Plays the door form's own sound the way its close handler does.
     bool PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept
     {
-        if (!g_doorAudioHelpersVerified.load(std::memory_order_acquire) || !doorRef) {
+        if (!doorRef) {
             return false;
         }
         if (const auto* player = RE::PlayerCharacter::GetSingleton(); player) {
@@ -526,7 +383,7 @@ namespace OSF::Seamless::Engine
 
     bool SetRefVisualHidden(RE::TESObjectREFR* ref, bool hidden) noexcept
     {
-        if (!g_visualHideHelpersVerified.load(std::memory_order_acquire) || !ref) {
+        if (!ref) {
             return false;
         }
         auto root = ref->Get3D(false);
@@ -542,7 +399,7 @@ namespace OSF::Seamless::Engine
         constexpr std::uint64_t kAppCulled = 1;
         constexpr std::size_t   kMostParts = 64;
 
-        if (!g_visualHideHelpersVerified.load(std::memory_order_acquire) || !ref) {
+        if (!ref) {
             return 0;
         }
         const auto        root = ref->Get3D(false);
@@ -597,8 +454,7 @@ namespace OSF::Seamless::Engine
         outFrame = DoorwayFrame{};
         outLinkedDoorFormId = 0u;
 
-        if (!g_doorHelpersVerified.load(std::memory_order_acquire) ||
-            doorInfo.linkedDoorHandle == 0u ||
+        if (doorInfo.linkedDoorHandle == 0u ||
             doorInfo.isLocked ||
             doorInfo.transitionCell != nullptr ||
             (doorInfo.flags & kTeleportFlagNoFade) != 0u) {
@@ -694,7 +550,7 @@ namespace OSF::Seamless::Engine
 
         outFrame = BuildDoorwayFrame(epA, epB);
         // Crossing at the seam leads through both door frames, so it needs their collision out of the way.
-        if (const auto* ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId); ship && g_havokHelpersVerified.load(std::memory_order_acquire)) {
+        if (const auto* ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId); ship) {
             const bool boarding = !doorInfo.isExteriorDest;
             const auto shipPos = ship->GetPosition();
             (void)MoveFrameToSeam(
@@ -706,7 +562,7 @@ namespace OSF::Seamless::Engine
 
     void* GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept
     {
-        if (!g_havokHelpersVerified.load(std::memory_order_acquire) || !cell) {
+        if (!cell) {
             return nullptr;
         }
         if (!ProbeReadable(reinterpret_cast<std::uintptr_t>(cell), sizeof(RE::TESObjectCELL)) || !cell->extraDataList) {
@@ -719,13 +575,7 @@ namespace OSF::Seamless::Engine
 
     void* GetExteriorHavokWorldPtr() noexcept
     {
-        if (!g_havokHelpersVerified.load(std::memory_order_acquire)) {
-            return nullptr;
-        }
         static REL::Relocation<std::uintptr_t*> extWorldPtrPtr{ REL::ID(IDs::ExteriorHavokWorldPtrPtr) };
-        if (!extWorldPtrPtr || !ProbeReadable(extWorldPtrPtr.address(), sizeof(std::uintptr_t))) {
-            return nullptr;
-        }
         const std::uintptr_t holder = *extWorldPtrPtr;
         if (holder == 0u || !ProbeReadable(holder, sizeof(std::uintptr_t))) {
             return nullptr;
@@ -737,7 +587,7 @@ namespace OSF::Seamless::Engine
 
     void* ResolveRefHavokWorld(RE::TESObjectREFR* ref) noexcept
     {
-        if (!g_havokHelpersVerified.load(std::memory_order_acquire) || !ref) {
+        if (!ref) {
             return nullptr;
         }
         if (!ProbeReadable(reinterpret_cast<std::uintptr_t>(ref), sizeof(RE::TESObjectREFR)) || !ref->parentCell) {
@@ -768,7 +618,7 @@ namespace OSF::Seamless::Engine
         RE::TESObjectREFR* ref,
         bool               suppressed) noexcept
     {
-        if (!g_havokHelpersVerified.load(std::memory_order_acquire) || !ref) {
+        if (!ref) {
             return false;
         }
         auto root = ref->Get3D(false);

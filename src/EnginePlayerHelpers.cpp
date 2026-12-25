@@ -1,6 +1,5 @@
 #include "EngineBindings.h"
 
-#include <atomic>
 #include <cmath>
 #include <cstring>
 
@@ -8,8 +7,6 @@ namespace OSF::Seamless::Engine
 {
     namespace
     {
-        std::atomic<bool> g_movementHelpersVerified{ false };
-
         // CommonLibSF has no layout for the controller yet, so its functions are looked up in the object's own vtable.
         [[nodiscard]] void* GetCharController(const RE::Actor& actor) noexcept
         {
@@ -21,7 +18,7 @@ namespace OSF::Seamless::Engine
         [[nodiscard]] Fn GetControllerFunction(void* controller, std::size_t slot) noexcept
         {
             const auto address = reinterpret_cast<std::uintptr_t>(controller);
-            if (!g_movementHelpersVerified.load(std::memory_order_acquire) || !ProbeReadable(address, sizeof(std::uintptr_t))) {
+            if (!ProbeReadable(address, sizeof(std::uintptr_t))) {
                 return nullptr;
             }
             std::uintptr_t vtable = 0u;
@@ -39,36 +36,6 @@ namespace OSF::Seamless::Engine
         {
             return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
         }
-    }
-
-    bool VerifyPlayerMovementHelpers() noexcept
-    {
-        const auto checkSlot = [](const char* label, std::size_t slot, std::uint64_t expectedId) noexcept {
-            const auto     expected = REL::ID(expectedId).address();
-            std::uintptr_t actual = 0u;
-            if (VerifyVtableSlot(REL::ID(IDs::BhkCharProxyControllerVtable).address(), slot, expected, actual)) {
-                return true;
-            }
-            REX::ERROR("[Player] Verification FAILED for {} slot {}: expected RVA 0x{:X}, got RVA 0x{:X}",
-                label, slot, ToRva(expected), ToRva(actual));
-            return false;
-        };
-
-        const auto     setPosition = REL::ID(IDs::Actor_SetPosition).address();
-        const auto     callsite = REL::ID(IDs::MovePlayerToInteriorCell).address() + Offsets::kMoveIntFloorSnapSetPosOffset2;
-        std::uintptr_t actual = 0u;
-        const bool     setPositionVerified = VerifyCallRel32(callsite, setPosition, actual);
-        if (!setPositionVerified) {
-            REX::ERROR("[Player] Verification FAILED for Actor::SetPosition: expected RVA 0x{:X}, got RVA 0x{:X}",
-                ToRva(setPosition), ToRva(actual));
-        }
-
-        const bool ok =
-            setPositionVerified &&
-            checkSlot("BhkCharProxy::GetLinearVelocity", Offsets::kBhkCharProxyGetLinearVelocitySlot, IDs::BhkCharProxyGetLinearVelocity) &&
-            checkSlot("BhkCharProxy::SetLinearVelocity", Offsets::kBhkCharProxySetLinearVelocitySlot, IDs::BhkCharProxySetLinearVelocity);
-        g_movementHelpersVerified.store(ok, std::memory_order_release);
-        return ok;
     }
 
     std::optional<Vec3> GetActorVelocity(const RE::Actor& actor) noexcept
@@ -100,7 +67,7 @@ namespace OSF::Seamless::Engine
 
     bool SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept
     {
-        if (!g_movementHelpersVerified.load(std::memory_order_acquire) || !player || !IsFinite(pos.x, pos.y, pos.z)) {
+        if (!player || !IsFinite(pos.x, pos.y, pos.z)) {
             return false;
         }
         static REL::Relocation<void (*)(RE::Actor*, const RE::NiPoint3*, bool)> setPosition{ REL::ID(IDs::Actor_SetPosition) };

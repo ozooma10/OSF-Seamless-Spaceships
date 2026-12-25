@@ -127,7 +127,6 @@ namespace OSF::Seamless
     {
         kEligible = 0,
         kDisabled,
-        kHooksUnhealthy,
         kBlockingUiOpen,
         kPlayerBusyOrSpaceCombat,
         kNotOwnedHomeShip,
@@ -153,8 +152,6 @@ namespace OSF::Seamless
             return "Eligible";
         case ShipRejectReason::kDisabled:
             return "Disabled";
-        case ShipRejectReason::kHooksUnhealthy:
-            return "HooksUnhealthy";
         case ShipRejectReason::kBlockingUiOpen:
             return "BlockingUiOpen";
         case ShipRejectReason::kPlayerBusyOrSpaceCombat:
@@ -200,10 +197,6 @@ namespace OSF::Seamless
     struct LandedShipProbe
     {
         ShipTransitionDirection direction{ ShipTransitionDirection::kNone };
-
-        bool coreHooksHealthy{ false };
-        bool shipHelpersVerified{ false };
-        bool exitForceLoadHooked{ false };  // PositionPlayer+0x0D3B -> ForceLoadingScreen (required for exits)
 
         bool spaceshipEditorOpen{ false };
         bool loadingMenuOpen{ false };
@@ -266,10 +259,6 @@ namespace OSF::Seamless
         }
         if (!isBoard && !isExit) {
             return { false, ShipRejectReason::kInvalidCellKind };
-        }
-
-        if (!probe.coreHooksHealthy || !probe.shipHelpersVerified || (isExit && !probe.exitForceLoadHooked)) {
-            return { false, ShipRejectReason::kHooksUnhealthy };
         }
 
         if (probe.spaceshipEditorOpen || probe.loadingMenuOpen ||
@@ -337,11 +326,6 @@ namespace OSF::Seamless
     {
         ShipTransitionDirection direction{ ShipTransitionDirection::kNone };
 
-        bool coreHooksHealthy{ false };
-        bool shipHelpersVerified{ false };
-        bool cockpitBoardHooked{ false };
-        bool dockedCockpitBoardHooked{ false };
-
         bool spaceshipEditorOpen{ false };
         bool loadingMenuOpen{ false };
         bool faderMenuOpen{ false };
@@ -402,16 +386,6 @@ namespace OSF::Seamless
         }
         if (!isBoard && !isReturn) {
             return { false, ShipRejectReason::kInvalidCellKind };
-        }
-
-        if (!probe.coreHooksHealthy || !probe.shipHelpersVerified) {
-            return { false, ShipRejectReason::kHooksUnhealthy };
-        }
-        if (probe.direction == ShipTransitionDirection::kDockedBoardCockpit && !probe.dockedCockpitBoardHooked) {
-            return { false, ShipRejectReason::kHooksUnhealthy };
-        }
-        if (probe.direction == ShipTransitionDirection::kDockedReturnCockpit && !probe.cockpitBoardHooked) {
-            return { false, ShipRejectReason::kHooksUnhealthy };
         }
 
         if (probe.spaceshipEditorOpen || probe.loadingMenuOpen ||
@@ -569,7 +543,6 @@ namespace OSF::Seamless
         kEligible = 0,
         kDisabledByConfig,
         kBaseShipTransitionIneligible,
-        kSubSceneHelpersUnverified,
         kStaticPlugDockingDoor,
         kVerticalLadderHatch,
         kStarbornSpecialDoor,
@@ -587,8 +560,6 @@ namespace OSF::Seamless
             return "DisabledByConfig";
         case ShipWalkThroughRejectReason::kBaseShipTransitionIneligible:
             return "BaseShipTransitionIneligible";
-        case ShipWalkThroughRejectReason::kSubSceneHelpersUnverified:
-            return "SubSceneHelpersUnverified";
         case ShipWalkThroughRejectReason::kStaticPlugDockingDoor:
             return "StaticPlugDockingDoor";
         case ShipWalkThroughRejectReason::kVerticalLadderHatch:
@@ -610,7 +581,6 @@ namespace OSF::Seamless
         ShipTransitionDirection direction{ ShipTransitionDirection::kNone };
         bool                    pluginEnabled{ false };
         bool                    baseShipEligible{ false };
-        bool                    subSceneHelpersVerified{ false };
         bool                    shipSubSceneAlreadyMounted{ false };
         std::uint32_t           doorABaseFormId{ 0 };
         std::uint32_t           doorBBaseFormId{ 0 };
@@ -673,13 +643,9 @@ namespace OSF::Seamless
                     : ShipWalkThroughRejectReason::kUnknownOrUnsupportedDoorGeometry };
         }
 
-        if (input.direction == ShipTransitionDirection::kBoardDoor && !input.shipSubSceneAlreadyMounted) {
-            if (!input.subSceneHelpersVerified) {
-                return { false, ShipWalkThroughRejectReason::kSubSceneHelpersUnverified };
-            }
-            if (cfg.preMountMinFreeMB > 0u && input.availPhysMB < cfg.preMountMinFreeMB) {
-                return { false, ShipWalkThroughRejectReason::kLowMemoryForShipPreMount };
-            }
+        if (input.direction == ShipTransitionDirection::kBoardDoor && !input.shipSubSceneAlreadyMounted &&
+            cfg.preMountMinFreeMB > 0u && input.availPhysMB < cfg.preMountMinFreeMB) {
+            return { false, ShipWalkThroughRejectReason::kLowMemoryForShipPreMount };
         }
 
         return { true, ShipWalkThroughRejectReason::kEligible };
@@ -697,11 +663,10 @@ namespace OSF::Seamless
         const ShipTransitionConfig& cfg,
         bool                        pluginEnabled,
         bool                        isLandedShipWalkThroughExit,
-        bool                        detachHookInstalled,
         std::uint32_t               shipHandle) noexcept
     {
         return pluginEnabled && cfg.landedEnabled && cfg.horizontalBayWalkThrough && cfg.horizontalBayReturnView &&
-               isLandedShipWalkThroughExit && detachHookInstalled && shipHandle != 0u;
+               isLandedShipWalkThroughExit && shipHandle != 0u;
     }
 
     enum class ShipApproachPreMountKind : std::uint8_t
@@ -734,7 +699,6 @@ namespace OSF::Seamless
     {
         kEligible = 0,
         kDisabledByConfig,
-        kHooksOrHelpersUnverified,
         kBlockingUiOrBusy,
         kInSpaceCombat,
         kInvalidShipState,
@@ -754,8 +718,6 @@ namespace OSF::Seamless
             return "Eligible";
         case ShipApproachRejectReason::kDisabledByConfig:
             return "DisabledByConfig";
-        case ShipApproachRejectReason::kHooksOrHelpersUnverified:
-            return "HooksOrHelpersUnverified";
         case ShipApproachRejectReason::kBlockingUiOrBusy:
             return "BlockingUiOrBusy";
         case ShipApproachRejectReason::kInSpaceCombat:
@@ -784,10 +746,6 @@ namespace OSF::Seamless
     {
         ShipApproachPreMountKind kind{ ShipApproachPreMountKind::kNone };
         bool                     pluginEnabled{ false };
-        bool                     coreHooksHealthy{ false };
-        bool                     shipHelpersVerified{ false };
-        bool                     subSceneHelpersVerified{ false };
-        bool                     saveInternalHooked{ false };
         bool                     blockingUiOpen{ false };
         bool                     playerBusy{ false };
         bool                     playerInSpaceCombat{ false };
@@ -855,10 +813,6 @@ namespace OSF::Seamless
             }
         }
 
-        if (!input.coreHooksHealthy || !input.shipHelpersVerified ||
-            !input.subSceneHelpersVerified || !input.saveInternalHooked) {
-            return { false, ShipApproachRejectReason::kHooksOrHelpersUnverified };
-        }
         if (input.blockingUiOpen || input.playerBusy) {
             return { false, ShipApproachRejectReason::kBlockingUiOrBusy };
         }

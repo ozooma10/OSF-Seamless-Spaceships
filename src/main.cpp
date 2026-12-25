@@ -8,11 +8,7 @@ namespace
             return;
         }
 
-        auto& ctrl = OSF::Seamless::ShipTransitionController::GetSingleton();
-        ctrl.OnDataLoaded();
-        if (!ctrl.GetHookStatus().runtimeVersionOk) {
-            return;
-        }
+        OSF::Seamless::ShipTransitionController::GetSingleton().OnDataLoaded();
 
         if (const auto* tasks = SFSE::GetTaskInterface(); tasks) {
             static bool registeredFrameTask = false;
@@ -61,7 +57,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
         OSF_SEAMLESS_VERSION_STR,
         runtimeVer.major(), runtimeVer.minor(), runtimeVer.patch(), runtimeVer.build());
 
-    OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad(runtimeVer);
+    OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad();
 
     if (const auto* messaging = SFSE::GetMessagingInterface(); messaging) {
         messaging->RegisterListener(OnSFSEMessage);
