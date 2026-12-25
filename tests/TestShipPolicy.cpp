@@ -313,11 +313,10 @@ void TestApproachPreMountAndHysteresis()
     CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kAlreadyMounted);
     in.destAlreadyMounted = false;
 
-    // Walking away waits for the interior to finish streaming in; anything more urgent does not
-    CHECK(ShouldWaitForMountBeforeDetach(true, false, 1400.0));
-    CHECK(!ShouldWaitForMountBeforeDetach(true, true, 1400.0));
-    CHECK(!ShouldWaitForMountBeforeDetach(false, false, 1400.0));
-    CHECK(!ShouldWaitForMountBeforeDetach(true, false, kMaxMountWaitMs));
+    // An unload waits for the interior to finish streaming in, but not forever
+    CHECK(ShouldWaitForMountBeforeDetach(false, 1400.0));
+    CHECK(!ShouldWaitForMountBeforeDetach(true, 1400.0));
+    CHECK(!ShouldWaitForMountBeforeDetach(false, kMaxMountWaitMs));
 
     // Docked partner accepts 45 m trigger radius & any door base
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;

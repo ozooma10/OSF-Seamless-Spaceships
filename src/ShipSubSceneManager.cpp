@@ -84,6 +84,14 @@ namespace OSF::Seamless
             });
         }
 
+        // The game cleans up by itself then, and unloading a ship's interior on top of that is not safe.
+        [[nodiscard]] bool IsWorldGoingAway()
+        {
+            const auto* const main = RE::Main::GetSingleton();
+            const auto* const ui = RE::UI::GetSingleton();
+            return !main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen("MainMenu"));
+        }
+
         [[nodiscard]] std::string ManagedModeName(
             ShipSubSceneManager::ManagedSubSceneMode mode,
             ShipApproachPreMountKind                 approachKind)
@@ -491,25 +499,29 @@ namespace OSF::Seamless
             }
         }
 
+        const auto manageForBoard = [&] {
+            std::scoped_lock lock{ m_managedMutex };
+            m_managedMode = ManagedSubSceneMode::kPreMountedForBoard;
+            m_managedApproachKind = ShipApproachPreMountKind::kNone;
+            m_managedShipHandle = shipHandle;
+            m_managedShipFormId = shipFormId;
+            m_managedShipCellFormId = cellId;
+            m_managedApproachDoorFormId = 0u;
+            m_managedMountedMs = Engine::NowMs();
+        };
+
         if (Engine::CellHasMountedSubScene(shipInteriorCell)) {
             ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
             ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
-            bool                     promoted = false;
             {
                 std::scoped_lock lock{ m_managedMutex };
-                if (m_managedShipHandle == shipHandle) {
-                    prevMode = m_managedMode;
-                    prevKind = m_managedApproachKind;
-                    promoted = (prevMode != ManagedSubSceneMode::kPreMountedForBoard);
-                    m_managedMode = ManagedSubSceneMode::kPreMountedForBoard;
-                    m_managedApproachKind = ShipApproachPreMountKind::kNone;
-                    m_managedShipFormId = shipFormId;
-                    m_managedShipCellFormId = cellId;
-                    m_managedApproachDoorFormId = 0u;
-                    m_managedMountedMs = Engine::NowMs();
-                }
+                prevMode = m_managedMode;
+                prevKind = m_managedApproachKind;
             }
-            if (promoted) {
+            // The game does not mount a landed ship while the player is outside, so one without an owner is taken over.
+            (void)TakeBackPendingUnload(cellId);
+            manageForBoard();
+            if (prevMode != ManagedSubSceneMode::kNone && prevMode != ManagedSubSceneMode::kPreMountedForBoard) {
                 REX::INFO("[Ship] Bay PROMOTE_PREMOUNT prevMode={} ship=0x{:08X} cell=0x{:08X}",
                     ManagedModeName(prevMode, prevKind), shipFormId, cellId);
             } else {
@@ -535,22 +547,12 @@ namespace OSF::Seamless
         }
 
         const double t0 = Engine::NowMs();
-        if (!Engine::AttachSpaceshipInteriorCell(shipStrong.get())) {
+        if (!TakeBackPendingUnload(cellId) && !Engine::AttachSpaceshipInteriorCell(shipStrong.get())) {
             return false;
         }
         const double attachMs = Engine::NowMs() - t0;
         const bool   mountedNow = Engine::CellHasMountedSubScene(shipInteriorCell);
-
-        {
-            std::scoped_lock lock{ m_managedMutex };
-            m_managedMode = ManagedSubSceneMode::kPreMountedForBoard;
-            m_managedApproachKind = ShipApproachPreMountKind::kNone;
-            m_managedShipHandle = shipHandle;
-            m_managedShipFormId = shipFormId;
-            m_managedShipCellFormId = cellId;
-            m_managedApproachDoorFormId = 0u;
-            m_managedMountedMs = Engine::NowMs();
-        }
+        manageForBoard();
         REX::INFO("[Ship] Bay PREMOUNT_OK ship=0x{:08X} cell=0x{:08X} attachMs={:.2f} mountedNow={} freeMB={}",
             shipFormId, cellId, attachMs, mountedNow, availMB);
         return true;
@@ -735,6 +737,7 @@ namespace OSF::Seamless
         std::uint32_t            handle = 0u;
         std::uint32_t            shipId = 0u;
         std::uint32_t            cellId = 0u;
+        double                   mountedMs = 0.0;
         ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
         ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
         {
@@ -746,6 +749,7 @@ namespace OSF::Seamless
             handle = m_managedShipHandle;
             shipId = m_managedShipFormId;
             cellId = m_managedShipCellFormId;
+            mountedMs = m_managedMountedMs;
             prevMode = m_managedMode;
             prevKind = m_managedApproachKind;
             ClearManagedTrackingLocked();
@@ -760,11 +764,59 @@ namespace OSF::Seamless
         }
 
         const double t0 = Engine::NowMs();
+        if (ShouldWaitForMountBeforeDetach(
+                Engine::CellHasMountedSubScene(RE::TESForm::LookupByID<RE::TESObjectCELL>(cellId)), t0 - mountedMs)) {
+            {
+                std::scoped_lock lock{ m_managedMutex };
+                m_pendingUnloads.push_back({ handle, shipId, cellId, mountedMs });
+            }
+            REX::INFO("[Ship] DETACH_WAITS mode={} ship=0x{:08X} cell=0x{:08X} reason='{}'",
+                ManagedModeName(prevMode, prevKind), shipId, cellId, reason ? reason : "unknown");
+            return false;
+        }
+
         const bool   ok = Engine::DetachSpaceshipInteriorCellByHandle(handle);
         const double dt = Engine::NowMs() - t0;
         REX::INFO("[Ship] DETACH_MANAGED mode={} ship=0x{:08X} cell=0x{:08X} ok={} ms={:.2f} reason='{}'",
             ManagedModeName(prevMode, prevKind), shipId, cellId, ok, dt, reason ? reason : "");
         return ok;
+    }
+
+    bool ShipSubSceneManager::TakeBackPendingUnload(std::uint32_t shipCellFormId)
+    {
+        std::scoped_lock lock{ m_managedMutex };
+        return std::erase_if(m_pendingUnloads,
+                   [&](const PendingUnload& unload) { return unload.shipCellFormId == shipCellFormId; }) > 0u;
+    }
+
+    void ShipSubSceneManager::ServicePendingUnloads(double nowMs)
+    {
+        std::vector<PendingUnload> pending;
+        {
+            std::scoped_lock lock{ m_managedMutex };
+            pending = m_pendingUnloads;
+        }
+        if (pending.empty() || IsWorldGoingAway() || ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
+            return;
+        }
+
+        const auto* const player = RE::PlayerCharacter::GetSingleton();
+        const auto* const playerCell = player ? player->parentCell : nullptr;
+        for (const auto& unload : pending) {
+            // Once the player is aboard, the interior is the game's to unload.
+            const bool playerInside = playerCell && playerCell->GetFormID() == unload.shipCellFormId;
+            if (!playerInside &&
+                ShouldWaitForMountBeforeDetach(
+                    Engine::CellHasMountedSubScene(RE::TESForm::LookupByID<RE::TESObjectCELL>(unload.shipCellFormId)),
+                    nowMs - unload.mountRequestedMs)) {
+                continue;
+            }
+            if (TakeBackPendingUnload(unload.shipCellFormId) && !playerInside) {
+                const bool ok = Engine::DetachSpaceshipInteriorCellByHandle(unload.shipHandle);
+                REX::INFO("[Ship] DETACH_AFTER_LOAD ship=0x{:08X} cell=0x{:08X} ok={} afterMs={:.0f}",
+                    unload.shipFormId, unload.shipCellFormId, ok, nowMs - unload.mountRequestedMs);
+            }
+        }
     }
 
     bool ShipSubSceneManager::HasAnyManagedSubScene() const noexcept
@@ -866,12 +918,14 @@ namespace OSF::Seamless
         if (m_deferExitDetachCellFormId == cellFormId) {
             ClearDeferExitTrackingLocked();
         }
+        std::erase_if(m_pendingUnloads, [&](const PendingUnload& unload) { return unload.shipCellFormId == cellFormId; });
     }
 
     void ShipSubSceneManager::OnPreSave(double nowMs, const char* reason)
     {
         m_lastPreSaveMs = nowMs;
         (void)DetachManagedSubSceneIfNeeded(reason ? reason : "pre-save");
+        ServicePendingUnloads(nowMs);
     }
 
     void ShipSubSceneManager::OnWorldTeardown(double nowMs, const char* reason)
@@ -884,9 +938,10 @@ namespace OSF::Seamless
         bool hadManaged = false;
         {
             std::scoped_lock lock{ m_managedMutex };
-            hadManaged = (m_managedShipHandle != 0u || m_deferExitDetachActive);
+            hadManaged = (m_managedShipHandle != 0u || m_deferExitDetachActive || !m_pendingUnloads.empty());
             ClearManagedTrackingLocked();
             ClearDeferExitTrackingLocked();
+            m_pendingUnloads.clear();
         }
         if (hadManaged) {
             REX::INFO("[Ship] Cleared managed tracking on world teardown (no detach) reason='{}'",
@@ -925,6 +980,7 @@ namespace OSF::Seamless
         }
 
         ServiceApproachPreMount(nowMs, walkThroughBusy);
+        ServicePendingUnloads(nowMs);  // last, so that someone who has come back keeps the interior
     }
 
     void ShipSubSceneManager::ServiceApproachPreMount(double nowMs, bool walkThroughBusy)
@@ -939,11 +995,11 @@ namespace OSF::Seamless
         auto* const main = RE::Main::GetSingleton();
         const auto* ui = RE::UI::GetSingleton();
 
-        // Never call DetachInteriorCellByHandle during MainMenu / quit / reset teardown!
-        if (!main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen("MainMenu"))) {
+        if (IsWorldGoingAway()) {
             std::scoped_lock lock{ m_managedMutex };
             ClearManagedTrackingLocked();
             ClearDeferExitTrackingLocked();
+            m_pendingUnloads.clear();
             return;
         }
         if (ui && ui->IsMenuOpen("LoadingMenu") &&
@@ -967,7 +1023,6 @@ namespace OSF::Seamless
         std::uint32_t            curShipId = 0u;
         std::uint32_t            curCellId = 0u;
         std::uint32_t            curDoorId = 0u;
-        double                   curMountedMs = 0.0;
         {
             std::scoped_lock lock{ m_managedMutex };
             curMode = m_managedMode;
@@ -975,7 +1030,6 @@ namespace OSF::Seamless
             curShipId = m_managedShipFormId;
             curCellId = m_managedShipCellFormId;
             curDoorId = m_managedApproachDoorFormId;
-            curMountedMs = m_managedMountedMs;
         }
 
         if (curMode == ManagedSubSceneMode::kApproach) {
@@ -1046,13 +1100,6 @@ namespace OSF::Seamless
 
             if (ShouldCancelShipApproachPreMount(
                     curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, false, distMeters, cfg.ship)) {
-                const bool onlyWalkedAway = featureEnabled && stillValidState && !blockingUi && !inSpaceCombat;
-                if (ShouldWaitForMountBeforeDetach(
-                        onlyWalkedAway,
-                        Engine::CellHasMountedSubScene(RE::TESForm::LookupByID<RE::TESObjectCELL>(curCellId)),
-                        nowMs - curMountedMs)) {
-                    return;
-                }
                 (void)DetachManagedSubSceneIfNeeded(
                     !stillValidState ? "approach ship state changed"
                                      : (blockingUi ? "approach blocking UI"
@@ -1119,7 +1166,8 @@ namespace OSF::Seamless
             }
 
             const double t0 = Engine::NowMs();
-            if (!res.adopt && !Engine::AttachSpaceshipInteriorCell(targetShip)) {
+            const bool   loadedOrLoading = TakeBackPendingUnload(doorInfo.destCellFormId) || res.adopt;
+            if (!loadedOrLoading && !Engine::AttachSpaceshipInteriorCell(targetShip)) {
                 return;
             }
             const double attachMs = Engine::NowMs() - t0;
@@ -1134,7 +1182,7 @@ namespace OSF::Seamless
                 m_managedApproachDoorFormId = doorInfo.doorFormId;
                 m_managedMountedMs = Engine::NowMs();
             }
-            if (res.adopt) {
+            if (loadedOrLoading) {
                 REX::INFO("[Ship] Approach PREMOUNT_ADOPT kind={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m",
                     ToString(kind), targetShip->GetFormID(), doorInfo.destCellFormId, doorInfo.doorFormId, distMeters);
                 return;

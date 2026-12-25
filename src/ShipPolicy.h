@@ -883,16 +883,13 @@ namespace OSF::Seamless
         return !IsWithinMeters(distMeters, EffectiveShipApproachCancelRadius(kind, cfg));
     }
 
-    // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. Walking away
-    // can wait for that to finish. The limit covers a load that never does.
+    // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. So an unload
+    // waits for that to finish. The limit covers a load that never does.
     inline constexpr double kMaxMountWaitMs = 15000.0;
 
-    [[nodiscard]] constexpr bool ShouldWaitForMountBeforeDetach(
-        bool   onlyWalkedAway,
-        bool   mounted,
-        double msSinceMountRequest) noexcept
+    [[nodiscard]] constexpr bool ShouldWaitForMountBeforeDetach(bool mounted, double msSinceMountRequest) noexcept
     {
-        return onlyWalkedAway && !mounted && msSinceMountRequest < kMaxMountWaitMs;
+        return !mounted && msSinceMountRequest < kMaxMountWaitMs;
     }
 
     // Pure policy for deferring bSaveOnTravel autosaves until an open bay doorway has cleared.

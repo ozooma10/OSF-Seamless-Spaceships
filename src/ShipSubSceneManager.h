@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <vector>
 
 namespace OSF::Seamless
 {
@@ -132,8 +133,20 @@ namespace OSF::Seamless
             ShipTransitionDirection      direction,
             bool                         preserveTravelAutosave) noexcept;
         void ServiceApproachPreMount(double nowMs, bool walkThroughBusy);
+        // Unloads the interiors that were still loading when they were given up
+        void ServicePendingUnloads(double nowMs);
+        // True when that interior was waiting to be unloaded. It now stays.
+        bool TakeBackPendingUnload(std::uint32_t shipCellFormId);
         void ClearManagedTrackingLocked() noexcept;
         void ClearDeferExitTrackingLocked() noexcept;
+
+        struct PendingUnload
+        {
+            std::uint32_t shipHandle{ 0 };
+            std::uint32_t shipFormId{ 0 };
+            std::uint32_t shipCellFormId{ 0 };
+            double        mountRequestedMs{ 0.0 };
+        };
 
         // Game-thread scoped handoff from the docked boarding hook to the controller's SwapTeleportRequest hook
         bool          m_scopedDockedCockpitActive{ false };
@@ -152,6 +165,8 @@ namespace OSF::Seamless
         std::uint32_t            m_managedShipCellFormId{ 0 };
         std::uint32_t            m_managedApproachDoorFormId{ 0 };
         double                   m_managedMountedMs{ 0.0 };
+
+        std::vector<PendingUnload> m_pendingUnloads;
 
         bool          m_deferExitDetachActive{ false };
         std::uint32_t m_deferExitDetachShipHandle{ 0 };
