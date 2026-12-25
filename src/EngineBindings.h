@@ -26,7 +26,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t GlobalAllowDeferredHavokAdd = 883688;        // RVA 0x5E758AD (uint8_t)
         inline constexpr std::uint64_t GlobalInstantEyeAdaptReset = 883702;         // RVA 0x5E758DD (uint8_t)
         inline constexpr std::uint64_t SaveLoadManagerPtr = 883588;                 // RVA 0x5E6D6E8
-        inline constexpr std::uint64_t SaveLoadManagerSave = 98622;                 // RVA 0x183C590
         inline constexpr std::uint64_t MenuTopicManagerPtr = 938421;                // RVA 0x61E22B0 (+0xF8 active dialogue)
         inline constexpr std::uint64_t RenderState_MainGlobals = 936470;            // RVA 0x5FB08E8 (+0x64 main view, +0x80 worldCam, +0x3D0 sceneId)
         inline constexpr std::uint64_t PlayerCameraPtr = 937788;                    // RVA 0x61DD460
@@ -45,14 +44,11 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t AssignColorGradeTables = 127265;             // RVA 0x2433360
 
         // Transition pipeline & empty-frame CreationRenderer pump
-        inline constexpr std::uint64_t DoorOpenCloseVtable = 411721;                // RVA 0x4B86E70 (slot 1=OpenStart, 2=CloseStart, 3=HandleOpen)
-        inline constexpr std::uint64_t DoorPrimaryVtable = 411733;                  // RVA 0x4B87210 (slot 84=Activate)
         inline constexpr std::uint64_t DoorTeleport = 61403;                        // RVA 0xA8F9D0
         inline constexpr std::uint64_t PositionPlayer = 102632;                     // RVA 0x1A20380
         inline constexpr std::uint64_t MainPositionPlayerCaller1 = 99386;           // RVA 0x18842A0 (+0x19 -> PositionPlayer)
         inline constexpr std::uint64_t MainPositionPlayerCaller2 = 99465;           // RVA 0x1895CC0 (+0x22C -> PositionPlayer)
         inline constexpr std::uint64_t MainUpdate = 99406;                          // RVA 0x1888410
-        inline constexpr std::uint64_t LoadScreenRenderingMoveSinkVtable = 435716;  // RVA 0x4C553A0 (slot 1=PlayerMoved)
         inline constexpr std::uint64_t MovePlayerToInteriorCell = 102642;           // RVA 0x1A25420
         inline constexpr std::uint64_t PlaceFollowersBehind = 100875;               // RVA 0x191C960
         inline constexpr std::uint64_t TES_UpdateCellQueue = 46021;                 // RVA 0x5774B0
@@ -71,7 +67,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t DoorSetOpenStateFlag = 63377;                // RVA 0xB47420
         inline constexpr std::uint64_t DoorClearOpenStateFlag = 63378;              // RVA 0xB475B0
         inline constexpr std::uint64_t DoorAnimInProgressRemove = 99959;            // RVA 0x18BCFB0
-        inline constexpr std::uint64_t AnimGraphCompInterfaceVtable = 393408;       // RVA 0x4AFC0C8
         inline constexpr std::uint64_t RefrAnimGraphHolderVtable = 413260;          // RVA 0x4B96970
         inline constexpr std::uint64_t RefrGetLock = 64290;                         // RVA 0xBA0610
         inline constexpr std::uint64_t AudioPlayParamsCtor = 37274;                 // RVA 0x319CA0
@@ -145,7 +140,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kMoveIntLoadingWaitCall = 0x168C;           // ID 102642 + 0x168C -> ID 127112 (SyncStreamingFlush)
         inline constexpr std::ptrdiff_t kMoveIntFloorSnapSetPosCall = 0x1AF6;       // ID 102642 + 0x1AF6 -> ID 101055 (Actor_SetPosition)
         inline constexpr std::ptrdiff_t kMoveIntFallToGroundCall = 0x1BAC;          // ID 102642 + 0x1BAC -> ID 101338 (ActorFallToGround)
-        inline constexpr std::ptrdiff_t kMoveIntFloorSnapSetPosOffset2 = 0x1BC3;    // ID 102642 + 0x1BC3 -> ID 101055 (Actor_SetPosition)
+        inline constexpr std::ptrdiff_t kMoveIntFloorSnapSetPosCall2 = 0x1BC3;      // ID 102642 + 0x1BC3 -> ID 101055 (Actor_SetPosition)
         inline constexpr std::ptrdiff_t kMoveIntUpdateCameraCall = 0x1DB3;          // ID 102642 + 0x1DB3 -> ID 102683 (PlayerUpdateCamera)
         inline constexpr std::ptrdiff_t kMoveIntResetCamRigidBodyCall = 0x2134;     // ID 102642 + 0x2134 -> ID 113416 (PlayerCameraResetRigidBody)
         inline constexpr std::ptrdiff_t kMoveIntPlaceFollowersCall = 0x21DD;        // ID 102642 + 0x21DD -> ID 100875 (PlaceFollowersBehind)
@@ -288,11 +283,12 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool   ProbeReadable(std::uintptr_t addr, std::size_t size) noexcept;  // fast hot-path SEH probe
     [[nodiscard]] double NowMs() noexcept;
 
-    // Puts Hook::Modified in the place of a call. Hook::Original is what was called there before, which can be another mod's.
-    template <class Hook>
-    void HookCall(std::uint64_t callerId, std::ptrdiff_t offset)
+    // Whether SFSE::Init has put in all of these hooks. One that is made from a template only exists once something names it,
+    // so leaving it out here leaves it out of the game as well, without an error.
+    template <class... Hook>
+    [[nodiscard]] bool AreInstalled()
     {
-        Hook::Original = REL::GetTrampoline().write_call<5>(REL::ID(callerId).address() + offset, &Hook::Modified);
+        return (Hook::Original.GetEnabled() && ...);
     }
 
     [[nodiscard]] std::uint64_t QueryAvailablePhysicalMemoryMB() noexcept;

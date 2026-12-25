@@ -50,14 +50,17 @@ namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
-    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 1 << 12 });
+    // This also puts in the hooks. Each one is a static that has registered itself by now.
+    SFSE::Init(sfse, { .trampoline = true });
 
     const auto runtimeVer = sfse ? sfse->RuntimeVersion() : REL::Version{};
     REX::INFO("=== OSF Seamless Spaceships v{} loading (runtime {}.{}.{}.{}) ===",
         OSF_SEAMLESS_VERSION_STR,
         runtimeVer.major(), runtimeVer.minor(), runtimeVer.patch(), runtimeVer.build());
 
-    OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad();
+    if (!OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad()) {
+        return true;
+    }
 
     if (const auto* messaging = SFSE::GetMessagingInterface(); messaging) {
         messaging->RegisterListener(OnSFSEMessage);

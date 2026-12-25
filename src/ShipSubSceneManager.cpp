@@ -108,26 +108,6 @@ namespace OSF::Seamless
         return instance;
     }
 
-    void ShipSubSceneManager::InstallHooks()
-    {
-        using namespace Engine::IDs;
-        using namespace Engine::Offsets;
-        auto& trampoline = REL::GetTrampoline();
-
-        // 1. Landed [R] & docked return [R]
-        s_origCockpitBoardSwapReq = reinterpret_cast<SwapTeleportFn>(trampoline.write_call<5>(
-            REL::ID(UIMenuShipLoadToCockpit).address() + kCockpitBoardSwapReqCall, &Hook_CockpitBoardSwapReq));
-        // 2. Landed [X] Exit Ship
-        s_origTakeoffExitSwapReq = reinterpret_cast<SwapTeleportFn>(trampoline.write_call<5>(
-            REL::ID(TakeoffMenu_ExitShip_Travel).address() + kTakeoffExitSwapReqCall, &Hook_TakeoffExitSwapReq));
-        // 3. Docked [X] Board
-        s_origDockedCockpitBoardDoorTeleport = reinterpret_cast<DoorTeleportFn>(trampoline.write_call<5>(
-            REL::ID(TakeoffMenu_BoardDocked).address() + kDockedBoardDoorTeleportCall, &Hook_DockedCockpitBoardDoorTeleport));
-        // 4. The unload of the ship's interior on the way out
-        s_origSwitchExtDetachShipInterior = reinterpret_cast<DetachShipByHandleFn>(trampoline.write_call<5>(
-            REL::ID(SwitchExteriorGrid).address() + kSwitchExtDetachShipCellCall, &Hook_SwitchExtDetachShipInterior));
-    }
-
     ShipSubSceneManager::LiveLandedProbeContext ShipSubSceneManager::EvaluateLiveLandedProbe(
         ShipTransitionDirection            direction,
         RE::PlayerCharacter*               player,
@@ -1374,176 +1354,204 @@ namespace OSF::Seamless
         }
     }
 
-    void ShipSubSceneManager::Hook_SwitchExtDetachShipInterior(std::uint32_t shipHandle)
+    // A struct inside the class, so that the hooks can use its private state.
+    struct ShipSubSceneManager::Hooks
     {
-        auto& self = GetSingleton();
+        // [R] at the door of a landed ship, and back to one's own ship while docked
+        struct CockpitBoardSwapReq
         {
-            std::scoped_lock lock{ self.m_managedMutex };
-            if (self.m_deferExitDetachActive &&
-                shipHandle != 0u &&
-                shipHandle == self.m_deferExitDetachShipHandle) {
-                self.m_deferExitDetachActive = false;
-                self.m_managedMode = ManagedSubSceneMode::kRetainedForReturnBay;
-                self.m_managedApproachKind = ShipApproachPreMountKind::kNone;
-                self.m_managedShipHandle = shipHandle;
-                self.m_managedShipFormId = self.m_deferExitDetachShipFormId;
-                self.m_managedShipCellFormId = self.m_deferExitDetachCellFormId;
-                self.m_managedMountedMs = Engine::NowMs();
-                self.m_exitReturnRetainedLast = true;
-                REX::INFO("[Ship] DEFER_EXIT_DETACH ship=0x{:08X} cell=0x{:08X} (return bay live behind Door B)",
-                    self.m_managedShipFormId, self.m_managedShipCellFormId);
-                return;
-            }
-        }
-        s_origSwitchExtDetachShipInterior(shipHandle);
-    }
-
-    void ShipSubSceneManager::Hook_CockpitBoardSwapReq(
-        void*                        playerSlot,
-        Engine::TeleportRequestView* localReq)
-    {
-        auto&       self = GetSingleton();
-        const auto& cfg = ConfigManager::GetSingleton().Get();
-
-        if (cfg.enabled &&
-            localReq != nullptr &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
-            localReq->worldSpace == nullptr &&
-            localReq->interiorCell != nullptr &&
-            localReq->skipLoadingScreen == 0u) {
-            auto* const player = RE::PlayerCharacter::GetSingleton();
-            const auto  playerCellKind = Engine::ClassifyInteriorCell(player ? player->parentCell : nullptr);
-
-            if (playerCellKind == InteriorCellKind::kNotInterior) {
-                const auto ctx = self.EvaluateLiveLandedProbe(
-                    ShipTransitionDirection::kBoardCockpit, player, nullptr, localReq);
-                if (ctx.result.eligible) {
-                    self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit, cfg.preserveTravelAutosave);
-                    REX::INFO("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
-                        ctx.shipFormId, ctx.shipCellFormId);
-                } else {
-                    REX::INFO("[Ship] BoardCockpit REJECT reason={}", ToString(ctx.result.reason));
-                }
-            } else {
-                const auto ctx = self.EvaluateLiveDockedProbe(
-                    ShipTransitionDirection::kDockedReturnCockpit, player, nullptr, localReq);
-                if (ctx.result.eligible) {
-                    self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit, cfg.preserveTravelAutosave);
-                    REX::INFO("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
-                        ctx.homeShipFormId, ctx.destCellFormId);
-                } else {
-                    REX::INFO("[Ship] DockedReturnCockpit REJECT reason={}", ToString(ctx.result.reason));
-                }
-            }
-        }
-
-        s_origCockpitBoardSwapReq(playerSlot, localReq);
-    }
-
-    void ShipSubSceneManager::Hook_TakeoffExitSwapReq(
-        void*                        playerSlot,
-        Engine::TeleportRequestView* localReq)
-    {
-        auto&       self = GetSingleton();
-        const auto& cfg = ConfigManager::GetSingleton().Get();
-
-        if (cfg.enabled &&
-            localReq != nullptr &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
-            localReq->worldSpace != nullptr &&
-            localReq->interiorCell == nullptr &&
-            localReq->skipLoadingScreen == 0u) {
-            auto* const player = RE::PlayerCharacter::GetSingleton();
-            const auto  ctx = self.EvaluateLiveLandedProbe(
-                ShipTransitionDirection::kExitCockpit, player, nullptr, localReq);
-            if (ctx.result.eligible) {
-                self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit, cfg.preserveTravelAutosave);
-                REX::INFO("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
-                    ctx.shipFormId, localReq->worldSpace->GetFormID());
-            } else {
-                REX::INFO("[Ship] ExitCockpit REJECT reason={}", ToString(ctx.result.reason));
-            }
-        }
-
-        s_origTakeoffExitSwapReq(playerSlot, localReq);
-    }
-
-    void ShipSubSceneManager::Hook_DockedCockpitBoardDoorTeleport(
-        void*         baseDoor,
-        std::uint32_t doorRefHandle)
-    {
-        auto&       self = GetSingleton();
-        const auto& cfg = ConfigManager::GetSingleton().Get();
-
-        struct ScopedFlagGuard
-        {
-            ShipSubSceneManager& mgr;
-            std::uint8_t*        flagsPtr{ nullptr };
-            std::uint8_t         origFlags{ 0 };
-            bool                 injected{ false };
-            bool                 prevActive{ false };
-            std::uint32_t        prevDoorId{ 0 };
-            bool                 prevAutosave{ true };
-
-            ScopedFlagGuard(
-                ShipSubSceneManager& mgrRef,
-                std::uint8_t*        fPtr,
-                bool                 inject,
-                std::uint32_t        doorId,
-                bool                 preserveAutosave) noexcept
-                : mgr(mgrRef)
-                , flagsPtr(fPtr)
-                , injected(inject && fPtr != nullptr)
-                , prevActive(mgrRef.m_scopedDockedCockpitActive)
-                , prevDoorId(mgrRef.m_scopedDockedCockpitDoorId)
-                , prevAutosave(mgrRef.m_scopedDockedCockpitPreserveAutosave)
+            static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
             {
-                if (injected) {
-                    origFlags = *flagsPtr;
-                    *flagsPtr = static_cast<std::uint8_t>(origFlags | Engine::kTeleportFlagNoFade);
-                    mgr.m_scopedDockedCockpitActive = true;
-                    mgr.m_scopedDockedCockpitDoorId = doorId;
-                    mgr.m_scopedDockedCockpitPreserveAutosave = preserveAutosave;
-                }
-            }
+                auto&       self = GetSingleton();
+                const auto& cfg = ConfigManager::GetSingleton().Get();
 
-            ~ScopedFlagGuard() noexcept
-            {
-                if (injected) {
-                    *flagsPtr = origFlags;
-                    mgr.m_scopedDockedCockpitActive = prevActive;
-                    mgr.m_scopedDockedCockpitDoorId = prevDoorId;
-                    mgr.m_scopedDockedCockpitPreserveAutosave = prevAutosave;
-                }
-            }
-        };
-
-        std::uint8_t* flagsPtr = nullptr;
-        std::uint32_t doorId = 0u;
-        bool          inject = false;
-
-        if (cfg.enabled && doorRefHandle != 0u) {
-            if (auto doorRef = Engine::ResolveLinkedDoor(doorRefHandle); doorRef) {
-                Engine::DoorInfo info{};
-                if (Engine::InspectDoor(doorRef.get(), info) && info.teleportData != nullptr) {
+                if (cfg.enabled &&
+                    localReq != nullptr &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
+                    localReq->worldSpace == nullptr &&
+                    localReq->interiorCell != nullptr &&
+                    localReq->skipLoadingScreen == 0u) {
                     auto* const player = RE::PlayerCharacter::GetSingleton();
-                    const auto  ctx = self.EvaluateLiveDockedProbe(
-                        ShipTransitionDirection::kDockedBoardCockpit, player, &info, nullptr);
-                    if (ctx.result.eligible) {
-                        flagsPtr = &info.teleportData->flags;
-                        doorId = info.doorFormId;
-                        inject = true;
-                        self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
-                        REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
-                            doorId, ctx.partnerShipFormId, ctx.destCellFormId);
+                    const auto  playerCellKind = Engine::ClassifyInteriorCell(player ? player->parentCell : nullptr);
+
+                    if (playerCellKind == InteriorCellKind::kNotInterior) {
+                        const auto ctx = self.EvaluateLiveLandedProbe(
+                            ShipTransitionDirection::kBoardCockpit, player, nullptr, localReq);
+                        if (ctx.result.eligible) {
+                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit, cfg.preserveTravelAutosave);
+                            REX::INFO("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
+                                ctx.shipFormId, ctx.shipCellFormId);
+                        } else {
+                            REX::INFO("[Ship] BoardCockpit REJECT reason={}", ToString(ctx.result.reason));
+                        }
                     } else {
-                        REX::INFO("[Ship] DockedBoardCockpit REJECT reason={}", ToString(ctx.result.reason));
+                        const auto ctx = self.EvaluateLiveDockedProbe(
+                            ShipTransitionDirection::kDockedReturnCockpit, player, nullptr, localReq);
+                        if (ctx.result.eligible) {
+                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit, cfg.preserveTravelAutosave);
+                            REX::INFO("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
+                                ctx.homeShipFormId, ctx.destCellFormId);
+                        } else {
+                            REX::INFO("[Ship] DockedReturnCockpit REJECT reason={}", ToString(ctx.result.reason));
+                        }
                     }
                 }
-            }
-        }
 
-        ScopedFlagGuard guard{ self, flagsPtr, inject, doorId, cfg.preserveTravelAutosave };
-        s_origDockedCockpitBoardDoorTeleport(baseDoor, doorRefHandle);
+                Original(playerSlot, localReq);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::UIMenuShipLoadToCockpit), Engine::Offsets::kCockpitBoardSwapReqCall, Modified };
+        };
+
+        // [X] Exit Ship while landed
+        struct TakeoffExitSwapReq
+        {
+            static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
+            {
+                auto&       self = GetSingleton();
+                const auto& cfg = ConfigManager::GetSingleton().Get();
+
+                if (cfg.enabled &&
+                    localReq != nullptr &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView)) &&
+                    localReq->worldSpace != nullptr &&
+                    localReq->interiorCell == nullptr &&
+                    localReq->skipLoadingScreen == 0u) {
+                    auto* const player = RE::PlayerCharacter::GetSingleton();
+                    const auto  ctx = self.EvaluateLiveLandedProbe(
+                        ShipTransitionDirection::kExitCockpit, player, nullptr, localReq);
+                    if (ctx.result.eligible) {
+                        self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit, cfg.preserveTravelAutosave);
+                        REX::INFO("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
+                            ctx.shipFormId, localReq->worldSpace->GetFormID());
+                    } else {
+                        REX::INFO("[Ship] ExitCockpit REJECT reason={}", ToString(ctx.result.reason));
+                    }
+                }
+
+                Original(playerSlot, localReq);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::TakeoffMenu_ExitShip_Travel), Engine::Offsets::kTakeoffExitSwapReqCall, Modified };
+        };
+
+        // [X] Board while docked
+        struct DockedCockpitBoardDoorTeleport
+        {
+            static void Modified(void* baseDoor, std::uint32_t doorRefHandle)
+            {
+                auto&       self = GetSingleton();
+                const auto& cfg = ConfigManager::GetSingleton().Get();
+
+                struct ScopedFlagGuard
+                {
+                    ShipSubSceneManager& mgr;
+                    std::uint8_t*        flagsPtr{ nullptr };
+                    std::uint8_t         origFlags{ 0 };
+                    bool                 injected{ false };
+                    bool                 prevActive{ false };
+                    std::uint32_t        prevDoorId{ 0 };
+                    bool                 prevAutosave{ true };
+
+                    ScopedFlagGuard(
+                        ShipSubSceneManager& mgrRef,
+                        std::uint8_t*        fPtr,
+                        bool                 inject,
+                        std::uint32_t        doorId,
+                        bool                 preserveAutosave) noexcept
+                        : mgr(mgrRef)
+                        , flagsPtr(fPtr)
+                        , injected(inject && fPtr != nullptr)
+                        , prevActive(mgrRef.m_scopedDockedCockpitActive)
+                        , prevDoorId(mgrRef.m_scopedDockedCockpitDoorId)
+                        , prevAutosave(mgrRef.m_scopedDockedCockpitPreserveAutosave)
+                    {
+                        if (injected) {
+                            origFlags = *flagsPtr;
+                            *flagsPtr = static_cast<std::uint8_t>(origFlags | Engine::kTeleportFlagNoFade);
+                            mgr.m_scopedDockedCockpitActive = true;
+                            mgr.m_scopedDockedCockpitDoorId = doorId;
+                            mgr.m_scopedDockedCockpitPreserveAutosave = preserveAutosave;
+                        }
+                    }
+
+                    ~ScopedFlagGuard() noexcept
+                    {
+                        if (injected) {
+                            *flagsPtr = origFlags;
+                            mgr.m_scopedDockedCockpitActive = prevActive;
+                            mgr.m_scopedDockedCockpitDoorId = prevDoorId;
+                            mgr.m_scopedDockedCockpitPreserveAutosave = prevAutosave;
+                        }
+                    }
+                };
+
+                std::uint8_t* flagsPtr = nullptr;
+                std::uint32_t doorId = 0u;
+                bool          inject = false;
+
+                if (cfg.enabled && doorRefHandle != 0u) {
+                    if (auto doorRef = Engine::ResolveLinkedDoor(doorRefHandle); doorRef) {
+                        Engine::DoorInfo info{};
+                        if (Engine::InspectDoor(doorRef.get(), info) && info.teleportData != nullptr) {
+                            auto* const player = RE::PlayerCharacter::GetSingleton();
+                            const auto  ctx = self.EvaluateLiveDockedProbe(
+                                ShipTransitionDirection::kDockedBoardCockpit, player, &info, nullptr);
+                            if (ctx.result.eligible) {
+                                flagsPtr = &info.teleportData->flags;
+                                doorId = info.doorFormId;
+                                inject = true;
+                                self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
+                                REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
+                                    doorId, ctx.partnerShipFormId, ctx.destCellFormId);
+                            } else {
+                                REX::INFO("[Ship] DockedBoardCockpit REJECT reason={}", ToString(ctx.result.reason));
+                            }
+                        }
+                    }
+                }
+
+                ScopedFlagGuard guard{ self, flagsPtr, inject, doorId, cfg.preserveTravelAutosave };
+                Original(baseDoor, doorRefHandle);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::TakeoffMenu_BoardDocked), Engine::Offsets::kDockedBoardDoorTeleportCall, Modified };
+        };
+
+        // The unload of the ship's interior on the way out
+        struct SwitchExtDetachShipInterior
+        {
+            static void Modified(std::uint32_t shipHandle)
+            {
+                auto& self = GetSingleton();
+                {
+                    std::scoped_lock lock{ self.m_managedMutex };
+                    if (self.m_deferExitDetachActive &&
+                        shipHandle != 0u &&
+                        shipHandle == self.m_deferExitDetachShipHandle) {
+                        self.m_deferExitDetachActive = false;
+                        self.m_managedMode = ManagedSubSceneMode::kRetainedForReturnBay;
+                        self.m_managedApproachKind = ShipApproachPreMountKind::kNone;
+                        self.m_managedShipHandle = shipHandle;
+                        self.m_managedShipFormId = self.m_deferExitDetachShipFormId;
+                        self.m_managedShipCellFormId = self.m_deferExitDetachCellFormId;
+                        self.m_managedMountedMs = Engine::NowMs();
+                        self.m_exitReturnRetainedLast = true;
+                        REX::INFO("[Ship] DEFER_EXIT_DETACH ship=0x{:08X} cell=0x{:08X} (return bay live behind Door B)",
+                            self.m_managedShipFormId, self.m_managedShipCellFormId);
+                        return;
+                    }
+                }
+                Original(shipHandle);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::SwitchExteriorGrid), Engine::Offsets::kSwitchExtDetachShipCellCall, Modified };
+        };
+    };
+
+    bool ShipSubSceneManager::AreHooksInstalled()
+    {
+        return Engine::AreInstalled<
+            Hooks::CockpitBoardSwapReq, Hooks::TakeoffExitSwapReq, Hooks::DockedCockpitBoardDoorTeleport, Hooks::SwitchExtDetachShipInterior>();
     }
 }

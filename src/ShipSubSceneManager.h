@@ -45,8 +45,7 @@ namespace OSF::Seamless
 
         static ShipSubSceneManager& GetSingleton();
 
-        void InstallHooks();
-
+        [[nodiscard]] static bool AreHooksInstalled();
 
         // Door activation & horizontal bay walk-through evaluation
         [[nodiscard]] ShipDoorEvaluation     EvaluateDoorTransition(const Engine::DoorInfo& info, RE::PlayerCharacter* player) const;
@@ -97,6 +96,8 @@ namespace OSF::Seamless
         ShipSubSceneManager() = default;
         ~ShipSubSceneManager() = default;
 
+        struct Hooks;
+
         struct LiveLandedProbeContext
         {
             ShipEligibilityResult result{};
@@ -134,13 +135,7 @@ namespace OSF::Seamless
         void ClearManagedTrackingLocked() noexcept;
         void ClearDeferExitTrackingLocked() noexcept;
 
-        static void Hook_CockpitBoardSwapReq(void* playerSlot, Engine::TeleportRequestView* localReq);
-        static void Hook_TakeoffExitSwapReq(void* playerSlot, Engine::TeleportRequestView* localReq);
-        static void Hook_DockedCockpitBoardDoorTeleport(void* baseDoor, std::uint32_t doorRefHandle);
-        static void Hook_SwitchExtDetachShipInterior(std::uint32_t shipHandle);
-
-
-        // Game-thread scoped handoff from Hook_DockedCockpitBoardDoorTeleport to Hook_SwapTeleportRequest
+        // Game-thread scoped handoff from the docked boarding hook to the controller's SwapTeleportRequest hook
         bool          m_scopedDockedCockpitActive{ false };
         std::uint32_t m_scopedDockedCockpitDoorId{ 0 };
         bool          m_scopedDockedCockpitPreserveAutosave{ true };
@@ -188,14 +183,5 @@ namespace OSF::Seamless
         ShipApproachRejectReason m_lastApproachReason{ ShipApproachRejectReason::kEligible };
 
         std::atomic<std::uint64_t> m_completedCount{ 0 };
-
-        using SwapTeleportFn = void (*)(void*, Engine::TeleportRequestView*);
-        using DoorTeleportFn = void (*)(void*, std::uint32_t);
-        using DetachShipByHandleFn = void (*)(std::uint32_t);
-
-        static inline SwapTeleportFn       s_origCockpitBoardSwapReq{ nullptr };
-        static inline SwapTeleportFn       s_origTakeoffExitSwapReq{ nullptr };
-        static inline DoorTeleportFn       s_origDockedCockpitBoardDoorTeleport{ nullptr };
-        static inline DetachShipByHandleFn s_origSwitchExtDetachShipInterior{ nullptr };
     };
 }

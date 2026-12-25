@@ -29,7 +29,7 @@ namespace OSF::Seamless::CompanionArrival
 
         // The game does this in two places, depending on where the player goes. One type per call site, so each keeps the
         // call it replaced.
-        template <int Site>
+        template <std::uint64_t Caller, std::ptrdiff_t Offset>
         struct PlaceFollowers
         {
             static void Modified(
@@ -43,7 +43,7 @@ namespace OSF::Seamless::CompanionArrival
                 Original(leader, position, yaw, pitch, cell, worldSpace, spaced, a8);
             }
 
-            static inline REL::Relocation<PlaceFollowersFn*> Original;
+            static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
         };
 
         // The game measures along the floor from the player to the spot and beyond. If there is no way it uses the spot itself.
@@ -78,12 +78,12 @@ namespace OSF::Seamless::CompanionArrival
         }
     }
 
-    void InstallHooks()
+    bool AreHooksInstalled()
     {
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
-        Engine::HookCall<PlaceFollowers<0>>(MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall);
-        Engine::HookCall<PlaceFollowers<1>>(PositionPlayer, kPosPlayerPlaceFollowersCall);
+        return Engine::AreInstalled<
+            PlaceFollowers<MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall>, PlaceFollowers<PositionPlayer, kPosPlayerPlaceFollowersCall>>();
     }
 
     Scope::Scope(bool walksThrough)

@@ -23,19 +23,6 @@ namespace OSF::Seamless
 
         bool g_walksThrough{ false };  // while a move is one that the player makes on foot
 
-        // After a move the game lets the player fall until they stand on something. Someone who walks through never counts as
-        // landed, so the game itself puts them where they were meant to go, before it draws anything.
-        struct FallToGround
-        {
-            static bool Modified(RE::Actor* actor)
-            {
-                const bool landed = Original(actor);
-                return landed && !g_walksThrough;
-            }
-
-            static inline REL::Relocation<bool (*)(RE::Actor*)> Original;
-        };
-
         [[nodiscard]] Vec3 ReadWalkingVelocity(const RE::PlayerCharacter* player)
         {
             Vec3 velocity = Engine::GetActorVelocity(*player).value_or(Vec3{});
@@ -186,92 +173,19 @@ namespace OSF::Seamless
         return instance;
     }
 
-    void ShipTransitionController::OnPluginLoad()
+    bool ShipTransitionController::OnPluginLoad()
     {
         ConfigManager::GetSingleton().LoadFromPluginDirectory();
-        InstallHooks();
-    }
 
-    void ShipTransitionController::InstallHooks()
-    {
-        // The original is what was there before, which can be another mod's hook.
-        const auto installCall = [](std::uint64_t callerId, std::ptrdiff_t offset, auto hookFn, auto& outOrig) {
-            outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(
-                REL::GetTrampoline().write_call<5>(REL::ID(callerId).address() + offset, hookFn));
-        };
-        const auto installVfunc = [](std::uint64_t vtableId, std::size_t slot, auto hookFn, auto& outOrig) {
-            REL::Relocation<std::uintptr_t> vtbl{ REL::ID(vtableId) };
-            outOrig = reinterpret_cast<std::decay_t<decltype(outOrig)>>(vtbl.write_vfunc(slot, hookFn));
-        };
-
-        // 1. Door & AnimGraph vfunc hooks
-        installVfunc(Engine::IDs::DoorOpenCloseVtable, Engine::Offsets::kDoorHandleOpenVtableSlot,
-            &ShipTransitionController::Hook_DoorHandleOpen, s_origHandleOpen);
-        installVfunc(Engine::IDs::DoorPrimaryVtable, Engine::Offsets::kDoorActivateVtableSlot,
-            &ShipTransitionController::Hook_DoorActivate, s_origDoorActivate);
-        installVfunc(Engine::IDs::AnimGraphCompInterfaceVtable, Engine::Offsets::kAnimGraphCompInstantiateVtableSlot,
-            &ShipTransitionController::Hook_AnimGraphInstantiate, s_origAnimGraphInstantiate);
-
-        // 2. Teleport, PositionPlayer, RenderPump, and Flag Hygiene callsite hooks
-        installCall(Engine::IDs::DoorTeleport, Engine::Offsets::kDoorTeleportSwapCall,
-            &ShipTransitionController::Hook_SwapTeleportRequest, s_origSwapTeleportRequest);
-        installCall(Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateWaitPumpCall,
-            &ShipTransitionController::Hook_MainWaitPumpMessages, s_origMainWaitPumpMessages);
-        installCall(Engine::IDs::MainUpdate, Engine::Offsets::kMainUpdateStartLoadingCall,
-            &ShipTransitionController::Hook_MainUpdateStartLoadingScreen, s_origMainUpdateStartLoading);
-        installCall(Engine::IDs::MainPositionPlayerCaller1, Engine::Offsets::kMainCaller1PositionCall,
-            &ShipTransitionController::Hook_PositionPlayerCaller1, s_origPositionPlayer1);
-        installCall(Engine::IDs::MainPositionPlayerCaller2, Engine::Offsets::kMainCaller2PositionCall,
-            &ShipTransitionController::Hook_PositionPlayerCaller2, s_origPositionPlayer2);
-        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerForceLoadExtCall,
-            &ShipTransitionController::Hook_PosPlayerForceLoadExt, s_origPosPlayerForceLoadExt);
-        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveInteriorCall,
-            &ShipTransitionController::Hook_MovePlayerToInteriorCell, s_origMoveInterior);
-        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerMoveExteriorCall,
-            &ShipTransitionController::Hook_MovePlayerToExteriorWorldSpace, s_origMoveExterior);
-        installCall(Engine::IDs::PositionPlayer, Engine::Offsets::kPosPlayerEndLoadingCall,
-            &ShipTransitionController::Hook_EndLoadingScreen, s_origEndLoadingScreen);
-        installVfunc(Engine::IDs::LoadScreenRenderingMoveSinkVtable, Engine::Offsets::kLoadScreenPlayerMovedVtableSlot,
-            &ShipTransitionController::Hook_LoadScreenPlayerMoved, s_origLoadScreenPlayerMoved);
-
-        // 3. MovePlayerToInteriorCell sync ship PackIn guard & continuous camera/Z-snap hooks
-        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntSwitchCellCall,
-            &ShipTransitionController::Hook_MoveIntSwitchCell, s_origMoveIntSwitchCell);
-        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosCall,
-            &ShipTransitionController::Hook_MoveIntFloorSnapSetPos, s_origMoveIntFloorSnapSetPos);
-        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFloorSnapSetPosOffset2,
-            &ShipTransitionController::Hook_MoveIntFloorSnapSetPos2, s_origMoveIntFloorSnapSetPos2);
-        Engine::HookCall<FallToGround>(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntFallToGroundCall);
-        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntUpdateCameraCall,
-            &ShipTransitionController::Hook_MoveIntUpdateCamera, s_origMoveIntUpdateCamera);
-        installCall(Engine::IDs::MovePlayerToInteriorCell, Engine::Offsets::kMoveIntResetCamRigidBodyCall,
-            &ShipTransitionController::Hook_MoveIntResetCamRigidBody, s_origMoveIntResetCamRigidBody);
-
-        // 4. SaveGuard, cell eviction, and external RefMoveTo safety hooks
-        installCall(Engine::IDs::SaveLoadManagerSave, Engine::Offsets::kSaveMgrSaveInternalCall,
-            &ShipTransitionController::Hook_SaveInternal, s_origSaveInternal);
-        installCall(Engine::IDs::LoadedCellDB_Evict, Engine::Offsets::kLoadedCellDBEvictDestroyCall,
-            &ShipTransitionController::Hook_EvictDestroyCell, s_origEvictDestroyCell);
-        installCall(Engine::IDs::CacheEvictUnloadCell, Engine::Offsets::kCacheEvictUnload3DCall,
-            &ShipTransitionController::Hook_CacheEvictUnload3D, s_origCacheEvictUnload3D);
-        installCall(Engine::IDs::RefMoveToCaller1, Engine::Offsets::kRefMoveToCall1,
-            &ShipTransitionController::Hook_RefMoveTo1, s_origRefMoveTo1);
-        installCall(Engine::IDs::RefMoveToCaller2, Engine::Offsets::kRefMoveToCall2,
-            &ShipTransitionController::Hook_RefMoveTo2, s_origRefMoveTo2);
-        installCall(Engine::IDs::RefMoveToCallerConsole, Engine::Offsets::kRefMoveToCallConsole,
-            &ShipTransitionController::Hook_RefMoveToConsole, s_origRefMoveToConsole);
-        installCall(Engine::IDs::RefMoveToCallerTask1, Engine::Offsets::kRefMoveToCallTask1,
-            &ShipTransitionController::Hook_RefMoveToTask1, s_origRefMoveToTask1);
-        installCall(Engine::IDs::RefMoveToCallerTask2, Engine::Offsets::kRefMoveToCallTask2,
-            &ShipTransitionController::Hook_RefMoveToTask2, s_origRefMoveToTask2);
-
-        // 5. Subsystem hooks
-        ShipSubSceneManager::GetSingleton().InstallHooks();
-        LightingBlend::InstallHooks();
-        ArrivalWaits::InstallHooks();
-        CompanionArrival::InstallHooks();
-
+        // SFSE::Init has already put them in. They only work together, so it is all of them or none.
+        if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
+            !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled()) {
+            REL::FHookStore::GetSingleton()->Disable();
+            REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
+            return false;
+        }
         REX::INFO("[Hook] Installed");
+        return true;
     }
 
     void ShipTransitionController::OnDataLoaded()
@@ -772,9 +686,7 @@ namespace OSF::Seamless
                 ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
                     fire.shipHandle, fire.shipFormId, fire.shipCellFormId);
             }
-            m_committingFromWalkThrough = true;
-            Hook_DoorHandleOpen(fire.openCloseSelf, fire.doorRef, player);
-            m_committingFromWalkThrough = false;
+            GoThroughDoor(fire.openCloseSelf, fire.doorRef, player, true);
         }
     }
 
@@ -1014,9 +926,7 @@ namespace OSF::Seamless
                 REX::INFO("[Ship] Bay REVERSE_WALK_THROUGH dir={} doorB=0x{:08X} -> doorA=0x{:08X}",
                     revCommit.isBoard ? "BoardDoor" : "ExitDoor", snap.doorFormId, snap.partnerDoorFormId);
                 m_swappedSkipLoading = false;
-                m_committingFromWalkThrough = true;
-                Hook_DoorHandleOpen(revCommit.openCloseSelf, revCommit.doorRef, player);
-                m_committingFromWalkThrough = false;
+                GoThroughDoor(revCommit.openCloseSelf, revCommit.doorRef, player, true);
             }
             if (!readyToFire || !m_swappedSkipLoading) {
                 std::uint32_t leftoverHidden = 0u;
@@ -1145,138 +1055,711 @@ namespace OSF::Seamless
         SnapCloseDoorRef(doorB, true, false);
     }
 
-    bool ShipTransitionController::Hook_DoorActivate(
-        void*                         doorBase,
-        Engine::DoorActivateParamsView* params)
+    // A struct inside the class, so that the hooks can use its private state.
+    struct ShipTransitionController::Hooks
     {
-        auto& ctrl = GetSingleton();
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        auto* doorRef = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView)))
-                            ? params->doorRef
-                            : nullptr;
-        auto* activator = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView)))
-                              ? params->activator
-                              : nullptr;
-
-        // 1. Suppress NPC activation of bay doors currently held open for walk-through or return view.
-        if (doorRef && activator && player && activator != player) {
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            if (ShouldSuppressNpcDoorActivate(
-                    doorRef->GetFormID(),
-                    ctrl.m_walkThrough.active, ctrl.m_walkThrough.doorFormId, ctrl.m_walkThrough.linkedDoorFormId,
-                    ctrl.m_arrivalDoor.active, ctrl.m_arrivalDoor.doorFormId)) {
-                return false;
-            }
-        }
-
-        // 2. Player re-activating an already-open bay Door A or arrival Door B closes it cleanly.
-        if (doorRef && player && activator == player) {
-            const std::uint32_t doorId = doorRef->GetFormID();
-            bool                closedOpenBayDoor = false;
-            bool                wasDoorA = false;
-            bool                detachShip = false;
-            std::uint32_t       hiddenRefToRestore = 0u;
+        struct DoorActivate
+        {
+            static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
             {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
-                    wasDoorA = true;
-                    closedOpenBayDoor = true;
-                    hiddenRefToRestore = ctrl.m_walkThrough.hiddenDoorBFormId;
-                    detachShip = ctrl.m_walkThrough.isBoard;
-                    ctrl.m_walkThrough = WalkThroughSession{};
-                } else if (ctrl.m_arrivalDoor.active && ctrl.m_arrivalDoor.doorFormId == doorId) {
-                    closedOpenBayDoor = true;
-                    hiddenRefToRestore = ctrl.m_arrivalDoor.hiddenPartnerDoorFormId;
-                    detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
-                    ctrl.m_arrivalDoor = ArrivalDoorWatch{};
-                } else if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
-                    ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
-                    ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
-                }
-            }
-            if (closedOpenBayDoor) {
-                const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
-                RestoreHiddenRefById(hiddenRefToRestore, why);
-                ctrl.RestoreStroudBayHull(why);
-                if (detachShip) {
-                    (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
-                }
-                if (wasDoorA && Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
-                    (void)Engine::ClearDoorAnimInProgress(doorRef);
+                auto& ctrl = GetSingleton();
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                auto* doorRef = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView))) ? params->doorRef : nullptr;
+                auto* activator = (params && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(params), sizeof(Engine::DoorActivateParamsView))) ? params->activator : nullptr;
+
+                // 1. Suppress NPC activation of bay doors currently held open for walk-through or return view.
+                if (doorRef && activator && player && activator != player) {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    ctrl.m_suppressedStaleHandleOpenDoorId = doorId;
-                    ctrl.m_suppressedStaleHandleOpenUntilMs = Engine::NowMs() + 3500.0;
+                    if (ShouldSuppressNpcDoorActivate(
+                            doorRef->GetFormID(),
+                            ctrl.m_walkThrough.active, ctrl.m_walkThrough.doorFormId, ctrl.m_walkThrough.linkedDoorFormId,
+                            ctrl.m_arrivalDoor.active, ctrl.m_arrivalDoor.doorFormId)) {
+                        return false;
+                    }
                 }
-                SnapCloseDoorRef(doorRef, false, true);
-                return true;
+
+                // 2. Player re-activating an already-open bay Door A or arrival Door B closes it cleanly.
+                if (doorRef && player && activator == player) {
+                    const std::uint32_t doorId = doorRef->GetFormID();
+                    bool                closedOpenBayDoor = false;
+                    bool                wasDoorA = false;
+                    bool                detachShip = false;
+                    std::uint32_t       hiddenRefToRestore = 0u;
+                    {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
+                            wasDoorA = true;
+                            closedOpenBayDoor = true;
+                            hiddenRefToRestore = ctrl.m_walkThrough.hiddenDoorBFormId;
+                            detachShip = ctrl.m_walkThrough.isBoard;
+                            ctrl.m_walkThrough = WalkThroughSession{};
+                        } else if (ctrl.m_arrivalDoor.active && ctrl.m_arrivalDoor.doorFormId == doorId) {
+                            closedOpenBayDoor = true;
+                            hiddenRefToRestore = ctrl.m_arrivalDoor.hiddenPartnerDoorFormId;
+                            detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
+                            ctrl.m_arrivalDoor = ArrivalDoorWatch{};
+                        } else if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
+                            ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
+                            ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
+                        }
+                    }
+                    if (closedOpenBayDoor) {
+                        const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
+                        RestoreHiddenRefById(hiddenRefToRestore, why);
+                        ctrl.RestoreStroudBayHull(why);
+                        if (detachShip) {
+                            (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
+                        }
+                        if (wasDoorA && Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
+                            (void)Engine::ClearDoorAnimInProgress(doorRef);
+                            std::scoped_lock lock{ ctrl.m_stateMutex };
+                            ctrl.m_suppressedStaleHandleOpenDoorId = doorId;
+                            ctrl.m_suppressedStaleHandleOpenUntilMs = Engine::NowMs() + 3500.0;
+                        }
+                        SnapCloseDoorRef(doorRef, false, true);
+                        return true;
+                    }
+                }
+
+                const bool activated = Original(doorBase, params);
+
+                // 3. Early OPEN_HOLD on horizontal landing bay doors when Activate has them start to open.
+                if (activated && doorRef && player && activator == player &&
+                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
+                    bool busy = false;
+                    {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        busy = ctrl.m_walkThrough.active;
+                    }
+                    if (!busy) {
+                        Engine::DoorInfo info{};
+                        if (Engine::InspectDoor(doorRef, info)) {
+                            (void)ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs());
+                        }
+                    }
+                }
+
+                return activated;
             }
-        }
 
-        const bool activated = s_origDoorActivate(doorBase, params);
+            static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[11], Engine::Offsets::kDoorActivateVtableSlot, Modified };
+        };
 
-        // 3. Early OPEN_HOLD on horizontal landing bay doors when Activate has them start to open.
-        if (activated && doorRef && player && activator == player &&
-            Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
-            bool busy = false;
+        struct DoorHandleOpen
+        {
+            static void Modified(void* self, RE::TESObjectREFR* doorRef, RE::TESObjectREFR* activator)
             {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                busy = ctrl.m_walkThrough.active;
+                auto& ctrl = GetSingleton();
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                if (!doorRef || !player || activator != player) {
+                    Original(self, doorRef, activator);
+                    return;
+                }
+
+                // Suppress stale async HandleOpen callbacks from an open door we already cancelled or are holding open.
+                {
+                    const std::uint32_t doorId = doorRef->GetFormID();
+                    std::scoped_lock    lock{ ctrl.m_stateMutex };
+                    if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
+                        return;
+                    }
+                    if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId && Engine::NowMs() < ctrl.m_suppressedStaleHandleOpenUntilMs) {
+                        ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
+                        ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
+                        return;
+                    }
+                }
+
+                ctrl.GoThroughDoor(self, doorRef, player, false);
             }
-            if (!busy) {
-                Engine::DoorInfo info{};
-                if (Engine::InspectDoor(doorRef, info)) {
-                    (void)ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs());
+
+            static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[0], Engine::Offsets::kDoorHandleOpenVtableSlot, Modified };
+        };
+
+        struct AnimGraphInstantiate
+        {
+            static bool Modified(void* comp, void* holder, void* outGraphPtr, void* outGraphPath, void* cachedHandles)
+            {
+                struct IAnimGraphComponentView
+                {
+                    std::uintptr_t    vtable{ 0 };
+                    RE::BSFixedString graphPath;
+                    RE::BSFixedString rigPath;
+                    RE::BSFixedString animDir;
+                    RE::BSFixedString unk20;
+                    void*             unk28{ nullptr };
+                    std::uint8_t      unk30{ 0 };
+                    std::uint8_t      pad31[7]{};
+                };
+                static_assert(sizeof(IAnimGraphComponentView) == 0x38);
+
+                if (comp && holder &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(comp), sizeof(IAnimGraphComponentView)) &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(holder), sizeof(std::uintptr_t))) {
+                    const auto* src = reinterpret_cast<const IAnimGraphComponentView*>(comp);
+                    const char* pathStr = src->graphPath.c_str();
+                    const char* redirected = (pathStr && pathStr[0] != '\0') ? ResolveRedirectedShipDoorGraphPath(pathStr) : nullptr;
+                    if (redirected != nullptr) {
+                        const auto        holderVtbl = *reinterpret_cast<const std::uintptr_t*>(holder);
+                        static const auto kRefrHolderVtbl = REL::ID(Engine::IDs::RefrAnimGraphHolderVtable).address();
+                        if (holderVtbl == kRefrHolderVtbl) {
+                            const auto& cfg = ConfigManager::GetSingleton().Get();
+                            auto*       doorRef = reinterpret_cast<RE::TESObjectREFR*>(
+                                reinterpret_cast<std::uintptr_t>(holder) - Engine::Offsets::kRefrAnimGraphHolderOffset);
+                            const auto  base = doorRef->GetBaseObject();
+                            if (base && ShouldRedirectShipDoorAnimGraph(base->GetFormID(), cfg.enabled, cfg.ship.landedEnabled)) {
+                                IAnimGraphComponentView copy = *src;
+                                copy.graphPath = RE::BSFixedString{ redirected };
+                                return Original(&copy, holder, outGraphPtr, outGraphPath, cachedHandles);
+                            }
+                        }
+                    }
+                }
+                return Original(comp, holder, outGraphPtr, outGraphPath, cachedHandles);
+            }
+
+            static inline REL::THookVFT Original{ RE::VTABLE::BGSAnimationGraphComponent[0], Engine::Offsets::kAnimGraphCompInstantiateVtableSlot, Modified };
+        };
+
+        struct SwapTeleportRequest
+        {
+            static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
+            {
+                auto& ctrl = GetSingleton();
+
+                if (localReq && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView))) {
+                    std::uint32_t scopedDockedDoorId = 0u;
+                    bool          scopedDockedAutosave = true;
+                    const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(
+                        scopedDockedDoorId, scopedDockedAutosave);
+                    const bool anyScopedNoFade = ctrl.m_inScopedNoFadeActivation || scopedDocked;
+                    const bool anyPreserveAutosave = ctrl.m_inScopedNoFadeActivation ? ctrl.m_scopedPreserveAutosave : scopedDockedAutosave;
+
+                    if (anyScopedNoFade && anyPreserveAutosave &&
+                        localReq->skipLoadingScreen != 0u && localReq->allowTravelAutosave == 0u) {
+                        localReq->allowTravelAutosave = 1u;
+                    }
+
+                    // Someone who walks through a bay carries on from where they are.
+                    if (ctrl.m_inScopedNoFadeActivation && localReq->skipLoadingScreen != 0u) {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        if (ctrl.m_pendingArrival.active &&
+                            (localReq->sourceDoorRef == nullptr ||
+                             localReq->sourceDoorRef->GetFormID() == ctrl.m_pendingArrival.sourceDoorFormId)) {
+                            localReq->position = RE::NiPoint3{
+                                ctrl.m_pendingArrival.position.x,
+                                ctrl.m_pendingArrival.position.y,
+                                ctrl.m_pendingArrival.position.z
+                            };
+                            localReq->rotation = RE::NiPoint3{
+                                ctrl.m_pendingArrival.rotation.x,
+                                ctrl.m_pendingArrival.rotation.y,
+                                ctrl.m_pendingArrival.rotation.z
+                            };
+                        }
+                    }
+
+                    ctrl.m_swappedDoorFormId = localReq->sourceDoorRef ? localReq->sourceDoorRef->GetFormID() : scopedDockedDoorId;
+                    ctrl.m_swappedSkipLoading = (localReq->skipLoadingScreen != 0u);
+                }
+
+                Original(playerSlot, localReq);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::DoorTeleport), Engine::Offsets::kDoorTeleportSwapCall, Modified };
+        };
+
+        struct MainWaitPumpMessages
+        {
+            static void Modified()
+            {
+                Original();
+
+                auto& ctrl = GetSingleton();
+                if (!ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire)) {
+                    return;
+                }
+                const bool pumpAllowed =
+                    (Engine::ReadGlobalLoadingScreenActive() == 0u) ||
+                    ctrl.m_syncShipPackInActive.load(std::memory_order_acquire);
+                if (!pumpAllowed || !Engine::IsSyncStreamingFlushWaiting()) {
+                    return;
+                }
+                const double nowMs = Engine::NowMs();
+                if ((nowMs - ctrl.m_lastRenderPumpMs) < 1.0) {
+                    return;
+                }
+                if (Engine::PumpCreationRendererEmptyFrame()) {
+                    ctrl.m_lastRenderPumpMs = Engine::NowMs();
                 }
             }
-        }
 
-        return activated;
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MainUpdate), Engine::Offsets::kMainUpdateWaitPumpCall, Modified };
+        };
+
+        struct MainUpdateStartLoadingScreen
+        {
+            static void Modified(void* a1, bool a2, std::uint32_t a3, bool a4, bool a5)
+            {
+                const bool skipActiveBefore =
+                    (Engine::ReadGlobalSkipLoadingScreen() != 0u && Engine::ReadGlobalLoadingScreenActive() == 0u);
+                Original(a1, a2, a3, a4, a5);
+
+                if (skipActiveBefore && Engine::ReadGlobalLoadingScreenActive() == 0u) {
+                    if (Engine::ReadGlobalLoadingMenuSpinnerOnly() != 0u) {
+                        Engine::WriteGlobalLoadingMenuSpinnerOnly(0u);
+                    }
+                    if (Engine::ReadGlobalAllowDeferredHavokAdd() == 0u) {
+                        Engine::WriteGlobalAllowDeferredHavokAdd(1u);
+                    }
+                }
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MainUpdate), Engine::Offsets::kMainUpdateStartLoadingCall, Modified };
+        };
+
+        // The game does this in two places. One type per call site, so each keeps the call it replaced.
+        template <std::uint64_t Caller, std::ptrdiff_t Offset>
+        struct PositionPlayer
+        {
+            static bool Modified(RE::PlayerCharacter* player)
+            {
+                return GetSingleton().HandlePositionPlayer(player, Original);
+            }
+
+            static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
+        };
+
+        struct PosPlayerForceLoadExt
+        {
+            static void Modified(Engine::ForceLoadingScreenCtx* ctx)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_shipExteriorExitInFlight.load(std::memory_order_acquire) &&
+                    ctx != nullptr &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx), sizeof(Engine::ForceLoadingScreenCtx)) &&
+                    ctx->localReq != nullptr &&
+                    Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx->localReq), sizeof(Engine::TeleportRequestView)) &&
+                    ctx->localReq->skipLoadingScreen != 0u &&
+                    ctx->localReq->interiorCell == nullptr) {
+                    Engine::WriteGlobalSkipLoadingScreen(1u);
+                    ctrl.m_raisedSkipInForceLoad = true;
+                    ctrl.m_forceLoadBypassed = true;
+                    return;
+                }
+                Original(ctx);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PositionPlayer), Engine::Offsets::kPosPlayerForceLoadExtCall, Modified };
+        };
+
+        struct MovePlayerToInteriorCell
+        {
+            static void Modified(
+                RE::PlayerCharacter* player, RE::NiPoint3* pos, RE::NiPoint3* rot, RE::TESObjectCELL* cell,
+                bool a5, bool a6, bool a7, bool a8, std::uint32_t a9)
+            {
+                auto&        ctrl = GetSingleton();
+                const double t0 = Engine::NowMs();
+                ArrivalWaits::ArriveInside(cell);
+                Original(player, pos, rot, cell, a5, a6, a7, a8, a9);
+                ctrl.m_moveIntMsInPos += (Engine::NowMs() - t0);
+
+                if (!ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) || !cell) {
+                    return;
+                }
+
+                std::uint32_t doorAId = 0u;
+                std::uint32_t doorBId = 0u;
+                bool          isBoardWt = false;
+                {
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isBoard &&
+                        ctrl.m_activeCommit.destCellFormId == cell->GetFormID()) {
+                        isBoardWt = true;
+                        doorAId = ctrl.m_activeCommit.doorAFormId;
+                        doorBId = ctrl.m_activeCommit.doorBFormId;
+                    }
+                }
+
+                if (isBoardWt && doorBId != 0u) {
+                    bool          openedB = false;
+                    std::uint32_t culledDoorA = 0u;
+                    if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
+                        doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
+                        RestoreHiddenRefById(doorBId, "ship board arrival Door B");
+                        openedB = ctrl.OpenArrivalDoor(doorB);
+                    }
+                    if (doorAId != 0u) {
+                        if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
+                            doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
+                            SnapCloseDoorRef(doorA, true, false);
+                            if (openedB && TryHideRefById(doorAId)) {
+                                culledDoorA = doorAId;
+                            }
+                        }
+                    }
+                    if (openedB) {
+                        ctrl.SetStroudBayHullHidden(true);
+                    } else {
+                        ctrl.RestoreStroudBayHull("ship board arrival Door B stayed shut");
+                    }
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    ctrl.m_activeCommit.openedDoorB = openedB;
+                    ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
+                    ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
+                }
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PositionPlayer), Engine::Offsets::kPosPlayerMoveInteriorCall, Modified };
+        };
+
+        struct MovePlayerToExteriorWorldSpace
+        {
+            static void Modified(
+                RE::PlayerCharacter* player, RE::NiPoint3* pos, RE::NiPoint3* rot, RE::TESWorldSpace* ws,
+                bool a5, bool a6, bool a7, bool a8)
+            {
+                auto&        ctrl = GetSingleton();
+                const double t0 = Engine::NowMs();
+                if (pos) {
+                    ArrivalWaits::ArriveOutside(ws, *pos);
+                }
+                Original(player, pos, rot, ws, a5, a6, a7, a8);
+                ctrl.m_moveExtMsInPos += (Engine::NowMs() - t0);
+
+                if (!ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) || !ws) {
+                    return;
+                }
+
+                std::uint32_t doorAId = 0u;
+                std::uint32_t doorBId = 0u;
+                bool          isExitWt = false;
+                {
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isExit) {
+                        isExitWt = true;
+                        doorAId = ctrl.m_activeCommit.doorAFormId;
+                        doorBId = ctrl.m_activeCommit.doorBFormId;
+                    }
+                }
+
+                if (isExitWt && doorBId != 0u) {
+                    const bool shipReturnRetained = ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained();
+
+                    bool          openedB = false;
+                    std::uint32_t culledDoorA = 0u;
+                    if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
+                        doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
+                        RestoreHiddenRefById(doorBId, "ship exit arrival");
+                        openedB = shipReturnRetained && ctrl.OpenArrivalDoor(doorB);
+                    }
+                    if (openedB) {
+                        // Seen from outside the Stroud hull shell looks right again, but the way back in still leads through it.
+                        ctrl.SetStroudBayHullHidden(false);
+                    } else {
+                        ctrl.RestoreStroudBayHull("ship exit arrival");
+                    }
+                    if (doorAId != 0u) {
+                        if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
+                            doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
+                            SnapCloseDoorRef(doorA, true, false);
+                            if (openedB && TryHideRefById(doorAId)) {
+                                culledDoorA = doorAId;
+                            }
+                        }
+                    }
+                    if (shipReturnRetained && !openedB) {
+                        (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("ship exit Door B open failed");
+                    }
+
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    ctrl.m_activeCommit.openedDoorB = openedB;
+                    ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
+                    ctrl.m_activeCommit.shipReturnRetained = shipReturnRetained && openedB;
+                    ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
+                }
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PositionPlayer), Engine::Offsets::kPosPlayerMoveExteriorCall, Modified };
+        };
+
+        struct EndLoadingScreen
+        {
+            static void Modified(bool a1, void* a2, bool a3, float a4, bool a5)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire)) {
+                    ctrl.m_endLoadingScreenRan = true;
+                }
+                Original(a1, a2, a3, a4, a5);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PositionPlayer), Engine::Offsets::kPosPlayerEndLoadingCall, Modified };
+        };
+
+        // Whenever the player is moved to another cell, the game gets ready for a loading screen: it throws away the main
+        // reflections and takes new ones, and until they are ready pictures can turn white. The loading screen hides that, and
+        // closing it ends these preparations. Without one the reflections change over little by little, as they do on foot.
+        struct LoadScreenPlayerMoved
+        {
+            static RE::BSEventNotifyControl Modified(void* handler, const void* event, void* source)
+            {
+                if (GetSingleton().m_seamlessShipInFlight.load(std::memory_order_acquire) && Engine::ReadGlobalLoadingScreenActive() == 0u) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                return Original(handler, event, source);
+            }
+
+            static inline REL::THookVFT Original{ RE::VTABLE::LoadScreenRenderingEventHandler[3], Engine::Offsets::kLoadScreenPlayerMovedVtableSlot, Modified };
+        };
+
+        struct MoveIntSwitchCell
+        {
+            static void Modified(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag)
+            {
+                auto& ctrl = GetSingleton();
+
+                // ScopedSyncShipPackInGuard: temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
+                // for seamless SpaceshipInterior boarding so native synchronous PackIn hydration completes before
+                // PositionPlayer seats the player in the pilot chair ([R] Cockpit) or renders hab interiors.
+                struct ScopedSyncShipPackInGuard
+                {
+                    ShipTransitionController& ctrlRef;
+                    bool                      active{ false };
+
+                    ScopedSyncShipPackInGuard(ShipTransitionController& c, bool enable) noexcept
+                        : ctrlRef(c)
+                        , active(enable && Engine::ReadGlobalLoadingScreenActive() == 0u)
+                    {
+                        if (active) {
+                            ctrlRef.m_syncShipPackInActive.store(true, std::memory_order_release);
+                            Engine::WriteGlobalLoadingScreenActive(1u);
+                        }
+                    }
+
+                    ~ScopedSyncShipPackInGuard() noexcept
+                    {
+                        if (active) {
+                            Engine::WriteGlobalLoadingScreenActive(0u);
+                            ctrlRef.m_syncShipPackInActive.store(false, std::memory_order_release);
+                        }
+                    }
+                };
+
+                const bool syncShipPackIn =
+                    ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) &&
+                    cell != nullptr &&
+                    Engine::ClassifyInteriorCell(cell) == InteriorCellKind::kSpaceshipInterior;
+
+                ScopedSyncShipPackInGuard syncGuard{ ctrl, syncShipPackIn };
+                Original(tes, cell, pos, flag);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntSwitchCellCall, Modified };
+        };
+
+        template <std::ptrdiff_t Offset>
+        struct MoveIntFloorSnap
+        {
+            static void Modified(RE::Actor* actor, RE::NiPoint3* pos, bool flag)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) &&
+                    pos != nullptr && actor == RE::PlayerCharacter::GetSingleton()) {
+                    bool  activeWt = false;
+                    float targetZ = 0.0f;
+                    {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        activeWt = ctrl.m_activeCommit.active;
+                        targetZ = ctrl.m_activeCommit.target.z;
+                    }
+                    if (activeWt) {
+                        const float dz = pos->z - targetZ;
+                        if (dz > 0.005f && dz <= 0.55f) {
+                            pos->z = targetZ;
+                            return;
+                        }
+                    }
+                }
+                Original(actor, pos, flag);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Offset, Modified };
+        };
+
+        // After a move the game lets the player fall until they stand on something. Someone who walks through never counts as
+        // landed, so the game itself puts them where they were meant to go, before it draws anything.
+        struct FallToGround
+        {
+            static bool Modified(RE::Actor* actor)
+            {
+                const bool landed = Original(actor);
+                return landed && !g_walksThrough;
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntFallToGroundCall, Modified };
+        };
+
+        struct MoveIntUpdateCamera
+        {
+            static void Modified(RE::PlayerCharacter* player)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
+                    ActiveCommitContext snapCopy{};
+                    {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        snapCopy = ctrl.m_activeCommit;
+                    }
+                    const bool useContinuous = snapCopy.active && snapCopy.camSnap.valid;
+                    if (Engine::SyncThirdPersonCameraForSeamlessArrival(
+                            player,
+                            useContinuous ? &snapCopy.camSnap : nullptr,
+                            useContinuous ? snapCopy.frame.deltaYawRad : 0.0f,
+                            useContinuous ? &snapCopy.frame : nullptr) &&
+                        useContinuous) {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        ctrl.m_activeCommit.camSynced = true;
+                    }
+                }
+                Original(player);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntUpdateCameraCall, Modified };
+        };
+
+        struct MoveIntResetCamRigidBody
+        {
+            static void Modified(std::uintptr_t cam)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
+                    ActiveCommitContext snapCopy{};
+                    {
+                        std::scoped_lock lock{ ctrl.m_stateMutex };
+                        snapCopy = ctrl.m_activeCommit;
+                    }
+                    if (snapCopy.active && snapCopy.camSynced) {
+                        (void)Engine::RestoreThirdPersonCameraYawAfterMoveInt(
+                            snapCopy.camSnap, snapCopy.frame.deltaYawRad);
+                        return;
+                    }
+                }
+                Original(cam);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntResetCamRigidBodyCall, Modified };
+        };
+
+        struct SaveInternal
+        {
+            static bool Modified(void* mgr, void* saveFile, std::uint32_t a3, std::uint32_t a4)
+            {
+                auto& ctrl = GetSingleton();
+                ctrl.StepOutOfOpenBay();
+                ctrl.SnapCloseAllOpenBayDoorsForSave("SaveGuard");
+                CompanionArrival::BringInNow();
+                VisualSnap::GetSingleton().RestoreNow("SaveGuard");
+                ShipSubSceneManager::GetSingleton().OnPreSave(Engine::NowMs(), "SaveGuard");
+                return Original(mgr, saveFile, a3, a4);
+            }
+
+            static inline REL::THook Original{ RE::ID::BGSSaveLoadManager::SaveGame, Engine::Offsets::kSaveMgrSaveInternalCall, Modified };
+        };
+
+        struct EvictDestroyCell
+        {
+            static void Modified(void* tes, RE::TESObjectCELL* cell, void* a3)
+            {
+                if (cell) {
+                    const std::uint32_t cellId = cell->GetFormID();
+                    ShipSubSceneManager::GetSingleton().OnCellEvict(cellId, "LoadedCellDB_Evict");
+                }
+                Original(tes, cell, a3);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::LoadedCellDB_Evict), Engine::Offsets::kLoadedCellDBEvictDestroyCall, Modified };
+        };
+
+        struct CacheEvictUnload3D
+        {
+            static void Modified(RE::TESObjectCELL* cell)
+            {
+                if (cell) {
+                    const std::uint32_t cellId = cell->GetFormID();
+                    ShipSubSceneManager::GetSingleton().OnCellEvict(cellId, "CacheEvictUnload3D");
+                }
+                Original(cell);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::CacheEvictUnloadCell), Engine::Offsets::kCacheEvictUnload3DCall, Modified };
+        };
+
+        template <std::uint64_t Caller, std::ptrdiff_t Offset>
+        struct RefMoveTo
+        {
+            static void Modified(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
+            {
+                if (self != nullptr && self == RE::PlayerCharacter::GetSingleton() && target != nullptr) {
+                    auto* const playerCell = self->parentCell;
+                    auto* const targetCell = target->parentCell;
+                    const bool  crossCell = (!playerCell || !targetCell || targetCell != playerCell);
+                    if (crossCell) {
+                        GetSingleton().SnapCloseAllOpenBayDoorsForSave("external MoveTo");
+                        CompanionArrival::Forget();
+                        auto& shipMgr = ShipSubSceneManager::GetSingleton();
+                        if (shipMgr.HasAnyManagedSubScene() &&
+                            (!targetCell || !shipMgr.HasManagedSubSceneForCell(targetCell->GetFormID()))) {
+                            (void)shipMgr.DetachManagedSubSceneIfNeeded("external MoveTo");
+                        }
+                    }
+                }
+                Original(self, target, offX, offY, offZ);
+            }
+
+            static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
+        };
+    };
+
+    bool ShipTransitionController::AreHooksInstalled()
+    {
+        using namespace Engine::IDs;
+        using namespace Engine::Offsets;
+        return Engine::AreInstalled<
+            Hooks::DoorActivate, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
+            Hooks::SwapTeleportRequest, Hooks::MainWaitPumpMessages, Hooks::MainUpdateStartLoadingScreen,
+            Hooks::PositionPlayer<MainPositionPlayerCaller1, kMainCaller1PositionCall>,
+            Hooks::PositionPlayer<MainPositionPlayerCaller2, kMainCaller2PositionCall>,
+            Hooks::PosPlayerForceLoadExt, Hooks::MovePlayerToInteriorCell, Hooks::MovePlayerToExteriorWorldSpace,
+            Hooks::EndLoadingScreen, Hooks::LoadScreenPlayerMoved,
+            Hooks::MoveIntSwitchCell, Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall>, Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall2>,
+            Hooks::FallToGround, Hooks::MoveIntUpdateCamera, Hooks::MoveIntResetCamRigidBody,
+            Hooks::SaveInternal, Hooks::EvictDestroyCell, Hooks::CacheEvictUnload3D,
+            Hooks::RefMoveTo<RefMoveToCaller1, kRefMoveToCall1>, Hooks::RefMoveTo<RefMoveToCaller2, kRefMoveToCall2>,
+            Hooks::RefMoveTo<RefMoveToCallerConsole, kRefMoveToCallConsole>,
+            Hooks::RefMoveTo<RefMoveToCallerTask1, kRefMoveToCallTask1>, Hooks::RefMoveTo<RefMoveToCallerTask2, kRefMoveToCallTask2>>();
     }
 
-    void ShipTransitionController::Hook_DoorHandleOpen(
-        void*              self,
-        RE::TESObjectREFR* doorRef,
-        RE::TESObjectREFR* activator)
+    void ShipTransitionController::GoThroughDoor(
+        void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit)
     {
-        auto& ctrl = GetSingleton();
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!doorRef || !player || activator != player) {
-            s_origHandleOpen(self, doorRef, activator);
-            return;
-        }
-
-        const std::uint32_t doorId = doorRef->GetFormID();
-        const double        nowMs = Engine::NowMs();
-
-        // Suppress stale async HandleOpen callbacks from an open door we already cancelled or are holding open.
-        if (!ctrl.m_committingFromWalkThrough) {
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
-                return;
-            }
-            if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId && nowMs < ctrl.m_suppressedStaleHandleOpenUntilMs) {
-                ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
-                ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
-                return;
-            }
-        }
-
         Engine::DoorInfo info{};
         if (!Engine::InspectDoor(doorRef, info) || !info.teleportData) {
-            s_origHandleOpen(self, doorRef, activator);
+            Hooks::DoorHandleOpen::Original(self, doorRef, player);
             return;
         }
 
         // If HandleOpen fired directly on an eligible horizontal landing bay door (not yet in OPEN_HOLD), enter OPEN_HOLD.
-        if (!ctrl.m_committingFromWalkThrough &&
-            ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, nowMs)) {
+        const double nowMs = Engine::NowMs();
+        if (!walkThroughCommit && TryEnterBayWalkThroughHold(doorRef, info, player, nowMs)) {
             return;
         }
 
         const auto& cfg = ConfigManager::GetSingleton().Get();
         const auto  eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
         if (!eval.isShipCandidate || !eval.eligible) {
-            s_origHandleOpen(self, doorRef, activator);
+            Hooks::DoorHandleOpen::Original(self, doorRef, player);
             return;
         }
 
@@ -1306,177 +1789,15 @@ namespace OSF::Seamless
         ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
         REX::INFO("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
-            ToString(eval.direction), doorId, ctrl.m_committingFromWalkThrough);
+            ToString(eval.direction), doorRef->GetFormID(), walkThroughCommit);
 
-        ScopedNoFadeFlag noFadeGuard{ ctrl, &info.teleportData->flags, cfg.preserveTravelAutosave };
-        s_origHandleOpen(self, doorRef, activator);
-    }
-
-    bool ShipTransitionController::Hook_AnimGraphInstantiate(
-        void* comp,
-        void* holder,
-        void* outGraphPtr,
-        void* outGraphPath,
-        void* cachedHandles)
-    {
-        struct IAnimGraphComponentView
-        {
-            std::uintptr_t    vtable{ 0 };
-            RE::BSFixedString graphPath;
-            RE::BSFixedString rigPath;
-            RE::BSFixedString animDir;
-            RE::BSFixedString unk20;
-            void*             unk28{ nullptr };
-            std::uint8_t      unk30{ 0 };
-            std::uint8_t      pad31[7]{};
-        };
-        static_assert(sizeof(IAnimGraphComponentView) == 0x38);
-
-        if (comp && holder &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(comp), sizeof(IAnimGraphComponentView)) &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(holder), sizeof(std::uintptr_t))) {
-            const auto* src = reinterpret_cast<const IAnimGraphComponentView*>(comp);
-            const char* pathStr = src->graphPath.c_str();
-            const char* redirected = (pathStr && pathStr[0] != '\0') ? ResolveRedirectedShipDoorGraphPath(pathStr) : nullptr;
-            if (redirected != nullptr) {
-                const auto        holderVtbl = *reinterpret_cast<const std::uintptr_t*>(holder);
-                static const auto kRefrHolderVtbl = REL::ID(Engine::IDs::RefrAnimGraphHolderVtable).address();
-                if (holderVtbl == kRefrHolderVtbl) {
-                    const auto& cfg = ConfigManager::GetSingleton().Get();
-                    auto*       doorRef = reinterpret_cast<RE::TESObjectREFR*>(
-                        reinterpret_cast<std::uintptr_t>(holder) - Engine::Offsets::kRefrAnimGraphHolderOffset);
-                    const auto  base = doorRef->GetBaseObject();
-                    if (base && ShouldRedirectShipDoorAnimGraph(base->GetFormID(), cfg.enabled, cfg.ship.landedEnabled)) {
-                        IAnimGraphComponentView copy = *src;
-                        copy.graphPath = RE::BSFixedString{ redirected };
-                        return s_origAnimGraphInstantiate(&copy, holder, outGraphPtr, outGraphPath, cachedHandles);
-                    }
-                }
-            }
-        }
-        return s_origAnimGraphInstantiate(comp, holder, outGraphPtr, outGraphPath, cachedHandles);
-    }
-
-    void ShipTransitionController::Hook_SwapTeleportRequest(
-        void*                        playerSlot,
-        Engine::TeleportRequestView* localReq)
-    {
-        auto& ctrl = GetSingleton();
-
-        if (localReq && Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(localReq), sizeof(Engine::TeleportRequestView))) {
-            std::uint32_t scopedDockedDoorId = 0u;
-            bool          scopedDockedAutosave = true;
-            const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(
-                scopedDockedDoorId, scopedDockedAutosave);
-            const bool anyScopedNoFade = ctrl.m_inScopedNoFadeActivation || scopedDocked;
-            const bool anyPreserveAutosave = ctrl.m_inScopedNoFadeActivation ? ctrl.m_scopedPreserveAutosave : scopedDockedAutosave;
-
-            if (anyScopedNoFade && anyPreserveAutosave &&
-                localReq->skipLoadingScreen != 0u && localReq->allowTravelAutosave == 0u) {
-                localReq->allowTravelAutosave = 1u;
-            }
-
-            // Someone who walks through a bay carries on from where they are.
-            if (ctrl.m_inScopedNoFadeActivation && localReq->skipLoadingScreen != 0u) {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                if (ctrl.m_pendingArrival.active &&
-                    (localReq->sourceDoorRef == nullptr ||
-                     localReq->sourceDoorRef->GetFormID() == ctrl.m_pendingArrival.sourceDoorFormId)) {
-                    localReq->position = RE::NiPoint3{
-                        ctrl.m_pendingArrival.position.x,
-                        ctrl.m_pendingArrival.position.y,
-                        ctrl.m_pendingArrival.position.z
-                    };
-                    localReq->rotation = RE::NiPoint3{
-                        ctrl.m_pendingArrival.rotation.x,
-                        ctrl.m_pendingArrival.rotation.y,
-                        ctrl.m_pendingArrival.rotation.z
-                    };
-                }
-            }
-
-            ctrl.m_swappedDoorFormId = localReq->sourceDoorRef ? localReq->sourceDoorRef->GetFormID() : scopedDockedDoorId;
-            ctrl.m_swappedSkipLoading = (localReq->skipLoadingScreen != 0u);
-        }
-
-        s_origSwapTeleportRequest(playerSlot, localReq);
-    }
-
-    void ShipTransitionController::Hook_MainWaitPumpMessages()
-    {
-        s_origMainWaitPumpMessages();
-
-        auto& ctrl = GetSingleton();
-        if (!ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire)) {
-            return;
-        }
-        const bool pumpAllowed =
-            (Engine::ReadGlobalLoadingScreenActive() == 0u) ||
-            ctrl.m_syncShipPackInActive.load(std::memory_order_acquire);
-        if (!pumpAllowed || !Engine::IsSyncStreamingFlushWaiting()) {
-            return;
-        }
-        const double nowMs = Engine::NowMs();
-        if ((nowMs - ctrl.m_lastRenderPumpMs) < 1.0) {
-            return;
-        }
-        if (Engine::PumpCreationRendererEmptyFrame()) {
-            ctrl.m_lastRenderPumpMs = Engine::NowMs();
-        }
-    }
-
-    void ShipTransitionController::Hook_MainUpdateStartLoadingScreen(
-        void*         a1,
-        bool          a2,
-        std::uint32_t a3,
-        bool          a4,
-        bool          a5)
-    {
-        const bool skipActiveBefore =
-            (Engine::ReadGlobalSkipLoadingScreen() != 0u && Engine::ReadGlobalLoadingScreenActive() == 0u);
-        s_origMainUpdateStartLoading(a1, a2, a3, a4, a5);
-
-        if (skipActiveBefore && Engine::ReadGlobalLoadingScreenActive() == 0u) {
-            if (Engine::ReadGlobalLoadingMenuSpinnerOnly() != 0u) {
-                Engine::WriteGlobalLoadingMenuSpinnerOnly(0u);
-            }
-            if (Engine::ReadGlobalAllowDeferredHavokAdd() == 0u) {
-                Engine::WriteGlobalAllowDeferredHavokAdd(1u);
-            }
-        }
-    }
-
-    bool ShipTransitionController::Hook_PositionPlayerCaller1(RE::PlayerCharacter* player)
-    {
-        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer1);
-    }
-
-    bool ShipTransitionController::Hook_PositionPlayerCaller2(RE::PlayerCharacter* player)
-    {
-        return GetSingleton().HandlePositionPlayer(player, s_origPositionPlayer2);
-    }
-
-    void ShipTransitionController::Hook_PosPlayerForceLoadExt(Engine::ForceLoadingScreenCtx* ctx)
-    {
-        auto& ctrl = GetSingleton();
-        if (ctrl.m_shipExteriorExitInFlight.load(std::memory_order_acquire) &&
-            ctx != nullptr &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx), sizeof(Engine::ForceLoadingScreenCtx)) &&
-            ctx->localReq != nullptr &&
-            Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(ctx->localReq), sizeof(Engine::TeleportRequestView)) &&
-            ctx->localReq->skipLoadingScreen != 0u &&
-            ctx->localReq->interiorCell == nullptr) {
-            Engine::WriteGlobalSkipLoadingScreen(1u);
-            ctrl.m_raisedSkipInForceLoad = true;
-            ctrl.m_forceLoadBypassed = true;
-            return;
-        }
-        s_origPosPlayerForceLoadExt(ctx);
+        ScopedNoFadeFlag noFadeGuard{ *this, &info.teleportData->flags, cfg.preserveTravelAutosave };
+        Hooks::DoorHandleOpen::Original(self, doorRef, player);
     }
 
     bool ShipTransitionController::HandlePositionPlayer(
-        RE::PlayerCharacter* player,
-        bool (*origFn)(RE::PlayerCharacter*))
+        RE::PlayerCharacter*                          player,
+        const REL::THook<bool(RE::PlayerCharacter*)>& original)
     {
         const double startMs = Engine::NowMs();
         const auto&  cfg = ConfigManager::GetSingleton().Get();
@@ -1568,7 +1889,7 @@ namespace OSF::Seamless
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay };
             g_walksThrough = walksThroughBay;
-            result = origFn(player);
+            result = original(player);
             g_walksThrough = false;
         }
 
@@ -1714,370 +2035,5 @@ namespace OSF::Seamless
         m_swappedDoorFormId = 0u;
         m_swappedSkipLoading = false;
         return result;
-    }
-
-    void ShipTransitionController::Hook_MovePlayerToInteriorCell(
-        RE::PlayerCharacter* player,
-        RE::NiPoint3*        pos,
-        RE::NiPoint3*        rot,
-        RE::TESObjectCELL*   cell,
-        bool                 a5,
-        bool                 a6,
-        bool                 a7,
-        bool                 a8,
-        std::uint32_t        a9)
-    {
-        auto&        ctrl = GetSingleton();
-        const double t0 = Engine::NowMs();
-        ArrivalWaits::ArriveInside(cell);
-        s_origMoveInterior(player, pos, rot, cell, a5, a6, a7, a8, a9);
-        ctrl.m_moveIntMsInPos += (Engine::NowMs() - t0);
-
-        if (!ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) || !cell) {
-            return;
-        }
-
-        std::uint32_t doorAId = 0u;
-        std::uint32_t doorBId = 0u;
-        bool          isBoardWt = false;
-        {
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isBoard &&
-                ctrl.m_activeCommit.destCellFormId == cell->GetFormID()) {
-                isBoardWt = true;
-                doorAId = ctrl.m_activeCommit.doorAFormId;
-                doorBId = ctrl.m_activeCommit.doorBFormId;
-            }
-        }
-
-        if (isBoardWt && doorBId != 0u) {
-            bool          openedB = false;
-            std::uint32_t culledDoorA = 0u;
-            if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
-                doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
-                RestoreHiddenRefById(doorBId, "ship board arrival Door B");
-                openedB = ctrl.OpenArrivalDoor(doorB);
-            }
-            if (doorAId != 0u) {
-                if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
-                    doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
-                    SnapCloseDoorRef(doorA, true, false);
-                    if (openedB && TryHideRefById(doorAId)) {
-                        culledDoorA = doorAId;
-                    }
-                }
-            }
-            if (openedB) {
-                ctrl.SetStroudBayHullHidden(true);
-            } else {
-                ctrl.RestoreStroudBayHull("ship board arrival Door B stayed shut");
-            }
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            ctrl.m_activeCommit.openedDoorB = openedB;
-            ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
-            ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
-        }
-    }
-
-    void ShipTransitionController::Hook_MovePlayerToExteriorWorldSpace(
-        RE::PlayerCharacter* player,
-        RE::NiPoint3*        pos,
-        RE::NiPoint3*        rot,
-        RE::TESWorldSpace*   ws,
-        bool                 a5,
-        bool                 a6,
-        bool                 a7,
-        bool                 a8)
-    {
-        auto&        ctrl = GetSingleton();
-        const double t0 = Engine::NowMs();
-        if (pos) {
-            ArrivalWaits::ArriveOutside(ws, *pos);
-        }
-        s_origMoveExterior(player, pos, rot, ws, a5, a6, a7, a8);
-        ctrl.m_moveExtMsInPos += (Engine::NowMs() - t0);
-
-        if (!ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) || !ws) {
-            return;
-        }
-
-        std::uint32_t doorAId = 0u;
-        std::uint32_t doorBId = 0u;
-        bool          isExitWt = false;
-        {
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.isExit) {
-                isExitWt = true;
-                doorAId = ctrl.m_activeCommit.doorAFormId;
-                doorBId = ctrl.m_activeCommit.doorBFormId;
-            }
-        }
-
-        if (isExitWt && doorBId != 0u) {
-            const bool shipReturnRetained = ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained();
-
-            bool          openedB = false;
-            std::uint32_t culledDoorA = 0u;
-            if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
-                doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
-                RestoreHiddenRefById(doorBId, "ship exit arrival");
-                openedB = shipReturnRetained && ctrl.OpenArrivalDoor(doorB);
-            }
-            if (openedB) {
-                // Seen from outside the Stroud hull shell looks right again, but the way back in still leads through it.
-                ctrl.SetStroudBayHullHidden(false);
-            } else {
-                ctrl.RestoreStroudBayHull("ship exit arrival");
-            }
-            if (doorAId != 0u) {
-                if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
-                    doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
-                    SnapCloseDoorRef(doorA, true, false);
-                    if (openedB && TryHideRefById(doorAId)) {
-                        culledDoorA = doorAId;
-                    }
-                }
-            }
-            if (shipReturnRetained && !openedB) {
-                (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("ship exit Door B open failed");
-            }
-
-            std::scoped_lock lock{ ctrl.m_stateMutex };
-            ctrl.m_activeCommit.openedDoorB = openedB;
-            ctrl.m_activeCommit.hiddenDoorBFormId = 0u;
-            ctrl.m_activeCommit.shipReturnRetained = shipReturnRetained && openedB;
-            ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
-        }
-    }
-
-    void ShipTransitionController::Hook_EndLoadingScreen(bool a1, void* a2, bool a3, float a4, bool a5)
-    {
-        auto& ctrl = GetSingleton();
-        if (ctrl.m_positionPlayerInFlight.load(std::memory_order_acquire)) {
-            ctrl.m_endLoadingScreenRan = true;
-        }
-        s_origEndLoadingScreen(a1, a2, a3, a4, a5);
-    }
-
-    // Whenever the player is moved to another cell, the game gets ready for a loading screen: it throws away the main
-    // reflections and takes new ones, and until they are ready pictures can turn white. The loading screen hides that, and
-    // closing it ends these preparations. Without one the reflections change over little by little, as they do on foot.
-    RE::BSEventNotifyControl ShipTransitionController::Hook_LoadScreenPlayerMoved(void* handler, const void* event, void* source)
-    {
-        if (GetSingleton().m_seamlessShipInFlight.load(std::memory_order_acquire) && Engine::ReadGlobalLoadingScreenActive() == 0u) {
-            return RE::BSEventNotifyControl::kContinue;
-        }
-        return s_origLoadScreenPlayerMoved(handler, event, source);
-    }
-
-    void ShipTransitionController::Hook_MoveIntSwitchCell(
-        void*              tes,
-        RE::TESObjectCELL* cell,
-        RE::NiPoint3*      pos,
-        bool               flag)
-    {
-        auto& ctrl = GetSingleton();
-
-        // ScopedSyncShipPackInGuard: temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
-        // for seamless SpaceshipInterior boarding so native synchronous PackIn hydration completes before
-        // PositionPlayer seats the player in the pilot chair ([R] Cockpit) or renders hab interiors.
-        struct ScopedSyncShipPackInGuard
-        {
-            ShipTransitionController& ctrlRef;
-            bool                      active{ false };
-
-            ScopedSyncShipPackInGuard(ShipTransitionController& c, bool enable) noexcept
-                : ctrlRef(c)
-                , active(enable && Engine::ReadGlobalLoadingScreenActive() == 0u)
-            {
-                if (active) {
-                    ctrlRef.m_syncShipPackInActive.store(true, std::memory_order_release);
-                    Engine::WriteGlobalLoadingScreenActive(1u);
-                }
-            }
-
-            ~ScopedSyncShipPackInGuard() noexcept
-            {
-                if (active) {
-                    Engine::WriteGlobalLoadingScreenActive(0u);
-                    ctrlRef.m_syncShipPackInActive.store(false, std::memory_order_release);
-                }
-            }
-        };
-
-        const bool syncShipPackIn =
-            ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) &&
-            cell != nullptr &&
-            Engine::ClassifyInteriorCell(cell) == InteriorCellKind::kSpaceshipInterior;
-
-        ScopedSyncShipPackInGuard syncGuard{ ctrl, syncShipPackIn };
-        s_origMoveIntSwitchCell(tes, cell, pos, flag);
-    }
-
-    void ShipTransitionController::HandleMoveIntFloorSnapSetPos(
-        void (*origFn)(RE::Actor*, RE::NiPoint3*, bool),
-        RE::Actor*    actor,
-        RE::NiPoint3* pos,
-        bool          flag)
-    {
-        auto& ctrl = GetSingleton();
-        if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) &&
-            pos != nullptr && actor == RE::PlayerCharacter::GetSingleton()) {
-            bool  activeWt = false;
-            float targetZ = 0.0f;
-            {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                activeWt = ctrl.m_activeCommit.active;
-                targetZ = ctrl.m_activeCommit.target.z;
-            }
-            if (activeWt) {
-                const float dz = pos->z - targetZ;
-                if (dz > 0.005f && dz <= 0.55f) {
-                    pos->z = targetZ;
-                    return;
-                }
-            }
-        }
-        origFn(actor, pos, flag);
-    }
-
-    void ShipTransitionController::Hook_MoveIntFloorSnapSetPos(
-        RE::Actor*    actor,
-        RE::NiPoint3* pos,
-        bool          flag)
-    {
-        HandleMoveIntFloorSnapSetPos(s_origMoveIntFloorSnapSetPos, actor, pos, flag);
-    }
-
-    void ShipTransitionController::Hook_MoveIntFloorSnapSetPos2(
-        RE::Actor*    actor,
-        RE::NiPoint3* pos,
-        bool          flag)
-    {
-        HandleMoveIntFloorSnapSetPos(s_origMoveIntFloorSnapSetPos2, actor, pos, flag);
-    }
-
-    void ShipTransitionController::Hook_MoveIntUpdateCamera(RE::PlayerCharacter* player)
-    {
-        auto& ctrl = GetSingleton();
-        if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
-            ActiveCommitContext snapCopy{};
-            {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                snapCopy = ctrl.m_activeCommit;
-            }
-            const bool useContinuous = snapCopy.active && snapCopy.camSnap.valid;
-            if (Engine::SyncThirdPersonCameraForSeamlessArrival(
-                    player,
-                    useContinuous ? &snapCopy.camSnap : nullptr,
-                    useContinuous ? snapCopy.frame.deltaYawRad : 0.0f,
-                    useContinuous ? &snapCopy.frame : nullptr) &&
-                useContinuous) {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                ctrl.m_activeCommit.camSynced = true;
-            }
-        }
-        s_origMoveIntUpdateCamera(player);
-    }
-
-    void ShipTransitionController::Hook_MoveIntResetCamRigidBody(std::uintptr_t cam)
-    {
-        auto& ctrl = GetSingleton();
-        if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
-            ActiveCommitContext snapCopy{};
-            {
-                std::scoped_lock lock{ ctrl.m_stateMutex };
-                snapCopy = ctrl.m_activeCommit;
-            }
-            if (snapCopy.active && snapCopy.camSynced) {
-                (void)Engine::RestoreThirdPersonCameraYawAfterMoveInt(
-                    snapCopy.camSnap, snapCopy.frame.deltaYawRad);
-                return;
-            }
-        }
-        s_origMoveIntResetCamRigidBody(cam);
-    }
-
-    bool ShipTransitionController::Hook_SaveInternal(
-        void*         mgr,
-        void*         saveFile,
-        std::uint32_t a3,
-        std::uint32_t a4)
-    {
-        auto& ctrl = GetSingleton();
-        ctrl.StepOutOfOpenBay();
-        ctrl.SnapCloseAllOpenBayDoorsForSave("SaveGuard");
-        CompanionArrival::BringInNow();
-        VisualSnap::GetSingleton().RestoreNow("SaveGuard");
-        ShipSubSceneManager::GetSingleton().OnPreSave(Engine::NowMs(), "SaveGuard");
-        return s_origSaveInternal(mgr, saveFile, a3, a4);
-    }
-
-    void ShipTransitionController::Hook_EvictDestroyCell(void* tes, RE::TESObjectCELL* cell, void* a3)
-    {
-        if (cell) {
-            const std::uint32_t cellId = cell->GetFormID();
-            ShipSubSceneManager::GetSingleton().OnCellEvict(cellId, "LoadedCellDB_Evict");
-        }
-        s_origEvictDestroyCell(tes, cell, a3);
-    }
-
-    void ShipTransitionController::Hook_CacheEvictUnload3D(RE::TESObjectCELL* cell)
-    {
-        if (cell) {
-            const std::uint32_t cellId = cell->GetFormID();
-            ShipSubSceneManager::GetSingleton().OnCellEvict(cellId, "CacheEvictUnload3D");
-        }
-        s_origCacheEvictUnload3D(cell);
-    }
-
-    void ShipTransitionController::HandleRefMoveTo(
-        RefMoveToFn        origFn,
-        RE::TESObjectREFR* self,
-        RE::TESObjectREFR* target,
-        float              offX,
-        float              offY,
-        float              offZ)
-    {
-        if (self != nullptr && self == RE::PlayerCharacter::GetSingleton() && target != nullptr) {
-            auto* const playerCell = self->parentCell;
-            auto* const targetCell = target->parentCell;
-            const bool  crossCell = (!playerCell || !targetCell || targetCell != playerCell);
-            if (crossCell) {
-                GetSingleton().SnapCloseAllOpenBayDoorsForSave("external MoveTo");
-                CompanionArrival::Forget();
-                auto& shipMgr = ShipSubSceneManager::GetSingleton();
-                if (shipMgr.HasAnyManagedSubScene() &&
-                    (!targetCell || !shipMgr.HasManagedSubSceneForCell(targetCell->GetFormID()))) {
-                    (void)shipMgr.DetachManagedSubSceneIfNeeded("external MoveTo");
-                }
-            }
-        }
-        origFn(self, target, offX, offY, offZ);
-    }
-
-    void ShipTransitionController::Hook_RefMoveTo1(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
-    {
-        HandleRefMoveTo(s_origRefMoveTo1, self, target, offX, offY, offZ);
-    }
-
-    void ShipTransitionController::Hook_RefMoveTo2(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
-    {
-        HandleRefMoveTo(s_origRefMoveTo2, self, target, offX, offY, offZ);
-    }
-
-    void ShipTransitionController::Hook_RefMoveToConsole(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
-    {
-        HandleRefMoveTo(s_origRefMoveToConsole, self, target, offX, offY, offZ);
-    }
-
-    void ShipTransitionController::Hook_RefMoveToTask1(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
-    {
-        HandleRefMoveTo(s_origRefMoveToTask1, self, target, offX, offY, offZ);
-    }
-
-    void ShipTransitionController::Hook_RefMoveToTask2(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ)
-    {
-        HandleRefMoveTo(s_origRefMoveToTask2, self, target, offX, offY, offZ);
     }
 }

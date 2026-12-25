@@ -82,7 +82,7 @@ namespace OSF::Seamless::LightingBlend
                 Original(sceneLighting, look);
             }
 
-            static inline REL::Relocation<void(void*, Look*)> Original;
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MainUpdateLighting), Engine::Offsets::kUpdateLightingImageSpaceCall, Modified };
         };
 
         // The color grading goes to the renderer separately, right after the look. When the game lights the new place while
@@ -105,16 +105,13 @@ namespace OSF::Seamless::LightingBlend
                 Original(&shown, view);
             }
 
-            static inline REL::Relocation<void(const ColorGrade*, std::uint32_t)> Original;
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PushSceneLighting), Engine::Offsets::kPushLightingColorGradeCall, Modified };
         };
     }
 
-    void InstallHooks()
+    bool AreHooksInstalled()
     {
-        using namespace Engine::IDs;
-        using namespace Engine::Offsets;
-        Engine::HookCall<FinishedLook>(MainUpdateLighting, kUpdateLightingImageSpaceCall);
-        Engine::HookCall<FinishedColorGrade>(PushSceneLighting, kPushLightingColorGradeCall);
+        return Engine::AreInstalled<FinishedLook, FinishedColorGrade>();
     }
 
     void Start()

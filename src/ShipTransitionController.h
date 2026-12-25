@@ -17,7 +17,8 @@ namespace OSF::Seamless
     public:
         static ShipTransitionController& GetSingleton();
 
-        void OnPluginLoad();
+        // False when a hook is missing. The mod does nothing then.
+        [[nodiscard]] bool OnPluginLoad();
         void OnDataLoaded();
         void OnFrame();
         void ResetRuntimeState(const char* reason);
@@ -31,7 +32,8 @@ namespace OSF::Seamless
         ShipTransitionController() = default;
         ~ShipTransitionController() override = default;
 
-        void InstallHooks();
+        struct Hooks;
+        [[nodiscard]] static bool AreHooksInstalled();
         void RegisterEventSinks();
 
         // Horizontal bay walk-through & arrival Door B servicing (game thread only)
@@ -60,56 +62,11 @@ namespace OSF::Seamless
         void RestoreStroudBayHull(const char* reason);
 
         // Core transition commit orchestrator
-        bool HandlePositionPlayer(RE::PlayerCharacter* player, bool (*origFn)(RE::PlayerCharacter*));
-
-        // Hook thunks
-        static bool Hook_DoorActivate(void* doorBase, Engine::DoorActivateParamsView* params);
-        static void Hook_DoorHandleOpen(void* self, RE::TESObjectREFR* doorRef, RE::TESObjectREFR* activator);
-        static bool Hook_AnimGraphInstantiate(void* comp, void* holder, void* outGraphPtr, void* outGraphPath, void* cachedHandles);
-        static void Hook_SwapTeleportRequest(void* playerSlot, Engine::TeleportRequestView* localReq);
-        static void Hook_MainWaitPumpMessages();
-        static void Hook_MainUpdateStartLoadingScreen(void* a1, bool a2, std::uint32_t a3, bool a4, bool a5);
-        static bool Hook_PositionPlayerCaller1(RE::PlayerCharacter* player);
-        static bool Hook_PositionPlayerCaller2(RE::PlayerCharacter* player);
-        static void Hook_PosPlayerForceLoadExt(Engine::ForceLoadingScreenCtx* ctx);
-        static void Hook_MovePlayerToInteriorCell(
-            RE::PlayerCharacter* player,
-            RE::NiPoint3*        pos,
-            RE::NiPoint3*        rot,
-            RE::TESObjectCELL*   cell,
-            bool                 a5,
-            bool                 a6,
-            bool                 a7,
-            bool                 a8,
-            std::uint32_t        a9);
-        static void Hook_MovePlayerToExteriorWorldSpace(
-            RE::PlayerCharacter* player,
-            RE::NiPoint3*        pos,
-            RE::NiPoint3*        rot,
-            RE::TESWorldSpace*   ws,
-            bool                 a5,
-            bool                 a6,
-            bool                 a7,
-            bool                 a8);
-        static void Hook_EndLoadingScreen(bool a1, void* a2, bool a3, float a4, bool a5);
-        static RE::BSEventNotifyControl Hook_LoadScreenPlayerMoved(void* handler, const void* event, void* source);
-        static void Hook_MoveIntSwitchCell(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag);
-        static void HandleMoveIntFloorSnapSetPos(void (*origFn)(RE::Actor*, RE::NiPoint3*, bool), RE::Actor* actor, RE::NiPoint3* pos, bool flag);
-        static void Hook_MoveIntFloorSnapSetPos(RE::Actor* actor, RE::NiPoint3* pos, bool flag);
-        static void Hook_MoveIntFloorSnapSetPos2(RE::Actor* actor, RE::NiPoint3* pos, bool flag);
-        static void Hook_MoveIntUpdateCamera(RE::PlayerCharacter* player);
-        static void Hook_MoveIntResetCamRigidBody(std::uintptr_t cam);
-        static bool Hook_SaveInternal(void* mgr, void* saveFile, std::uint32_t a3, std::uint32_t a4);
-        static void Hook_EvictDestroyCell(void* tes, RE::TESObjectCELL* cell, void* a3);
-        static void Hook_CacheEvictUnload3D(RE::TESObjectCELL* cell);
-
-        using RefMoveToFn = void (*)(RE::TESObjectREFR*, RE::TESObjectREFR*, float, float, float);
-        static void HandleRefMoveTo(RefMoveToFn origFn, RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
-        static void Hook_RefMoveTo1(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
-        static void Hook_RefMoveTo2(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
-        static void Hook_RefMoveToConsole(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
-        static void Hook_RefMoveToTask1(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
-        static void Hook_RefMoveToTask2(RE::TESObjectREFR* self, RE::TESObjectREFR* target, float offX, float offY, float offZ);
+        bool HandlePositionPlayer(RE::PlayerCharacter* player, const REL::THook<bool(RE::PlayerCharacter*)>& original);
+        // What the game does once a door has opened for the player, but without its loading screen where that is possible.
+        // walkThroughCommit: they have walked through a bay that was held open, so it must not be held open again. The game
+        // did not call then, so a mod that hooked the door after this one is left out.
+        void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit);
 
         struct WalkThroughSession
         {
@@ -226,7 +183,6 @@ namespace OSF::Seamless
         bool          m_scopedPreserveAutosave{ true };
         std::uint32_t m_swappedDoorFormId{ 0 };
         bool          m_swappedSkipLoading{ false };
-        bool          m_committingFromWalkThrough{ false };
 
         // In-flight PositionPlayer flags (read from render pump & inner hooks)
         std::atomic<bool>          m_positionPlayerInFlight{ false };
@@ -243,33 +199,5 @@ namespace OSF::Seamless
         double                     m_lastRenderPumpMs{ 0.0 };
 
         std::atomic<std::uint32_t> m_openStroudBayHullFormId{ 0 };
-
-        // Original hook trampolines
-        static inline bool (*s_origDoorActivate)(void*, Engine::DoorActivateParamsView*){ nullptr };
-        static inline void (*s_origHandleOpen)(void*, RE::TESObjectREFR*, RE::TESObjectREFR*){ nullptr };
-        static inline bool (*s_origAnimGraphInstantiate)(void*, void*, void*, void*, void*){ nullptr };
-        static inline void (*s_origSwapTeleportRequest)(void*, Engine::TeleportRequestView*){ nullptr };
-        static inline void (*s_origMainWaitPumpMessages)(){ nullptr };
-        static inline void (*s_origMainUpdateStartLoading)(void*, bool, std::uint32_t, bool, bool){ nullptr };
-        static inline bool (*s_origPositionPlayer1)(RE::PlayerCharacter*){ nullptr };
-        static inline bool (*s_origPositionPlayer2)(RE::PlayerCharacter*){ nullptr };
-        static inline void (*s_origPosPlayerForceLoadExt)(Engine::ForceLoadingScreenCtx*){ nullptr };
-        static inline void (*s_origMoveInterior)(RE::PlayerCharacter*, RE::NiPoint3*, RE::NiPoint3*, RE::TESObjectCELL*, bool, bool, bool, bool, std::uint32_t){ nullptr };
-        static inline void (*s_origMoveExterior)(RE::PlayerCharacter*, RE::NiPoint3*, RE::NiPoint3*, RE::TESWorldSpace*, bool, bool, bool, bool){ nullptr };
-        static inline void (*s_origEndLoadingScreen)(bool, void*, bool, float, bool){ nullptr };
-        static inline RE::BSEventNotifyControl (*s_origLoadScreenPlayerMoved)(void*, const void*, void*){ nullptr };
-        static inline void (*s_origMoveIntSwitchCell)(void*, RE::TESObjectCELL*, RE::NiPoint3*, bool){ nullptr };
-        static inline void (*s_origMoveIntFloorSnapSetPos)(RE::Actor*, RE::NiPoint3*, bool){ nullptr };
-        static inline void (*s_origMoveIntFloorSnapSetPos2)(RE::Actor*, RE::NiPoint3*, bool){ nullptr };
-        static inline void (*s_origMoveIntUpdateCamera)(RE::PlayerCharacter*){ nullptr };
-        static inline void (*s_origMoveIntResetCamRigidBody)(std::uintptr_t){ nullptr };
-        static inline bool (*s_origSaveInternal)(void*, void*, std::uint32_t, std::uint32_t){ nullptr };
-        static inline void (*s_origEvictDestroyCell)(void*, RE::TESObjectCELL*, void*){ nullptr };
-        static inline void (*s_origCacheEvictUnload3D)(RE::TESObjectCELL*){ nullptr };
-        static inline RefMoveToFn s_origRefMoveTo1{ nullptr };
-        static inline RefMoveToFn s_origRefMoveTo2{ nullptr };
-        static inline RefMoveToFn s_origRefMoveToConsole{ nullptr };
-        static inline RefMoveToFn s_origRefMoveToTask1{ nullptr };
-        static inline RefMoveToFn s_origRefMoveToTask2{ nullptr };
     };
 }

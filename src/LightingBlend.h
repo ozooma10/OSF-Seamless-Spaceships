@@ -6,8 +6,7 @@
 // kinds of weather. Sunlight and ambient light are no part of the look and still change at once.
 namespace OSF::Seamless::LightingBlend
 {
-    // Without the hooks the look changes within one frame, as in the game.
-    void InstallHooks();
+    [[nodiscard]] bool AreHooksInstalled();
 
     // The player has just been moved. Continues from the last picture, also when that was still blending.
     void Start();

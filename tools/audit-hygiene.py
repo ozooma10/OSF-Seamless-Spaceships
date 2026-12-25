@@ -123,6 +123,8 @@ def audit_addrlib(repo: Path, id_to_rva: dict[int, int]) -> list[str]:
         warnings.append(f"Found {len(rva_mismatches)} stale RVA comment(s):\n" + "\n".join(rva_mismatches))
 
     hook_counts = {
+        "THook": [],
+        "THookVFT": [],
         "write_call": [],
         "write_branch": [],
         "write_vfunc": [],
@@ -131,6 +133,8 @@ def audit_addrlib(repo: Path, id_to_rva: dict[int, int]) -> list[str]:
         "VirtualProtect": [],
     }
     prim_res = {
+        "THook": re.compile(r"\bREL::THook\s+\w+\{"),
+        "THookVFT": re.compile(r"\bREL::THookVFT\s+\w+\{"),
         "write_call": re.compile(r"\bwrite_call\s*<"),
         "write_branch": re.compile(r"\bwrite_branch\s*<"),
         "write_vfunc": re.compile(r"\bwrite_vfunc\s*\("),

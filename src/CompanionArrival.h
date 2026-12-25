@@ -6,8 +6,7 @@
 // is room for them and the camera looks elsewhere. The game still decides who follows.
 namespace OSF::Seamless::CompanionArrival
 {
-    // Without the hooks companions arrive together with the player, as in the game.
-    void InstallHooks();
+    [[nodiscard]] bool AreHooksInstalled();
 
     // Around the game's PositionPlayer call. Everything here except Forget is for the game thread only.
     class Scope

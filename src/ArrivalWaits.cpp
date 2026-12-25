@@ -73,7 +73,7 @@ namespace OSF::Seamless::ArrivalWaits
         }
 
         // Everything the game is loading. One type per call site, so each keeps the call it replaced.
-        template <int Site>
+        template <std::uint64_t Caller, std::ptrdiff_t Offset>
         struct LoadingWait
         {
             static void Modified(void* loader, std::uint32_t priority)
@@ -84,7 +84,7 @@ namespace OSF::Seamless::ArrivalWaits
                 }
             }
 
-            static inline REL::Relocation<void(void*, std::uint32_t)> Original;
+            static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
         };
 
         // Path searches already under way. The game also updates them every frame, without waiting. Outdoors it comes to
@@ -98,7 +98,7 @@ namespace OSF::Seamless::ArrivalWaits
                 }
             }
 
-            static inline REL::Relocation<void(void*)> Original;
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntPathingWaitCall, Modified };
         };
 
         // The outdoor cells still being attached. The game attaches a little of them every frame, but finishes them all
@@ -116,19 +116,17 @@ namespace OSF::Seamless::ArrivalWaits
                 return Original(queue, finishAll);
             }
 
-            static inline REL::Relocation<bool(void*, bool)> Original;
+            static inline REL::THook Original{ REL::ID(Engine::IDs::TES_UpdateCellQueue), Engine::Offsets::kCellQueueFinishAllCall, Modified };
         };
     }
 
-    void InstallHooks()
+    bool AreHooksInstalled()
     {
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
-        Engine::HookCall<LoadingWait<0>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall1);
-        Engine::HookCall<LoadingWait<1>>(SwitchExteriorGrid, kSwitchExtLoadingWaitCall2);
-        Engine::HookCall<LoadingWait<2>>(MovePlayerToInteriorCell, kMoveIntLoadingWaitCall);
-        Engine::HookCall<PathingWait>(MovePlayerToInteriorCell, kMoveIntPathingWaitCall);
-        Engine::HookCall<OutdoorAttachWait>(TES_UpdateCellQueue, kCellQueueFinishAllCall);
+        return Engine::AreInstalled<
+            LoadingWait<SwitchExteriorGrid, kSwitchExtLoadingWaitCall1>, LoadingWait<SwitchExteriorGrid, kSwitchExtLoadingWaitCall2>,
+            LoadingWait<MovePlayerToInteriorCell, kMoveIntLoadingWaitCall>, PathingWait, OutdoorAttachWait>();
     }
 
     Scope::Scope(bool seamlessShip)

@@ -436,7 +436,7 @@ namespace OSF::Seamless::Engine
         }
         std::uintptr_t vtbl = 0u;
         std::memcpy(&vtbl, reinterpret_cast<const void*>(subObjAddr), sizeof(vtbl));
-        static const auto kExpectedOpenCloseVtbl = REL::ID(IDs::DoorOpenCloseVtable).address();
+        static const auto kExpectedOpenCloseVtbl = RE::VTABLE::TESObjectDOOR[0].address();
         if (vtbl != kExpectedOpenCloseVtbl) {
             return nullptr;
         }

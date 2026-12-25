@@ -8,8 +8,7 @@
 // boarding, the next frame also leaves out the wait for outdoor cells that are still being attached.
 namespace OSF::Seamless::ArrivalWaits
 {
-    // Without the hooks a transition still works, but keeps the game's waits.
-    void InstallHooks();
+    [[nodiscard]] bool AreHooksInstalled();
 
     // Covers one seamless ship transition, around the game's PositionPlayer call. Game thread only.
     class Scope
