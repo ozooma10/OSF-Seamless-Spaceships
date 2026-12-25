@@ -1,4 +1,5 @@
 #include "DoorwayMath.h"
+#include "ShipPolicy.h"
 #include "TestHarness.h"
 
 #include <cmath>
@@ -11,12 +12,10 @@ void TestDoorwayFrameAndSampling()
     // Door bounds from Starfield.esm for Taiyo Ship Bed 200 (ExLg) & Stroud Stability Pro (ExSm)
     const auto taiyoExt = GetShipDoorArchetypeGeometry(0x001721E1u);
     CHECK(taiyoExt.thinAxis == DoorThinAxis::kLocalY);
-    CHECK(!taiyoExt.blacklisted);
     CHECK(Near(taiyoExt.planeOffsetLocal, 0.570f));
 
     const auto stroudExt = GetShipDoorArchetypeGeometry(0x0016C025u);
     CHECK(stroudExt.thinAxis == DoorThinAxis::kLocalX);
-    CHECK(!stroudExt.blacklisted);
     CHECK(Near(stroudExt.planeOffsetLocal, 0.639f));
 
     // Straight-through Taiyo doorway: leaf plane shifts +0.570 m along LocalY (+Y)
@@ -50,16 +49,14 @@ void TestDoorwayFrameAndSampling()
     const auto s2 = SamplePlayerAtDoorA(frame, Vec3{ 0.0f, 0.67f, 0.0f });
     CHECK(Near(s2.signedDist, -0.1f));
 
-    // Vertical hatch archetypes use DoorThinAxis::kLocalZ and remain rejected by horizontal BuildDoorwayFrame
-    const auto ceilArch = GetShipDoorArchetypeGeometry(0x00144F86u);
-    const auto floorArch = GetShipDoorArchetypeGeometry(0x00144F85u);
-    CHECK(ceilArch.blacklisted && ceilArch.thinAxis == DoorThinAxis::kLocalZ);
-    CHECK(floorArch.blacklisted && floorArch.thinAxis == DoorThinAxis::kLocalZ);
-    {
-        DoorEndpoint vertA = epA;
-        vertA.archetype = ceilArch;
-        vertA.archetype.blacklisted = false;  // even if un-blacklisted, kLocalZ must reject horizontal doorway
-        CHECK(!BuildDoorwayFrame(vertA, epB).valid);
+    // Hatches and doors that are not in the table have no doorway, on either side
+    for (const std::uint32_t baseFormId : { 0x00144F86u, 0x00144F85u, 0x00012345u }) {
+        DoorEndpoint noDoorway = epA;
+        noDoorway.archetype = GetShipDoorArchetypeGeometry(baseFormId);
+        CHECK(!BuildDoorwayFrame(noDoorway, epB).valid);
+        noDoorway = epB;
+        noDoorway.archetype = GetShipDoorArchetypeGeometry(baseFormId);
+        CHECK(!BuildDoorwayFrame(epA, noDoorway).valid);
     }
 }
 
@@ -144,13 +141,13 @@ void TestCrossingAtSeam()
         const Vec3 inSeam = seam(0.08f, 0.55f);
         const Vec3 outside = bay.ToWorld(inSeam);
         const float headingOutside = 1.0f;
-        CHECK(EvaluateWalkThroughStep(boarding, outside, 1u, true, 100.0, WalkThroughConfig{}).action == WalkThroughAction::kCommit);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), 1u, true, 100.0, WalkThroughConfig{}).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true, 100.0, WalkThroughConfig{}).action == WalkThroughAction::kCommit);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true, 100.0, WalkThroughConfig{}).action ==
               WalkThroughAction::kWait);
         // Standing in the door frame, between leaf and seam, never has the door shut on them.
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), 1u, true, 60000.0, WalkThroughConfig{}).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true, 60000.0, WalkThroughConfig{}).action ==
               WalkThroughAction::kWait);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-1.70f, 0.0f)), 1u, true, 60000.0, WalkThroughConfig{}).reason ==
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-1.70f, 0.0f)), DoorOpenState::kOpen, true, 60000.0, WalkThroughConfig{}).reason ==
               WalkThroughCancelReason::kTimedOut);
         const auto inside = ComputeContinuousArrival(boarding, outside, Vec3{ 0.0f, 0.0f, headingOutside });
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
@@ -248,30 +245,30 @@ void TestWalkThroughStepAndContinuousArrival()
     CHECK(frame.valid);
 
     // Waiting while standing 1.2 m back from shifted leaf plane (y = 0.57 - 1.2 = -0.63)
-    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, 1u, true, 500.0, cfg);
+    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true, 500.0, cfg);
     CHECK(step.action == WalkThroughAction::kWait);
 
     // Commit when crossing shifted leaf plane (y = 0.58) while open & ready
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, 1u, true, 800.0, cfg);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true, 800.0, cfg);
     CHECK(step.action == WalkThroughAction::kCommit);
 
     // Fail-closed cancel if destination is not ready (e.g. async ship mount failed/timed out)
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, 1u, false, 800.0, cfg);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false, 800.0, cfg);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kDestinationNotReady);
 
     // Cancel if player walks away beyond cancelDistMeters
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, 1u, true, 1200.0, cfg);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, DoorOpenState::kOpen, true, 1200.0, cfg);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
 
     // Cancel if timed out
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, 1u, true, 16000.0, cfg);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kOpen, true, 16000.0, cfg);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kTimedOut);
 
     // External door closure cancels without re-closing
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, 3u, true, 900.0, cfg);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true, 900.0, cfg);
     CHECK(step.action == WalkThroughAction::kCancelKeepDoorState);
     CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
 
@@ -314,9 +311,11 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
 
     // Camera transform across doorway (zero-offset endpoints)
     DoorEndpoint epA{};
+    epA.archetype.thinAxis = DoorThinAxis::kLocalY;
     epA.pos = { 0.0f, 0.0f, 0.0f };
     epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
     DoorEndpoint epB{};
+    epB.archetype.thinAxis = DoorThinAxis::kLocalY;
     epB.pos = { 10.0f, 20.0f, 3.0f };
     epB.interiorSidePoint = { 10.0f, 22.0f, 3.0f };
     const auto frame = BuildDoorwayFrame(epA, epB);
@@ -336,29 +335,29 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
         CHECK(Near(flipped.nBIn.x, 0.0f) && Near(flipped.nBIn.y, -1.0f));
 
         // Right after arrival (y = 20.22, elapsed = 100 ms): must NOT arm or bounce
-        auto ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.22f, 3.0f }, 1u, true, 100.0, false, cfg);
+        auto ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.22f, 3.0f }, DoorOpenState::kOpen, true, 100.0, false, cfg);
         CHECK(!ret.armed && !ret.commit);
 
         // Step clear past 0.45 m into Cell B (y = 20.60): arms without committing
-        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.60f, 3.0f }, 1u, true, 200.0, false, cfg);
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.60f, 3.0f }, DoorOpenState::kOpen, true, 200.0, false, cfg);
         CHECK(ret.armed && !ret.commit);
 
         // Turn around and cross back through open Door B (y = 20.01 <= 0.02): commits reverse crossing!
-        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 1u, true, 1200.0, true, cfg);
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, DoorOpenState::kOpen, true, 1200.0, true, cfg);
         CHECK(ret.armed && ret.commit);
 
         // Closed Door B (state=3) or unready destination must NOT commit
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 3u, true, 1200.0, true, cfg).commit);
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, 1u, false, 1200.0, true, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, DoorOpenState::kClosed, true, 1200.0, true, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 20.01f, 3.0f }, DoorOpenState::kOpen, false, 1200.0, true, cfg).commit);
 
         // Turning straight back crosses too, without ever arming, once it is clearly more than settling
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.95f, 3.0f }, 1u, true, 300.0, false, cfg).commit);
-        CHECK(EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, true, 300.0, false, cfg).commit);
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, false, 300.0, false, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.95f, 3.0f }, DoorOpenState::kOpen, true, 300.0, false, cfg).commit);
+        CHECK(EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, DoorOpenState::kOpen, true, 300.0, false, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, DoorOpenState::kOpen, false, 300.0, false, cfg).commit);
 
         // Nobody turns around that fast: the arrival itself pushed the player back
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, 1u, true, 112.0, false, cfg).commit);
-        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.54f, 3.0f }, 1u, true, 8.0, true, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.88f, 3.0f }, DoorOpenState::kOpen, true, 112.0, false, cfg).commit);
+        CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.54f, 3.0f }, DoorOpenState::kOpen, true, 8.0, true, cfg).commit);
 
         // Lateral continuity on reverse arrival: standing 0.3 m East in Cell B arrives 0.3 m East in Cell A!
         const auto revArr = ComputeContinuousArrival(flipped, Vec3{ 10.3f, 20.00f, 3.0f }, Vec3{ 0.0f, 0.0f, 3.14159f });
@@ -367,7 +366,7 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
         CHECK(Near(revArr.position.z, 0.0f));
 
         // Settling at +0.22 m for >= 600 ms also arms return walk so peeking and stepping back works
-        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.0f, 20.22f, 3.0f }, 1u, true, 700.0, false, cfg);
+        ret = EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.0f, 20.22f, 3.0f }, DoorOpenState::kOpen, true, 700.0, false, cfg);
         CHECK(ret.armed && !ret.commit);
     }
 

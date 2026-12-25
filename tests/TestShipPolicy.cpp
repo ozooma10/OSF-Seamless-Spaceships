@@ -1,6 +1,7 @@
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
+#include <algorithm>
 #include <utility>
 
 using namespace OSF::Seamless;
@@ -208,6 +209,13 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(ClassifyShipDoorGeometry(0x00169FABu) == ShipDoorGeometryClass::kStaticPlugDockingDoor);
     CHECK(ClassifyShipDoorGeometry(0x00144F85u) == ShipDoorGeometryClass::kVerticalLadderHatch);
     CHECK(ClassifyShipDoorGeometry(0x00010825u) == ShipDoorGeometryClass::kStarbornSpecial);
+    CHECK(ClassifyShipDoorGeometry(0x00012345u) == ShipDoorGeometryClass::kUnknown);
+
+    // Each door is listed once, and has a doorway exactly when the player can walk through it
+    for (const auto& type : kShipDoorTypes) {
+        CHECK(std::ranges::count(kShipDoorTypes, type.baseFormId, &ShipDoorType::baseFormId) == 1);
+        CHECK(IsOpenableHorizontalShipDoor(type.baseFormId) == (type.doorway.thinAxis != DoorThinAxis::kNone));
+    }
 
     // Load-time AnimGraph redirect policy
     CHECK(ShouldRedirectShipDoorAnimGraph(0x001721E1u, true, true));

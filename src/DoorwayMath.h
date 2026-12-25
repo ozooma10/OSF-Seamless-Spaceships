@@ -18,18 +18,32 @@ namespace OSF::Seamless
         float z{ 0.0f };
     };
 
+    // What the engine's GetOpenState returns for a door.
+    enum class DoorOpenState : std::uint8_t
+    {
+        kNone = 0,
+        kOpen,
+        kOpening,
+        kClosed,
+        kClosing
+    };
+
+    [[nodiscard]] constexpr bool IsDoorMoving(DoorOpenState state) noexcept
+    {
+        return state == DoorOpenState::kOpening || state == DoorOpenState::kClosing;
+    }
+
+    // The way through a door leads along this axis of its own.
     enum class DoorThinAxis : std::uint8_t
     {
-        kAny = 0,
+        kNone = 0,  // not a doorway to walk through
         kLocalX,
-        kLocalY,
-        kLocalZ
+        kLocalY
     };
 
     struct DoorArchetypeInfo
     {
-        bool         blacklisted{ false };
-        DoorThinAxis thinAxis{ DoorThinAxis::kAny };
+        DoorThinAxis thinAxis{ DoorThinAxis::kNone };
         float        planeOffsetLocal{ 0.0f };
         // Landing bay doors only: from the door to the seam, where the bay's floor ends and the cabin's begins.
         float        seamOffsetLocal{ 0.0f };
@@ -134,16 +148,15 @@ namespace OSF::Seamless
         DoorwaySample sample{};
     };
 
-    [[nodiscard]] float             WrapAnglePi(float radians) noexcept;
-    [[nodiscard]] float             WrapAngle2Pi(float radians) noexcept;
-    [[nodiscard]] Vec2              YawToForward2D(float yawRad) noexcept;
-    [[nodiscard]] float             Forward2DToYaw(Vec2 forward) noexcept;
-    [[nodiscard]] DoorArchetypeInfo GetShipDoorArchetypeGeometry(std::uint32_t baseFormId) noexcept;
-    [[nodiscard]] DoorwayFrame      BuildDoorwayFrame(const DoorEndpoint& doorA, const DoorEndpoint& doorB) noexcept;
+    [[nodiscard]] float         WrapAnglePi(float radians) noexcept;
+    [[nodiscard]] float         WrapAngle2Pi(float radians) noexcept;
+    [[nodiscard]] Vec2          YawToForward2D(float yawRad) noexcept;
+    [[nodiscard]] float         Forward2DToYaw(Vec2 forward) noexcept;
+    [[nodiscard]] DoorwayFrame  BuildDoorwayFrame(const DoorEndpoint& doorA, const DoorEndpoint& doorB) noexcept;
     // Moves both planes to the seam between bay and cabin. A landed ship's cabins use the ship's own coordinates, so its
     // position and heading say where that spot is inside. Leaves the frame alone and returns false when the seam is
     // unknown for this door, or when the two doors do not meet there.
-    [[nodiscard]] bool              MoveFrameToSeam(
+    [[nodiscard]] bool          MoveFrameToSeam(
         DoorwayFrame&       frame,
         const DoorEndpoint& bayDoor,
         Vec3                cabinDoorPos,
@@ -152,14 +165,14 @@ namespace OSF::Seamless
         bool                boarding) noexcept;
     // A bay's floor ends at the seam, and the game already lets the player sink over the last bit of it. Door A has to be
     // the bay door.
-    [[nodiscard]] bool              HasSlippedUnderBayFloor(const DoorwayFrame& frame, Vec3 playerPos) noexcept;
-    [[nodiscard]] DoorwayFrame      FlipDoorwayFrame(const DoorwayFrame& frame) noexcept;
-    [[nodiscard]] DoorwaySample     SamplePlayerAtDoorA(const DoorwayFrame& frame, Vec3 playerPos) noexcept;
+    [[nodiscard]] bool          HasSlippedUnderBayFloor(const DoorwayFrame& frame, Vec3 playerPos) noexcept;
+    [[nodiscard]] DoorwayFrame  FlipDoorwayFrame(const DoorwayFrame& frame) noexcept;
+    [[nodiscard]] DoorwaySample SamplePlayerAtDoorA(const DoorwayFrame& frame, Vec3 playerPos) noexcept;
 
     [[nodiscard]] HorizontalArrivalReturnResult EvaluateArrivalDoorReturnWalk(
         const DoorwayFrame&      flippedFrame,
         Vec3                     playerPos,
-        std::uint8_t             doorBOpenState,
+        DoorOpenState            doorBOpenState,
         bool                     destinationReady,
         double                   elapsedMs,
         bool                     armed,
@@ -168,7 +181,7 @@ namespace OSF::Seamless
     [[nodiscard]] WalkThroughStepResult EvaluateWalkThroughStep(
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
-        std::uint8_t             openState,
+        DoorOpenState            openState,
         bool                     destinationReady,
         double                   elapsedMs,
         const WalkThroughConfig& cfg) noexcept;

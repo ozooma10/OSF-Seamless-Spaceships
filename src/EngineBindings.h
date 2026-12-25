@@ -482,7 +482,7 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out);
     [[nodiscard]] bool                             IsDoorLockedSafe(const RE::TESObjectREFR* doorRef);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
-    [[nodiscard]] std::uint8_t                     GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
+    [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetDoorOpenAnim(RE::TESObjectREFR* doorRef, bool open, bool instant) noexcept;
     bool                                           ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept;

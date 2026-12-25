@@ -12,8 +12,7 @@ namespace OSF::Seamless
         constexpr float kTwoPi = 6.28318530717958647692f;
         constexpr float kMinSidePointDist = 0.15f;
         constexpr float kMaxSidePointDist = 15.0f;
-        constexpr float kMinAxisAlignDot = 0.70f;
-        constexpr float kMinConstrainedAxisAlignDot = 0.50f;
+        constexpr float kMinAxisAlignDot = 0.50f;
         constexpr float kMinExpectedYawDot = 0.50f;
         constexpr float kMaxDoorPitchRollRad = 0.05f;
         constexpr float kMaxDestZDelta = 1.25f;
@@ -57,102 +56,49 @@ namespace OSF::Seamless
             return Vec3{ pos.x + frame.nBIn.x * push, pos.y + frame.nBIn.y * push, pos.z };
         }
 
+        [[nodiscard]] Vec2 ThinAxisOf(const DoorEndpoint& door) noexcept
+        {
+            const Vec2 localY = YawToForward2D(door.rot.z);
+            return door.archetype.thinAxis == DoorThinAxis::kLocalX ? RightOf(localY) : localY;
+        }
+
         [[nodiscard]] Vec3 OffsetAlongThinAxis(const DoorEndpoint& door, float offset) noexcept
         {
-            if (door.archetype.thinAxis == DoorThinAxis::kAny) {
-                return door.pos;
-            }
-            const float c = std::cos(door.rot.z);
-            const float s = std::sin(door.rot.z);
-            const Vec2  axis = (door.archetype.thinAxis == DoorThinAxis::kLocalX) ? Vec2{ c, -s } : Vec2{ s, c };
+            const Vec2 axis = ThinAxisOf(door);
             return Vec3{ door.pos.x + axis.x * offset, door.pos.y + axis.y * offset, door.pos.z };
         }
 
-        [[nodiscard]] bool ComputeSnappedDoorNormal(
-            Vec3         doorPos,
-            float        doorRotZ,
-            Vec3         interiorSidePoint,
-            Vec2&        outNormal,
-            DoorThinAxis thinAxis,
-            bool         hasExpectedOutwardYaw,
-            float        expectedOutwardYaw) noexcept
+        // The direction along the door's thin axis that leads to its own side, or nothing when that does not fit the door.
+        [[nodiscard]] std::optional<Vec2> SnappedDoorNormal(const DoorEndpoint& door, Vec3 doorPos) noexcept
         {
-            outNormal = Vec2{};
-
-            if (!IsFiniteVec3(doorPos) || !IsFiniteVec3(interiorSidePoint) || !std::isfinite(doorRotZ)) {
-                return false;
-            }
-            if (hasExpectedOutwardYaw && !std::isfinite(expectedOutwardYaw)) {
-                hasExpectedOutwardYaw = false;
-            }
-
-            const float dx = interiorSidePoint.x - doorPos.x;
-            const float dy = interiorSidePoint.y - doorPos.y;
+            const bool  hasExpectedYaw = door.hasExpectedOutwardYaw && std::isfinite(door.expectedOutwardYaw);
+            const float dx = door.interiorSidePoint.x - doorPos.x;
+            const float dy = door.interiorSidePoint.y - doorPos.y;
             const float len = std::hypot(dx, dy);
             if (len > kMaxSidePointDist) {
-                return false;
+                return std::nullopt;
             }
 
             Vec2 dir{};
             if (len < kMinSidePointDist) {
-                if (!hasExpectedOutwardYaw) {
-                    return false;
+                if (!hasExpectedYaw) {
+                    return std::nullopt;
                 }
-                dir = YawToForward2D(expectedOutwardYaw);
+                dir = YawToForward2D(door.expectedOutwardYaw);
             } else {
                 dir = Vec2{ dx / len, dy / len };
             }
 
-            const Vec2 localY = YawToForward2D(doorRotZ);
-            const Vec2 localX = RightOf(localY);
-
-            Vec2        candidates[4]{};
-            std::size_t candidateCount = 0;
-            if (thinAxis == DoorThinAxis::kLocalX) {
-                candidates[0] = localX;
-                candidates[1] = Vec2{ -localX.x, -localX.y };
-                candidateCount = 2;
-            } else if (thinAxis == DoorThinAxis::kLocalY) {
-                candidates[0] = localY;
-                candidates[1] = Vec2{ -localY.x, -localY.y };
-                candidateCount = 2;
-            } else {
-                candidates[0] = localX;
-                candidates[1] = Vec2{ -localX.x, -localX.y };
-                candidates[2] = localY;
-                candidates[3] = Vec2{ -localY.x, -localY.y };
-                candidateCount = 4;
+            const Vec2  axis = ThinAxisOf(door);
+            const float dot = Dot2(dir, axis);
+            if (std::fabs(dot) < kMinAxisAlignDot) {
+                return std::nullopt;
             }
-
-            float bestDot = -2.0f;
-            Vec2  bestAxis{};
-            for (std::size_t i = 0; i < candidateCount; ++i) {
-                const float d = Dot2(dir, candidates[i]);
-                if (d > bestDot) {
-                    bestDot = d;
-                    bestAxis = candidates[i];
-                }
+            const Vec2 normal = dot > 0.0f ? axis : Vec2{ -axis.x, -axis.y };
+            if (hasExpectedYaw && Dot2(YawToForward2D(door.expectedOutwardYaw), normal) < -kMinExpectedYawDot) {
+                return std::nullopt;
             }
-
-            const float minDot = (thinAxis == DoorThinAxis::kAny) ? kMinAxisAlignDot : kMinConstrainedAxisAlignDot;
-            if (bestDot < minDot) {
-                return false;
-            }
-
-            if (hasExpectedOutwardYaw) {
-                const Vec2  expectedDir = YawToForward2D(expectedOutwardYaw);
-                const float expectedDot = Dot2(expectedDir, bestAxis);
-                if (thinAxis == DoorThinAxis::kAny) {
-                    if (expectedDot < kMinExpectedYawDot) {
-                        return false;
-                    }
-                } else if (expectedDot < -kMinExpectedYawDot) {
-                    return false;
-                }
-            }
-
-            outNormal = bestAxis;
-            return true;
+            return normal;
         }
     }
 
@@ -197,59 +143,10 @@ namespace OSF::Seamless
         return std::atan2(forward.x, forward.y);
     }
 
-    DoorArchetypeInfo GetShipDoorArchetypeGeometry(std::uint32_t baseFormId) noexcept
-    {
-        switch (baseFormId) {
-        // Horizontal ship landing bay doors & bulkheads (verified Starfield.esm float OBND):
-        // - ExLg (Taiyo Ship Bed 200): width 2.40 m, thin axis LocalY, planeOffset=+0.570 m
-        // - ExSm (Stroud Stability Pro): width 1.71 m, thin axis LocalX, planeOffset=+0.639 m
-        // The two exterior ones are each used by a single bay design, which fixes their distance to the seam.
-        case 0x001721E1u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_LoadExterior
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f, -0.60f, 0.09f };
-        case 0x001FCA00u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_Load
-        case 0x000F009Du:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExLg_Door01_Load
-        case 0x0021A34Fu:  // ShpGenIntPerSmWallMid_ExLg_Door01_Load
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalY, 0.570f };
-
-        case 0x0016C025u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_LoadExterior
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f, -0.20f, 0.01f };
-        case 0x001FCA01u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_Load
-        case 0x000F009Eu:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExSm_Door01_Load
-        case 0x0021A34Eu:  // ShpGenIntPerSmWallMid_ExSm_Door01_Load
-            return DoorArchetypeInfo{ false, DoorThinAxis::kLocalX, 0.639f };
-
-        // Vertical floor/ceiling ladder hatches (thin axis LocalZ; blacklisted for horizontal doorway walk-through)
-        case 0x00144F85u:  // ShipFloorLoadHatch
-        case 0x00144F86u:  // ShipExtDoor_ShipCeilingLoadHatch
-        case 0x00009CF4u:  // ShipDockingHatchCeiling01
-        case 0x00205AA6u:  // ShipDockingHatchFloor
-            return DoorArchetypeInfo{ true, DoorThinAxis::kLocalZ };
-
-        // Blacklisted: lift/legacy hatches, static-plug dockers, Starborn special portals
-        case 0x00051CE8u:  // ShipLDDoorFloor01
-        case 0x0000B7D3u:  // ShipLDMidSock1
-        case 0x00010064u:  // ShipRotoLiftDoor
-        case 0x00169FABu:  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load
-        case 0x0005E82Fu:  // ShpGenIntPerSmWallMid_ExSm_DockingDoor01_Load
-        case 0x00001B9Eu:  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load_AlwaysRed
-        case 0x0003E236u:  // UC01_ExLg_DockingDoor01_Load
-        case 0x00010825u:  // StarbornShipExt_InvisibleDoor01_Load01
-        case 0x003DA141u:  // StarbornShipInt_Door02_Load01
-        case 0x003DA13Fu:  // StarbornShipInt_Door01_Load01
-        case 0x0003EEA7u:  // StarbornTempleDoor_04
-            return DoorArchetypeInfo{ true, DoorThinAxis::kAny };
-
-        default:
-            return DoorArchetypeInfo{};
-        }
-    }
-
     DoorwayFrame BuildDoorwayFrame(const DoorEndpoint& doorA, const DoorEndpoint& doorB) noexcept
     {
         DoorwayFrame frame{};
-        if (doorA.archetype.blacklisted || doorB.archetype.blacklisted ||
-            doorA.archetype.thinAxis == DoorThinAxis::kLocalZ ||
-            doorB.archetype.thinAxis == DoorThinAxis::kLocalZ) {
+        if (doorA.archetype.thinAxis == DoorThinAxis::kNone || doorB.archetype.thinAxis == DoorThinAxis::kNone) {
             return frame;
         }
         if (!IsFiniteVec3(doorA.pos) || !IsFiniteVec3(doorA.rot) || !IsFiniteVec3(doorA.interiorSidePoint) ||
@@ -267,32 +164,24 @@ namespace OSF::Seamless
         const Vec3 shiftedPosA = OffsetAlongThinAxis(doorA, doorA.archetype.planeOffsetLocal);
         const Vec3 shiftedPosB = OffsetAlongThinAxis(doorB, doorB.archetype.planeOffsetLocal);
 
-        Vec2 nAIn{};
-        if (!ComputeSnappedDoorNormal(
-                shiftedPosA, doorA.rot.z, doorA.interiorSidePoint,
-                nAIn, doorA.archetype.thinAxis, doorA.hasExpectedOutwardYaw, doorA.expectedOutwardYaw)) {
+        const auto nAIn = SnappedDoorNormal(doorA, shiftedPosA);
+        const auto nBIn = SnappedDoorNormal(doorB, shiftedPosB);
+        if (!nAIn || !nBIn) {
             return frame;
         }
 
-        Vec2 nBIn{};
-        if (!ComputeSnappedDoorNormal(
-                shiftedPosB, doorB.rot.z, doorB.interiorSidePoint,
-                nBIn, doorB.archetype.thinAxis, doorB.hasExpectedOutwardYaw, doorB.expectedOutwardYaw)) {
-            return frame;
-        }
-
-        const Vec2  nAOut{ -nAIn.x, -nAIn.y };
+        const Vec2  nAOut{ -nAIn->x, -nAIn->y };
         const float yawAOut = Forward2DToYaw(nAOut);
-        const float yawBIn = Forward2DToYaw(nBIn);
+        const float yawBIn = Forward2DToYaw(*nBIn);
 
         frame.valid = true;
         frame.doorAPos = shiftedPosA;
         frame.doorBPos = shiftedPosB;
-        frame.nAIn = nAIn;
+        frame.nAIn = *nAIn;
         frame.nAOut = nAOut;
         frame.rightA = RightOf(nAOut);
-        frame.nBIn = nBIn;
-        frame.rightB = RightOf(nBIn);
+        frame.nBIn = *nBIn;
+        frame.rightB = RightOf(*nBIn);
         frame.deltaYawRad = WrapAnglePi(yawBIn - yawAOut);
         return frame;
     }
@@ -382,7 +271,7 @@ namespace OSF::Seamless
     HorizontalArrivalReturnResult EvaluateArrivalDoorReturnWalk(
         const DoorwayFrame&      flippedFrame,
         Vec3                     playerPos,
-        std::uint8_t             doorBOpenState,
+        DoorOpenState            doorBOpenState,
         bool                     destinationReady,
         double                   elapsedMs,
         bool                     armed,
@@ -395,8 +284,7 @@ namespace OSF::Seamless
         }
         res.sample = SamplePlayerAtDoorA(flippedFrame, playerPos);
 
-        // OpenState: 1=Open, 2=Opening; closed/closing doors cannot be walked back through.
-        if (doorBOpenState != 1u && doorBOpenState != 2u) {
+        if (doorBOpenState != DoorOpenState::kOpen && doorBOpenState != DoorOpenState::kOpening) {
             return res;
         }
 
@@ -422,7 +310,7 @@ namespace OSF::Seamless
     WalkThroughStepResult EvaluateWalkThroughStep(
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
-        std::uint8_t             openState,
+        DoorOpenState            openState,
         bool                     destinationReady,
         double                   elapsedMs,
         const WalkThroughConfig& cfg) noexcept
@@ -430,8 +318,7 @@ namespace OSF::Seamless
         WalkThroughStepResult res{};
         res.sample = SamplePlayerAtDoorA(frame, playerPos);
 
-        // OpenState: 0=None, 1=Open, 2=Opening, 3=Closed, 4=Closing.
-        if (openState == 0u || openState == 3u || openState == 4u) {
+        if (openState != DoorOpenState::kOpen && openState != DoorOpenState::kOpening) {
             res.action = WalkThroughAction::kCancelKeepDoorState;
             res.reason = WalkThroughCancelReason::kDoorClosedByExternal;
             return res;

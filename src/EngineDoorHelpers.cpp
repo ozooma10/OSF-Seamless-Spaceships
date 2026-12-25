@@ -403,12 +403,12 @@ namespace OSF::Seamless::Engine
         return out;
     }
 
-    std::uint8_t GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept
+    DoorOpenState GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept
     {
         if (!g_doorHelpersVerified.load(std::memory_order_acquire) || !doorRef) {
-            return 0u;
+            return DoorOpenState::kNone;
         }
-        using getOpenState_t = std::uint8_t (*)(RE::TESObjectREFR*);
+        using getOpenState_t = DoorOpenState (*)(RE::TESObjectREFR*);
         static REL::Relocation<getOpenState_t> fn{ REL::ID(IDs::DoorGetOpenState) };
         return fn(doorRef);
     }
@@ -448,8 +448,7 @@ namespace OSF::Seamless::Engine
         if (!g_doorHelpersVerified.load(std::memory_order_acquire) || !doorRef) {
             return false;
         }
-        std::uint8_t state = GetDoorOpenState(doorRef);
-        if (state != 2u && state != 4u) {
+        if (!IsDoorMoving(GetDoorOpenState(doorRef))) {
             return false;
         }
         using removeAnim_t = void (*)(RE::TESObjectREFR*);
@@ -457,13 +456,12 @@ namespace OSF::Seamless::Engine
         static REL::Relocation<removeAnim_t> removeAnimFn{ REL::ID(IDs::DoorAnimInProgressRemove) };
         static REL::Relocation<clearFlag_t>  clearOpenFlagFn{ REL::ID(IDs::DoorClearOpenStateFlag) };
 
-        for (int attempt = 0; attempt < 4 && (state == 2u || state == 4u); ++attempt) {
+        for (int attempt = 0; attempt < 4; ++attempt) {
             removeAnimFn(doorRef);
-            state = GetDoorOpenState(doorRef);
-        }
-        if (state != 2u && state != 4u) {
-            clearOpenFlagFn(doorRef, 4u);
-            return true;
+            if (!IsDoorMoving(GetDoorOpenState(doorRef))) {
+                clearOpenFlagFn(doorRef, 4u);
+                return true;
+            }
         }
         return false;
     }
@@ -642,7 +640,7 @@ namespace OSF::Seamless::Engine
         const std::uint32_t linkedBaseId = linkedBase ? linkedBase->GetFormID() : 0u;
 
         auto scaleArchetype = [](DoorArchetypeInfo arch, const RE::TESObjectREFR* ref) noexcept {
-            if (arch.thinAxis != DoorThinAxis::kAny && ref) {
+            if (arch.thinAxis != DoorThinAxis::kNone && ref) {
                 const float sc = std::clamp(ReadRefScale(ref), 0.25f, 4.0f);
                 if (std::fabs(sc - 1.0f) > 0.01f) {
                     arch.planeOffsetLocal *= sc;

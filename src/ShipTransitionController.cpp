@@ -145,11 +145,11 @@ namespace OSF::Seamless
                 return;
             }
             g_passableRefs.Remove(doorRef->GetFormID());
-            const std::uint8_t st = Engine::GetDoorOpenState(doorRef);
-            if (st == 2u || st == 4u) {
+            const auto state = Engine::GetDoorOpenState(doorRef);
+            if (IsDoorMoving(state)) {
                 (void)Engine::ClearDoorAnimInProgress(doorRef);
             }
-            if (st == 1u || st == 2u || instant) {
+            if (state == DoorOpenState::kOpen || state == DoorOpenState::kOpening || instant) {
                 (void)Engine::SetDoorOpenAnim(doorRef, false, instant);
                 if (playSfx) {
                     (void)Engine::PlayDoorCloseSound(doorRef);
@@ -603,8 +603,8 @@ namespace OSF::Seamless
                 info.doorFormId, linkedDoorId, wtCtx.shipFormId);
         }
 
-        const std::uint8_t curState = Engine::GetDoorOpenState(doorRef);
-        if (curState == 3u || curState == 4u) {
+        const auto curState = Engine::GetDoorOpenState(doorRef);
+        if (curState == DoorOpenState::kClosed || curState == DoorOpenState::kClosing) {
             if (!Engine::SetDoorOpenAnim(doorRef, true, false)) {
                 LogBayHoldSkip(info, "DoorWouldNotOpen");
                 return false;
@@ -777,9 +777,9 @@ namespace OSF::Seamless
                     ? (inspected && snap.destWorldSpaceFormId != 0u)
                     : (inspected && (shipSubMounted || shipSubPending));
 
-            const std::uint8_t openState = doorRef ? Engine::GetDoorOpenState(doorRef) : 0u;
-            const auto         pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
-            WalkThroughConfig  wtCfg = cfg.walkThrough;
+            const auto        openState = doorRef ? Engine::GetDoorOpenState(doorRef) : DoorOpenState::kNone;
+            const auto        pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
+            WalkThroughConfig wtCfg = cfg.walkThrough;
             if (cfg.ship.keepBayOpenWhileNearShip) {
                 wtCfg.cancelDistMeters = (std::max)(wtCfg.cancelDistMeters, cfg.ship.bayKeepOpenRadiusMeters);
                 wtCfg.timeoutMs = 1e9;
@@ -876,8 +876,7 @@ namespace OSF::Seamless
                 snap.doorFormId, "bay walk-through cancel", true);
         }
         if (doorToClose) {
-            const std::uint8_t stBefore = Engine::GetDoorOpenState(doorToClose);
-            if (stBefore == 2u) {
+            if (Engine::GetDoorOpenState(doorToClose) == DoorOpenState::kOpening) {
                 (void)Engine::ClearDoorAnimInProgress(doorToClose);
                 std::scoped_lock lock{ m_stateMutex };
                 m_suppressedStaleHandleOpenDoorId = doorToClose->GetFormID();
@@ -1021,8 +1020,8 @@ namespace OSF::Seamless
                          ? (revInfo.destCell != nullptr && Engine::CellHasMountedSubScene(revInfo.destCell))
                          : (snap.partnerWorldSpaceFormId != 0u));
 
-                const std::uint8_t openState = Engine::GetDoorOpenState(doorBRef);
-                const auto         ret = EvaluateArrivalDoorReturnWalk(
+                const auto openState = Engine::GetDoorOpenState(doorBRef);
+                const auto ret = EvaluateArrivalDoorReturnWalk(
                     snap.flippedFrame,
                     Vec3{ pPos.x, pPos.y, pPos.z },
                     openState,
@@ -1323,8 +1322,7 @@ namespace OSF::Seamless
                 if (detachShip) {
                     (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
                 }
-                const std::uint8_t stBefore = Engine::GetDoorOpenState(doorRef);
-                if (wasDoorA && stBefore == 2u) {
+                if (wasDoorA && Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
                     (void)Engine::ClearDoorAnimInProgress(doorRef);
                     std::scoped_lock lock{ ctrl.m_stateMutex };
                     ctrl.m_suppressedStaleHandleOpenDoorId = doorId;
@@ -1337,9 +1335,9 @@ namespace OSF::Seamless
 
         const bool activated = s_origDoorActivate(doorBase, params);
 
-        // 3. Early OPEN_HOLD on horizontal landing bay doors when Activate launches async open (state == 2).
+        // 3. Early OPEN_HOLD on horizontal landing bay doors when Activate has them start to open.
         if (activated && doorRef && player && activator == player &&
-            Engine::GetDoorOpenState(doorRef) == 2u) {
+            Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
             bool busy = false;
             {
                 std::scoped_lock lock{ ctrl.m_stateMutex };

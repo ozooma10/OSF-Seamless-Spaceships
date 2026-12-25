@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DoorwayMath.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -476,50 +478,74 @@ namespace OSF::Seamless
         kStarbornSpecial
     };
 
-    [[nodiscard]] constexpr ShipDoorGeometryClass ClassifyShipDoorGeometry(std::uint32_t baseFormId) noexcept
+    struct ShipDoorType
     {
-        switch (baseFormId) {
+        std::uint32_t         baseFormId{ 0 };
+        ShipDoorGeometryClass geometry{ ShipDoorGeometryClass::kUnknown };
+        DoorArchetypeInfo     doorway{};  // only for doors the player can walk through
+    };
+
+    // The leaves of the openable doors, from their bounds in Starfield.esm: ExLg (Taiyo Ship Bed 200) is 2.40 m wide and
+    // ExSm (Stroud Stability Pro) 1.71 m.
+    inline constexpr DoorArchetypeInfo kExLgDoorway{ .thinAxis = DoorThinAxis::kLocalY, .planeOffsetLocal = 0.570f };
+    inline constexpr DoorArchetypeInfo kExSmDoorway{ .thinAxis = DoorThinAxis::kLocalX, .planeOffsetLocal = 0.639f };
+    // The two exterior ones are each used by a single bay design, which fixes their distance to the seam.
+    inline constexpr DoorArchetypeInfo kExLgBayDoorway{
+        .thinAxis = DoorThinAxis::kLocalY, .planeOffsetLocal = 0.570f, .seamOffsetLocal = -0.60f, .seamFloorLocal = 0.09f
+    };
+    inline constexpr DoorArchetypeInfo kExSmBayDoorway{
+        .thinAxis = DoorThinAxis::kLocalX, .planeOffsetLocal = 0.639f, .seamOffsetLocal = -0.20f, .seamFloorLocal = 0.01f
+    };
+
+    inline constexpr auto kShipDoorTypes = std::to_array<ShipDoorType>({
         // Horizontal landing bays: Taiyo Ship Bed 200 Fore/Aft, Stroud Stability Pro Port/Stbd, ship exterior bulkheads
-        case 0x001721E1u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_LoadExterior
-        case 0x001FCA00u:  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_Load
-        case 0x0016C025u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_LoadExterior
-        case 0x001FCA01u:  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_Load
-        case 0x000F009Du:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExLg_Door01_Load
-        case 0x000F009Eu:  // ShipExtDoor_ShpGenIntPerSmWallMid_ExSm_Door01_Load
-            return ShipDoorGeometryClass::kHorizontalLandingBay;
+        { 0x001721E1u, ShipDoorGeometryClass::kHorizontalLandingBay, kExLgBayDoorway },  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_LoadExterior
+        { 0x001FCA00u, ShipDoorGeometryClass::kHorizontalLandingBay, kExLgDoorway },     // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_Load
+        { 0x0016C025u, ShipDoorGeometryClass::kHorizontalLandingBay, kExSmBayDoorway },  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_LoadExterior
+        { 0x001FCA01u, ShipDoorGeometryClass::kHorizontalLandingBay, kExSmDoorway },     // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_Load
+        { 0x000F009Du, ShipDoorGeometryClass::kHorizontalLandingBay, kExLgDoorway },     // ShipExtDoor_ShpGenIntPerSmWallMid_ExLg_Door01_Load
+        { 0x000F009Eu, ShipDoorGeometryClass::kHorizontalLandingBay, kExSmDoorway },     // ShipExtDoor_ShpGenIntPerSmWallMid_ExSm_Door01_Load
 
         // Openable horizontal ship bulkheads
-        case 0x0021A34Fu:  // ShpGenIntPerSmWallMid_ExLg_Door01_Load
-        case 0x0021A34Eu:  // ShpGenIntPerSmWallMid_ExSm_Door01_Load
-            return ShipDoorGeometryClass::kHorizontalOpenableBulkhead;
+        { 0x0021A34Fu, ShipDoorGeometryClass::kHorizontalOpenableBulkhead, kExLgDoorway },  // ShpGenIntPerSmWallMid_ExLg_Door01_Load
+        { 0x0021A34Eu, ShipDoorGeometryClass::kHorizontalOpenableBulkhead, kExSmDoorway },  // ShpGenIntPerSmWallMid_ExSm_Door01_Load
 
         // Docking doors in walls. They only unlatch, and there is solid wall right behind them.
-        case 0x00169FABu:  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load
-        case 0x0005E82Fu:  // ShpGenIntPerSmWallMid_ExSm_DockingDoor01_Load
-        case 0x00001B9Eu:  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load_AlwaysRed
-        case 0x0003E236u:  // UC01_ExLg_DockingDoor01_Load
-            return ShipDoorGeometryClass::kStaticPlugDockingDoor;
+        { 0x00169FABu, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load
+        { 0x0005E82Fu, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // ShpGenIntPerSmWallMid_ExSm_DockingDoor01_Load
+        { 0x00001B9Eu, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // ShpGenIntPerSmWallMid_ExLg_DockingDoor01_Load_AlwaysRed
+        { 0x0003E236u, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // UC01_ExLg_DockingDoor01_Load
 
         // Vertical floor/ceiling ladder hatches (Nova NG-6, Deimos 120LD, Hope 4, top/bottom dockers)
-        case 0x00144F85u:  // ShipFloorLoadHatch
-        case 0x00144F86u:  // ShipExtDoor_ShipCeilingLoadHatch
-        case 0x00009CF4u:  // ShipDockingHatchCeiling01
-        case 0x00205AA6u:  // ShipDockingHatchFloor
-        case 0x00051CE8u:  // ShipLDDoorFloor01
-        case 0x0000B7D3u:  // ShipLDMidSock1
-        case 0x00010064u:  // ShipRotoLiftDoor
-            return ShipDoorGeometryClass::kVerticalLadderHatch;
+        { 0x00144F85u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipFloorLoadHatch
+        { 0x00144F86u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipExtDoor_ShipCeilingLoadHatch
+        { 0x00009CF4u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipDockingHatchCeiling01
+        { 0x00205AA6u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipDockingHatchFloor
+        { 0x00051CE8u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipLDDoorFloor01
+        { 0x0000B7D3u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipLDMidSock1
+        { 0x00010064u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipRotoLiftDoor
 
         // Starborn invisible / special portals
-        case 0x00010825u:  // StarbornShipExt_InvisibleDoor01_Load01
-        case 0x003DA141u:  // StarbornShipInt_Door02_Load01
-        case 0x003DA13Fu:  // StarbornShipInt_Door01_Load01
-        case 0x0003EEA7u:  // StarbornTempleDoor_04
-            return ShipDoorGeometryClass::kStarbornSpecial;
+        { 0x00010825u, ShipDoorGeometryClass::kStarbornSpecial },  // StarbornShipExt_InvisibleDoor01_Load01
+        { 0x003DA141u, ShipDoorGeometryClass::kStarbornSpecial },  // StarbornShipInt_Door02_Load01
+        { 0x003DA13Fu, ShipDoorGeometryClass::kStarbornSpecial },  // StarbornShipInt_Door01_Load01
+        { 0x0003EEA7u, ShipDoorGeometryClass::kStarbornSpecial },  // StarbornTempleDoor_04
+    });
 
-        default:
-            return ShipDoorGeometryClass::kUnknown;
-        }
+    [[nodiscard]] constexpr ShipDoorType FindShipDoorType(std::uint32_t baseFormId) noexcept
+    {
+        const auto found = std::ranges::find(kShipDoorTypes, baseFormId, &ShipDoorType::baseFormId);
+        return found != kShipDoorTypes.end() ? *found : ShipDoorType{};
+    }
+
+    [[nodiscard]] constexpr ShipDoorGeometryClass ClassifyShipDoorGeometry(std::uint32_t baseFormId) noexcept
+    {
+        return FindShipDoorType(baseFormId).geometry;
+    }
+
+    [[nodiscard]] constexpr DoorArchetypeInfo GetShipDoorArchetypeGeometry(std::uint32_t baseFormId) noexcept
+    {
+        return FindShipDoorType(baseFormId).doorway;
     }
 
     [[nodiscard]] constexpr bool IsOpenableHorizontalShipDoor(std::uint32_t baseFormId) noexcept
