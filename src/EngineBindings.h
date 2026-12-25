@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <typeinfo>
 #include <vector>
 
 namespace OSF::Seamless::Engine
@@ -284,12 +285,25 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool   ProbeReadable(std::uintptr_t addr, std::size_t size) noexcept;  // fast hot-path SEH probe
     [[nodiscard]] double NowMs() noexcept;
 
+    // THook also takes jumps and indirect calls. Every place this mod patches is a plain call (0xE8), or a table slot, so
+    // anything else means that the game's code has moved.
+    template <class Hook>
+    [[nodiscard]] bool IsInstalled()
+    {
+        const auto type = Hook::Original.GetType();
+        if (Hook::Original.GetEnabled() && (type == REL::EHookType::CALL5 || type == REL::EHookType::VFT)) {
+            return true;
+        }
+        REX::ERROR("[Hook] No call to replace for {}", typeid(Hook).name());
+        return false;
+    }
+
     // Whether SFSE::Init has put in all of these hooks. One that is made from a template only exists once something names it,
     // so leaving it out here leaves it out of the game as well, without an error.
     template <class... Hook>
     [[nodiscard]] bool AreInstalled()
     {
-        return (Hook::Original.GetEnabled() && ...);
+        return (IsInstalled<Hook>() && ...);
     }
 
     [[nodiscard]] std::uint64_t QueryAvailablePhysicalMemoryMB() noexcept;
