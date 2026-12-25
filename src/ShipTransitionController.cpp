@@ -809,11 +809,12 @@ namespace OSF::Seamless
             }
 
             // 1. Bidirectional walk-through: walking back across an open arrival Door B commits seamlessly!
+            // In a fight it still has to commit, and GoThroughDoor then leaves the door to the game's own loading screen.
+            // Without that nothing takes the player, and there is no floor behind the doorway.
             if (doorBRef && !doorBRef->IsDisabled() && !doorBRef->IsDeleted() &&
                 snap.flippedFrame.valid &&
                 cfg.enabled && cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough &&
-                !player->IsDead() && !Engine::IsPlayerInCombat(player) && !Engine::IsPlayerInDialogue() &&
-                !Engine::IsPlayerInSpaceCombatSafe()) {
+                !player->IsDead()) {
                 Engine::DoorInfo revInfo{};
                 const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
                 const bool       revIsBoard = snap.isExterior;
