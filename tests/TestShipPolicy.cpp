@@ -310,6 +310,7 @@ void TestApproachPreMountAndHysteresis()
     CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
     // The engine mounts docked interiors itself, so those are never taken over
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;
+    in.destIsStarstation = true;
     CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kAlreadyMounted);
     in.destAlreadyMounted = false;
 
@@ -318,11 +319,18 @@ void TestApproachPreMountAndHysteresis()
     CHECK(!ShouldWaitForMountBeforeDetach(true, 1400.0));
     CHECK(!ShouldWaitForMountBeforeDetach(false, kMaxMountWaitMs));
 
-    // Docked partner accepts 45 m trigger radius & any door base
+    // Docked starstation accepts 45 m trigger radius & any door base
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;
     in.doorBaseFormId = 0x00169FABu;
     in.distMeters = 40.0f;
     in.availPhysMB = 8192u;
+    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
+
+    // Any other docked ship stays unloaded, whatever the distance. Going back to the home ship does not depend on it.
+    in.destIsStarstation = false;
+    in.distMeters = 1.0f;
+    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kNotStarstation);
+    in.kind = ShipApproachPreMountKind::kDockedReturnHome;
     CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
 
     // Walk-away hysteresis: with keepBayOpenWhileNearShip=true (30 m + 4 m = 34 m), holds at 30 m and cancels at 35 m

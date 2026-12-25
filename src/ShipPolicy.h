@@ -706,6 +706,7 @@ namespace OSF::Seamless
         kUnsupportedBayDoor,
         kDoorLocked,
         kDestNotSpaceshipInterior,
+        kNotStarstation,
         kOutOfTriggerRadius,
         kLowMemory,
         kAlreadyMounted
@@ -732,6 +733,8 @@ namespace OSF::Seamless
             return "DoorLocked";
         case ShipApproachRejectReason::kDestNotSpaceshipInterior:
             return "DestNotSpaceshipInterior";
+        case ShipApproachRejectReason::kNotStarstation:
+            return "NotStarstation";
         case ShipApproachRejectReason::kOutOfTriggerRadius:
             return "OutOfTriggerRadius";
         case ShipApproachRejectReason::kLowMemory:
@@ -753,6 +756,7 @@ namespace OSF::Seamless
         std::uint32_t            doorBaseFormId{ 0 };
         bool                     doorLocked{ false };
         bool                     destIsSpaceshipInterior{ false };
+        bool                     destIsStarstation{ false };
         bool                     destAlreadyMounted{ false };
         float                    distMeters{ 999.0f };
         std::uint64_t            availPhysMB{ 0 };
@@ -835,6 +839,11 @@ namespace OSF::Seamless
         }
         if (!input.destIsSpaceshipInterior) {
             return { false, ShipApproachRejectReason::kDestNotSpaceshipInterior };
+        }
+        // To the quests for boarding a ship, its cockpit loading means that the player has come aboard: they sound the
+        // alarm and send the crew after the player. So that has to wait until the player goes through the door.
+        if (input.kind == ShipApproachPreMountKind::kDockedBoardPartner && !input.destIsStarstation) {
+            return { false, ShipApproachRejectReason::kNotStarstation };
         }
         // The engine mounts docked interiors itself, but never a landed ship's while the player is outside. One found
         // mounted there was left behind by an unload that came while it was still streaming in.

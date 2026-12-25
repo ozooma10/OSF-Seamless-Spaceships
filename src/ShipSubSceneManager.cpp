@@ -1147,6 +1147,7 @@ namespace OSF::Seamless
             in.doorBaseFormId = doorInfo.baseFormId;
             in.doorLocked = doorInfo.isLocked;
             in.destIsSpaceshipInterior = (doorInfo.destCellKind == InteriorCellKind::kSpaceshipInterior);
+            in.destIsStarstation = Engine::IsStarstation(*targetShip);
             in.destAlreadyMounted = Engine::CellHasMountedSubScene(doorInfo.destCell);
             in.distMeters = distMeters;
             in.availPhysMB = Engine::QueryAvailablePhysicalMemoryMB();

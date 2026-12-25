@@ -427,6 +427,7 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool               IsSpaceshipRefLanded(const RE::TESObjectREFR* shipRef) noexcept;
     [[nodiscard]] bool               IsSpaceshipRefDocked(const RE::TESObjectREFR* shipRef) noexcept;
     [[nodiscard]] RE::TESObjectREFR* GetDockedPartnerShipRef(const RE::TESObjectREFR* shipRef) noexcept;
+    [[nodiscard]] bool               IsStarstation(RE::TESObjectREFR& ship);
     [[nodiscard]] bool               IsRefInSpace(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt = true) noexcept;
     [[nodiscard]] RE::TESObjectREFR* GetActorSpaceshipRef(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt = true) noexcept;
     [[nodiscard]] std::uint32_t      LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept;

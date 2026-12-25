@@ -68,6 +68,14 @@ namespace OSF::Seamless::Engine
         return fn(shipRef);
     }
 
+    bool IsStarstation(RE::TESObjectREFR& ship)
+    {
+        constexpr RE::TESFormID kIsStarstation = 0x003402A3;  // what the game's own docking script goes by
+
+        auto* const keyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kIsStarstation);
+        return keyword && ship.HasKeyword(keyword);
+    }
+
     bool IsRefInSpace(const RE::TESObjectREFR* ref, bool includeRuntimeShipInt) noexcept
     {
         if (!ref) {
