@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <utility>
 
 namespace OSF::Seamless
@@ -95,15 +96,9 @@ namespace OSF::Seamless
             });
         }
 
-        [[nodiscard]] constexpr bool IsApproachPreMountMode(ShipSubSceneManager::ManagedSubSceneMode mode) noexcept
-        {
-            return mode == ShipSubSceneManager::ManagedSubSceneMode::kApproachLandedVerticalBay ||
-                   mode == ShipSubSceneManager::ManagedSubSceneMode::kApproachLandedHorizontalBay ||
-                   mode == ShipSubSceneManager::ManagedSubSceneMode::kApproachDockedBoardPartner ||
-                   mode == ShipSubSceneManager::ManagedSubSceneMode::kApproachDockedReturnHome;
-        }
-
-        [[nodiscard]] constexpr const char* ManagedModeName(ShipSubSceneManager::ManagedSubSceneMode mode) noexcept
+        [[nodiscard]] std::string ManagedModeName(
+            ShipSubSceneManager::ManagedSubSceneMode mode,
+            ShipApproachPreMountKind                 approachKind)
         {
             switch (mode) {
             case ShipSubSceneManager::ManagedSubSceneMode::kNone:
@@ -112,14 +107,8 @@ namespace OSF::Seamless
                 return "PreMountedForBoard";
             case ShipSubSceneManager::ManagedSubSceneMode::kRetainedForReturnBay:
                 return "RetainedForReturnBay";
-            case ShipSubSceneManager::ManagedSubSceneMode::kApproachLandedVerticalBay:
-                return "ApproachLandedVerticalBay";
-            case ShipSubSceneManager::ManagedSubSceneMode::kApproachLandedHorizontalBay:
-                return "ApproachLandedHorizontalBay";
-            case ShipSubSceneManager::ManagedSubSceneMode::kApproachDockedBoardPartner:
-                return "ApproachDockedBoardPartner";
-            case ShipSubSceneManager::ManagedSubSceneMode::kApproachDockedReturnHome:
-                return "ApproachDockedReturnHome";
+            case ShipSubSceneManager::ManagedSubSceneMode::kApproach:
+                return std::string{ "Approach" }.append(ToString(approachKind));
             }
             return "Unknown";
         }
@@ -617,12 +606,14 @@ namespace OSF::Seamless
         }
 
         if (Engine::CellHasMountedSubScene(shipInteriorCell)) {
-            ManagedSubSceneMode prevMode = ManagedSubSceneMode::kNone;
-            bool                promoted = false;
+            ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
+            ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
+            bool                     promoted = false;
             {
                 std::scoped_lock lock{ m_managedMutex };
                 if (m_managedShipHandle == shipHandle) {
                     prevMode = m_managedMode;
+                    prevKind = m_managedApproachKind;
                     promoted = (prevMode != ManagedSubSceneMode::kPreMountedForBoard);
                     m_managedMode = ManagedSubSceneMode::kPreMountedForBoard;
                     m_managedApproachKind = ShipApproachPreMountKind::kNone;
@@ -634,7 +625,7 @@ namespace OSF::Seamless
             }
             if (promoted) {
                 REX::INFO("[Ship] Bay PROMOTE_PREMOUNT prevMode={} ship=0x{:08X} cell=0x{:08X}",
-                    ManagedModeName(prevMode), shipFormId, cellId);
+                    ManagedModeName(prevMode, prevKind), shipFormId, cellId);
             } else {
                 REX::INFO("[Ship] Bay PREMOUNT_REUSE ship=0x{:08X} cell=0x{:08X}", shipFormId, cellId);
             }
@@ -761,7 +752,7 @@ namespace OSF::Seamless
                                 (m_managedMode == ManagedSubSceneMode::kPreMountedForBoard ||
                                  m_managedMode == ManagedSubSceneMode::kRetainedForReturnBay)) {
                                 ClearDeferExitTrackingLocked();
-                                m_managedMode = ManagedSubSceneMode::kApproachLandedHorizontalBay;
+                                m_managedMode = ManagedSubSceneMode::kApproach;
                                 m_managedApproachKind = ShipApproachPreMountKind::kLandedHorizontalBay;
                                 m_managedApproachDoorFormId = doorFormId;
                                 m_managedMountedMs = Engine::NowMs();
@@ -773,7 +764,7 @@ namespace OSF::Seamless
                             m_cachedLandedDoorCellId = homeShip->parentCell ? homeShip->parentCell->GetFormID() : 0u;
                             m_cachedLandedDoorFormId = doorFormId;
                             REX::INFO("[Ship] DEMOTE_TO_APPROACH prevMode={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m reason='{}'",
-                                ManagedModeName(curMode), curShipId, curCellId, doorFormId, distMeters, reason ? reason : "");
+                                ManagedModeName(curMode, ShipApproachPreMountKind::kNone), curShipId, curCellId, doorFormId, distMeters, reason ? reason : "");
                             return false;
                         }
                     }
@@ -823,7 +814,7 @@ namespace OSF::Seamless
             shipId = m_managedShipFormId;
             ClearManagedTrackingLocked();
         }
-        if (IsApproachPreMountMode(prevMode)) {
+        if (prevMode == ManagedSubSceneMode::kApproach) {
             REX::INFO("[Ship] Approach ownership handed to engine kind={} ship=0x{:08X} cell=0x{:08X}",
                 ToString(prevKind), shipId, shipCellFormId);
         } else {
@@ -855,10 +846,11 @@ namespace OSF::Seamless
 
     bool ShipSubSceneManager::DetachManagedSubSceneIfNeeded(const char* reason)
     {
-        std::uint32_t       handle = 0u;
-        std::uint32_t       shipId = 0u;
-        std::uint32_t       cellId = 0u;
-        ManagedSubSceneMode prevMode = ManagedSubSceneMode::kNone;
+        std::uint32_t            handle = 0u;
+        std::uint32_t            shipId = 0u;
+        std::uint32_t            cellId = 0u;
+        ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
+        ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
         {
             std::scoped_lock lock{ m_managedMutex };
             ClearDeferExitTrackingLocked();
@@ -869,6 +861,7 @@ namespace OSF::Seamless
             shipId = m_managedShipFormId;
             cellId = m_managedShipCellFormId;
             prevMode = m_managedMode;
+            prevKind = m_managedApproachKind;
             ClearManagedTrackingLocked();
         }
 
@@ -884,7 +877,7 @@ namespace OSF::Seamless
         const bool   ok = Engine::DetachSpaceshipInteriorCellByHandle(handle);
         const double dt = Engine::NowMs() - t0;
         REX::INFO("[Ship] DETACH_MANAGED mode={} ship=0x{:08X} cell=0x{:08X} ok={} ms={:.2f} reason='{}'",
-            ManagedModeName(prevMode), shipId, cellId, ok, dt, reason ? reason : "");
+            ManagedModeName(prevMode, prevKind), shipId, cellId, ok, dt, reason ? reason : "");
         return ok;
     }
 
@@ -903,17 +896,32 @@ namespace OSF::Seamless
         return m_managedShipHandle != 0u && m_managedShipCellFormId == cellFormId;
     }
 
-    void ShipSubSceneManager::ArmForDoorTransition(ArmedKind kind, double nowMs) noexcept
+    void ShipSubSceneManager::ArmTransition(ShipTransitionDirection direction, double nowMs) noexcept
     {
         m_armedMs.store(nowMs, std::memory_order_relaxed);
-        m_armedKind.store(kind, std::memory_order_release);
+        m_armedDirection.store(direction, std::memory_order_release);
+        if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
+            Engine::WriteGlobalSkipLoadingScreen(1u);
+        }
     }
 
-    bool ShipSubSceneManager::ConsumeArmedForPositionPlayer(ArmedKind& outKind) noexcept
+    ShipTransitionDirection ShipSubSceneManager::TakeArmedTransition() noexcept
     {
-        outKind = m_armedKind.exchange(ArmedKind::kNone, std::memory_order_acq_rel);
+        const auto direction = m_armedDirection.exchange(ShipTransitionDirection::kNone, std::memory_order_acq_rel);
         m_armedMs.store(0.0, std::memory_order_relaxed);
-        return outKind != ArmedKind::kNone;
+        return direction;
+    }
+
+    void ShipSubSceneManager::ArmCockpitTransition(
+        Engine::TeleportRequestView& request,
+        ShipTransitionDirection      direction,
+        bool                         preserveTravelAutosave) noexcept
+    {
+        request.skipLoadingScreen = 1u;
+        if (preserveTravelAutosave && request.allowTravelAutosave == 0u) {
+            request.allowTravelAutosave = 1u;
+        }
+        ArmTransition(direction, Engine::NowMs());
     }
 
     bool ShipSubSceneManager::IsScopedDockedCockpitActive(
@@ -983,8 +991,7 @@ namespace OSF::Seamless
     void ShipSubSceneManager::OnWorldTeardown(double nowMs, const char* reason)
     {
         m_lastWorldTeardownMs = nowMs;
-        m_armedKind.store(ArmedKind::kNone, std::memory_order_release);
-        m_armedMs.store(0.0, std::memory_order_relaxed);
+        (void)TakeArmedTransition();
         m_cachedLandedDoorFormId = 0u;
         m_cachedDockedDoorFormId = 0u;
 
@@ -1013,11 +1020,10 @@ namespace OSF::Seamless
         }
 
         // Expire stale armed transition (> 2.5 s without PositionPlayer)
-        if (m_armedKind.load(std::memory_order_acquire) != ArmedKind::kNone) {
+        if (m_armedDirection.load(std::memory_order_acquire) != ShipTransitionDirection::kNone) {
             const double armedAt = m_armedMs.load(std::memory_order_relaxed);
             if (armedAt > 0.0 && (nowMs - armedAt) > 2500.0) {
-                m_armedKind.store(ArmedKind::kNone, std::memory_order_release);
-                m_armedMs.store(0.0, std::memory_order_relaxed);
+                (void)TakeArmedTransition();
                 if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() != 0u) {
                     Engine::WriteGlobalSkipLoadingScreen(0u);
                 }
@@ -1086,7 +1092,7 @@ namespace OSF::Seamless
             curMountedMs = m_managedMountedMs;
         }
 
-        if (IsApproachPreMountMode(curMode)) {
+        if (curMode == ManagedSubSceneMode::kApproach) {
             const bool playerInsideManaged =
                 (player != nullptr && player->parentCell != nullptr && player->parentCell->GetFormID() == curCellId);
             if (playerInsideManaged) {
@@ -1244,15 +1250,7 @@ namespace OSF::Seamless
 
             {
                 std::scoped_lock lock{ m_managedMutex };
-                if (kind == ShipApproachPreMountKind::kLandedVerticalBay) {
-                    m_managedMode = ManagedSubSceneMode::kApproachLandedVerticalBay;
-                } else if (kind == ShipApproachPreMountKind::kLandedHorizontalBay) {
-                    m_managedMode = ManagedSubSceneMode::kApproachLandedHorizontalBay;
-                } else if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
-                    m_managedMode = ManagedSubSceneMode::kApproachDockedBoardPartner;
-                } else {
-                    m_managedMode = ManagedSubSceneMode::kApproachDockedReturnHome;
-                }
+                m_managedMode = ManagedSubSceneMode::kApproach;
                 m_managedApproachKind = kind;
                 m_managedShipHandle = targetHandle;
                 m_managedShipFormId = targetShip->GetFormID();
@@ -1525,14 +1523,7 @@ namespace OSF::Seamless
                 const auto ctx = self.EvaluateLiveLandedProbe(
                     ShipTransitionDirection::kBoardCockpit, player, nullptr, localReq);
                 if (ctx.result.eligible) {
-                    localReq->skipLoadingScreen = 1u;
-                    if (cfg.preserveTravelAutosave && localReq->allowTravelAutosave == 0u) {
-                        localReq->allowTravelAutosave = 1u;
-                    }
-                    self.ArmForDoorTransition(ArmedKind::kLandedCockpitBoard, Engine::NowMs());
-                    if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
-                        Engine::WriteGlobalSkipLoadingScreen(1u);
-                    }
+                    self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit, cfg.preserveTravelAutosave);
                     REX::INFO("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
                         ctx.shipFormId, ctx.shipCellFormId);
                 } else {
@@ -1542,14 +1533,7 @@ namespace OSF::Seamless
                 const auto ctx = self.EvaluateLiveDockedProbe(
                     ShipTransitionDirection::kDockedReturnCockpit, player, nullptr, localReq);
                 if (ctx.result.eligible) {
-                    localReq->skipLoadingScreen = 1u;
-                    if (cfg.preserveTravelAutosave && localReq->allowTravelAutosave == 0u) {
-                        localReq->allowTravelAutosave = 1u;
-                    }
-                    self.ArmForDoorTransition(ArmedKind::kDockedCockpitReturn, Engine::NowMs());
-                    if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
-                        Engine::WriteGlobalSkipLoadingScreen(1u);
-                    }
+                    self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit, cfg.preserveTravelAutosave);
                     REX::INFO("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
                         ctx.homeShipFormId, ctx.destCellFormId);
                 } else {
@@ -1578,14 +1562,7 @@ namespace OSF::Seamless
             const auto  ctx = self.EvaluateLiveLandedProbe(
                 ShipTransitionDirection::kExitCockpit, player, nullptr, localReq);
             if (ctx.result.eligible) {
-                localReq->skipLoadingScreen = 1u;
-                if (cfg.preserveTravelAutosave && localReq->allowTravelAutosave == 0u) {
-                    localReq->allowTravelAutosave = 1u;
-                }
-                self.ArmForDoorTransition(ArmedKind::kLandedCockpitExit, Engine::NowMs());
-                if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
-                    Engine::WriteGlobalSkipLoadingScreen(1u);
-                }
+                self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit, cfg.preserveTravelAutosave);
                 REX::INFO("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
                     ctx.shipFormId, localReq->worldSpace->GetFormID());
             } else {
@@ -1661,10 +1638,7 @@ namespace OSF::Seamless
                         flagsPtr = &info.teleportData->flags;
                         doorId = info.doorFormId;
                         inject = true;
-                        self.ArmForDoorTransition(ArmedKind::kDockedCockpitBoard, Engine::NowMs());
-                        if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
-                            Engine::WriteGlobalSkipLoadingScreen(1u);
-                        }
+                        self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
                         REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
                             doorId, ctx.partnerShipFormId, ctx.destCellFormId);
                     } else {

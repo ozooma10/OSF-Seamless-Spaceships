@@ -1401,24 +1401,6 @@ namespace OSF::Seamless
             return;
         }
 
-        auto armKind = ShipSubSceneManager::ArmedKind::kNone;
-        switch (eval.direction) {
-        case ShipTransitionDirection::kBoardDoor:
-            armKind = ShipSubSceneManager::ArmedKind::kLandedDoorBoard;
-            break;
-        case ShipTransitionDirection::kExitDoor:
-            armKind = ShipSubSceneManager::ArmedKind::kLandedDoorExit;
-            break;
-        case ShipTransitionDirection::kDockedBoardDoor:
-            armKind = ShipSubSceneManager::ArmedKind::kDockedDoorBoard;
-            break;
-        case ShipTransitionDirection::kDockedReturnDoor:
-            armKind = ShipSubSceneManager::ArmedKind::kDockedDoorReturn;
-            break;
-        default:
-            break;
-        }
-
         struct ScopedNoFadeFlag
         {
             ShipTransitionController& ctrlRef;
@@ -1442,10 +1424,7 @@ namespace OSF::Seamless
             }
         };
 
-        ShipSubSceneManager::GetSingleton().ArmForDoorTransition(armKind, nowMs);
-        if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() == 0u) {
-            Engine::WriteGlobalSkipLoadingScreen(1u);
-        }
+        ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
         REX::INFO("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
             ToString(eval.direction), doorId, ctrl.m_committingFromWalkThrough);
@@ -1623,11 +1602,9 @@ namespace OSF::Seamless
         const double startMs = Engine::NowMs();
         const auto   cfg = ConfigManager::GetSingleton().Snapshot();
 
-        ShipSubSceneManager::ArmedKind armedKind = ShipSubSceneManager::ArmedKind::kNone;
-        const bool isSeamlessShip = ShipSubSceneManager::GetSingleton().ConsumeArmedForPositionPlayer(armedKind);
-        const bool isLandedExit =
-            (armedKind == ShipSubSceneManager::ArmedKind::kLandedDoorExit ||
-             armedKind == ShipSubSceneManager::ArmedKind::kLandedCockpitExit);
+        const auto direction = ShipSubSceneManager::GetSingleton().TakeArmedTransition();
+        const bool isSeamlessShip = direction != ShipTransitionDirection::kNone;
+        const bool isLandedExit = IsLandedExitDirection(direction);
         const bool hadAutosaveBefore = Engine::IsSaveLoadManagerAutosavePending();
 
         // Clean up any stale open walk-through / arrival door before entering the new cell

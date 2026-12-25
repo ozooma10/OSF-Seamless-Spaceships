@@ -22,28 +22,12 @@ namespace OSF::Seamless
     class ShipSubSceneManager
     {
     public:
-        enum class ArmedKind : std::uint8_t
-        {
-            kNone = 0,
-            kLandedDoorBoard,
-            kLandedDoorExit,
-            kLandedCockpitBoard,
-            kLandedCockpitExit,
-            kDockedDoorBoard,
-            kDockedDoorReturn,
-            kDockedCockpitBoard,
-            kDockedCockpitReturn
-        };
-
         enum class ManagedSubSceneMode : std::uint8_t
         {
             kNone = 0,
             kPreMountedForBoard,
             kRetainedForReturnBay,
-            kApproachLandedVerticalBay,
-            kApproachLandedHorizontalBay,
-            kApproachDockedBoardPartner,
-            kApproachDockedReturnHome
+            kApproach  // m_managedApproachKind says which
         };
 
         struct ShipDoorEvaluation
@@ -98,11 +82,12 @@ namespace OSF::Seamless
         [[nodiscard]] bool HasAnyManagedSubScene() const noexcept;
         [[nodiscard]] bool HasManagedSubSceneForCell(std::uint32_t cellFormId) const noexcept;
 
-        // Transition arming handshake with ShipTransitionController
-        void               ArmForDoorTransition(ArmedKind kind, double nowMs) noexcept;
-        [[nodiscard]] bool ConsumeArmedForPositionPlayer(ArmedKind& outKind) noexcept;
-        [[nodiscard]] bool IsScopedDockedCockpitActive(std::uint32_t& outDoorId, bool& outPreserveAutosave) const noexcept;
-        void               OnPositionPlayerCompleted(
+        // Has the next PositionPlayer run without a loading screen. Taking the direction it was armed for disarms it, and
+        // kNone means that it was not.
+        void                                  ArmTransition(ShipTransitionDirection direction, double nowMs) noexcept;
+        [[nodiscard]] ShipTransitionDirection TakeArmedTransition() noexcept;
+        [[nodiscard]] bool                    IsScopedDockedCockpitActive(std::uint32_t& outDoorId, bool& outPreserveAutosave) const noexcept;
+        void                                  OnPositionPlayerCompleted(
             double nowMs,
             bool   wasSeamlessShip,
             bool   wasLandedExit,
@@ -152,6 +137,10 @@ namespace OSF::Seamless
             const Engine::DoorInfo*            doorInfo,
             const Engine::TeleportRequestView* directReq) const;
 
+        void ArmCockpitTransition(
+            Engine::TeleportRequestView& request,
+            ShipTransitionDirection      direction,
+            bool                         preserveTravelAutosave) noexcept;
         void ServiceApproachPreMount(double nowMs, bool walkThroughBusy);
         void ClearManagedTrackingLocked() noexcept;
         void ClearDeferExitTrackingLocked() noexcept;
@@ -168,8 +157,8 @@ namespace OSF::Seamless
         std::uint32_t m_scopedDockedCockpitDoorId{ 0 };
         bool          m_scopedDockedCockpitPreserveAutosave{ true };
 
-        std::atomic<ArmedKind>     m_armedKind{ ArmedKind::kNone };
-        std::atomic<double>        m_armedMs{ 0.0 };
+        std::atomic<ShipTransitionDirection> m_armedDirection{ ShipTransitionDirection::kNone };
+        std::atomic<double>                  m_armedMs{ 0.0 };
 
         // The ship interior this plugin has loaded
         mutable std::mutex       m_managedMutex;
