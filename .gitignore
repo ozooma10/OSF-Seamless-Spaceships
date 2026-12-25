@@ -1,0 +1,11 @@
+.xmake/
+build/
+artifacts/
+.vs/
+vsxmake*/
+__pycache__/
+*.pyc
+*.user
+*.suo
+*.log
+*.csv

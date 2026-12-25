@@ -1,0 +1,71 @@
+includes("lib/commonlibsf")
+
+local version = "0.6.0"
+
+set_project("OSF Seamless Spaceships")
+set_version(version)
+set_license("GPL-3.0")
+set_languages("c++23")
+set_warnings("allextra")
+
+add_rules("mode.debug", "mode.releasedbg")
+add_rules("plugin.vsxmake.autoupdate")
+
+-- The target has the same name as the mod folder under XSE_SF_MODS_PATH.
+target("OSF Seamless Spaceships")
+    add_rules("commonlibsf.plugin", {
+        name = "OSF Seamless Spaceships",
+        author = "ozooma10",
+        description = "Board and leave your ship without loading screens",
+        email = ""
+    })
+
+    add_files("src/**.cpp")
+    add_headerfiles("src/**.h")
+    add_includedirs("src", "include")
+    set_pcxxheader("src/pch.h")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '"')
+    add_syslinks("psapi", "shell32", "ole32", "winmm")
+
+    -- CommonLibSF otherwise runs `xmake install` after every relink, which would overwrite a customized INI.
+    set_values("commonlib.plugin.install", false)
+    add_installfiles("assets/OSF Seamless Spaceships.ini", { prefixdir = "SFSE/Plugins" })
+
+    after_build(function(target)
+        local modsroot = os.getenv("XSE_SF_MODS_PATH")
+        local gameroot = os.getenv("XSE_SF_GAME_PATH")
+        local plugindir = nil
+
+        if modsroot and #modsroot > 0 then
+            plugindir = path.join(modsroot, target:name(), "SFSE", "Plugins")
+        elseif gameroot and #gameroot > 0 then
+            plugindir = path.join(gameroot, "Data", "SFSE", "Plugins")
+        else
+            cprint("${yellow}[deploy] neither XSE_SF_MODS_PATH nor XSE_SF_GAME_PATH is set, so nothing was copied")
+            return
+        end
+
+        os.mkdir(plugindir)
+        os.cp(target:targetfile(), plugindir)
+        os.cp(target:symbolfile(), plugindir)
+
+        -- Changed settings survive a rebuild.
+        local ini = path.join(plugindir, "OSF Seamless Spaceships.ini")
+        if not os.isfile(ini) then
+            os.cp(path.join(os.projectdir(), "assets", "OSF Seamless Spaceships.ini"), ini)
+        end
+        cprint("${green}[deploy] copied to %s", plugindir)
+    end)
+target_end()
+
+-- Unit tests that need no game: `xmake test`
+target("seamless-spaceships-tests")
+    set_kind("binary")
+    set_default(false)
+    set_rundir(os.projectdir())
+    add_files("tests/*.cpp", "src/DoorwayMath.cpp", "src/Config.cpp")
+    add_headerfiles("tests/TestHarness.h", "src/ShipPolicy.h", "src/DoorwayMath.h", "src/Config.h")
+    add_defines("OSF_SEAMLESS_ENGINE_FREE")
+    add_includedirs("src", "tests")
+    add_tests("default")
+target_end()
