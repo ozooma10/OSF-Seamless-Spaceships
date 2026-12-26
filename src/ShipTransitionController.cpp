@@ -363,7 +363,6 @@ namespace OSF::Seamless
         CompanionArrival::Forget();
         DockedHatch::Forget();
         LadderHatch::Forget();
-        LandingRamp::Forget();
         ShipSubSceneManager::GetSingleton().OnWorldTeardown(nowMs, reason ? reason : "reset");
     }
 
@@ -552,7 +551,6 @@ namespace OSF::Seamless
         ServiceArrivalDoor(nowMs);
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
-        LandingRamp::OnFrame(nowMs);
         const auto dockingHatch = DockedHatch::OnFrame(nowMs);
         if (auto* const hatch = dockingHatch.goThrough) {
             GoThroughDoor(Engine::GetDoorOpenCloseForm(hatch), hatch, RE::PlayerCharacter::GetSingleton(), false);

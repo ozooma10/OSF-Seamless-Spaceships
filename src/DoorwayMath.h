@@ -39,9 +39,6 @@ namespace OSF::Seamless
         return state == DoorOpenState::kClosed || state == DoorOpenState::kClosing;
     }
 
-    // Whether the view passes within radius of a spot, up to reach metres from the camera.
-    [[nodiscard]] bool IsViewNear(Vec3 viewPos, Vec3 viewDir, Vec3 spot, float radiusMeters, float reachMeters) noexcept;
-
     // The way through a door leads along this axis of its own.
     enum class DoorThinAxis : std::uint8_t
     {

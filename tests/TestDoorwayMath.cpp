@@ -470,21 +470,4 @@ void TestLandingRampUse()
     CHECK(!OpensWhenUsed(DoorOpenState::kOpen));
     CHECK(!OpensWhenUsed(DoorOpenState::kOpening));
     CHECK(!OpensWhenUsed(DoorOpenState::kNone));
-
-    constexpr Vec3 kEyes{ 100.0f, 200.0f, 1.7f };
-    constexpr Vec3 kNorth{ 0.0f, 1.0f, 0.0f };
-    CHECK(IsViewNear(kEyes, kNorth, { 100.0f, 210.0f, 5.0f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, kNorth, { 100.0f, 210.0f, 6.0f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, kNorth, { 106.0f, 206.0f, 1.7f }, 4.0f, 12.0f));
-
-    // Past the end of the reach, or behind the camera
-    CHECK(IsViewNear(kEyes, kNorth, { 100.0f, 215.0f, 1.7f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, kNorth, { 100.0f, 217.0f, 1.7f }, 4.0f, 12.0f));
-    CHECK(IsViewNear(kEyes, kNorth, { 100.0f, 197.0f, 1.7f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, kNorth, { 100.0f, 195.0f, 1.7f }, 4.0f, 12.0f));
-
-    // The length of the direction does not matter, but it needs one.
-    CHECK(IsViewNear(kEyes, { 0.0f, 0.1f, 0.0f }, { 100.0f, 215.0f, 1.7f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, { 0.0f, 9.0f, 0.0f }, { 100.0f, 217.0f, 1.7f }, 4.0f, 12.0f));
-    CHECK(!IsViewNear(kEyes, {}, kEyes, 4.0f, 12.0f));
 }

@@ -20,6 +20,16 @@ namespace OSF::Seamless::Crosshair
             pick.pickedHandle = handle;
         }
 
+        // True if that is what the crosshair was on.
+        bool DropOthersRamp(Engine::CrosshairPickView& pick)
+        {
+            if (LandingRamp::Classify(ReadPicked(pick)) != LandingRamp::Kind::kOther) {
+                return false;
+            }
+            SetPicked(pick, 0u);
+            return true;
+        }
+
         struct Pick
         {
             static void Modified(Engine::CrosshairPickView* pick, void* world, const RE::NiPoint3* viewPos, const RE::NiPoint3* viewDir,
@@ -27,19 +37,12 @@ namespace OSF::Seamless::Crosshair
             {
                 Original(pick, world, viewPos, viewDir, layer, isScanner);
                 const auto* const player = RE::PlayerCharacter::GetSingleton();
-                if (!player) {
-                    return;
-                }
-                auto picked = ReadPicked(*pick);
-                if (LandingRamp::IsOffLimits(picked)) {
-                    SetPicked(*pick, 0u);
-                    return;
-                }
-                if (isScanner) {
+                if (!player || DropOthersRamp(*pick)) {
                     return;
                 }
 
                 // The lid is out of the way, so the open hatch is used by looking at its ladder instead.
+                auto picked = ReadPicked(*pick);
                 if (const auto hatch = LadderHatch::LookAtOpenHatch(*player, *viewPos, *viewDir)) {
                     if (picked == 0u && hatch->hasPrompt) {
                         SetPicked(*pick, hatch->handle);
@@ -51,29 +54,42 @@ namespace OSF::Seamless::Crosshair
                     }
                 }
 
-                // Look again, further away. Only the ramp may be used from there.
-                auto* const reach = picked == 0u ? LandingRamp::FindReachToExtend(ToVec3(*viewPos), ToVec3(*viewDir)) : nullptr;
-                if (!reach) {
-                    return;
-                }
-                const float usualMeters = reach->GetFloat();
-                if (usualMeters >= LandingRamp::kReachMeters) {
+                // Look again, further away. Only the player's own ramp may be used from there.
+                auto* const reach = picked == 0u ? LandingRamp::FindReachToExtend() : nullptr;
+                const float usualMeters = reach ? reach->GetFloat() : 0.0f;
+                if (!reach || usualMeters >= LandingRamp::kReachMeters) {
                     return;
                 }
                 reach->SetFloat(LandingRamp::kReachMeters);
                 Original(pick, world, viewPos, viewDir, layer, isScanner);
                 reach->SetFloat(usualMeters);
-                if (const auto distant = ReadPicked(*pick); distant != 0u && !LandingRamp::IsUsable(distant)) {
+                const auto distant = ReadPicked(*pick);
+                if (distant != 0u && LandingRamp::Classify(distant) != LandingRamp::Kind::kOwn) {
+                    // At once, as others read it too. The third look puts the rest back as it was.
+                    SetPicked(*pick, 0u);
                     Original(pick, world, viewPos, viewDir, layer, isScanner);
                 }
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::Player_UpdateCrosshairPick), Engine::Offsets::kUpdateCrosshairPickCall, Modified };
         };
+
+        // With the scanner open the game looks once more when it has found nothing.
+        struct ScannerPick
+        {
+            static void Modified(Engine::CrosshairPickView* pick, void* world, const RE::NiPoint3* viewPos, const RE::NiPoint3* viewDir,
+                std::uint32_t layer, bool isScanner)
+            {
+                Original(pick, world, viewPos, viewDir, layer, isScanner);
+                (void)DropOthersRamp(*pick);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::Player_UpdateCrosshairPick), Engine::Offsets::kUpdateCrosshairScannerPickCall, Modified };
+        };
     }
 
     bool AreHooksInstalled()
     {
-        return Engine::AreInstalled<Pick>();
+        return Engine::AreInstalled<Pick, ScannerPick>();
     }
 }

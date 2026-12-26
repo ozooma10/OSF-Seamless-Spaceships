@@ -190,6 +190,7 @@ namespace OSF::Seamless::Engine
 
         // Landing ramps, and the crosshair they share with the ladder hatches
         inline constexpr std::ptrdiff_t kUpdateCrosshairPickCall = 0x02D8;          // ID 102684 + 0x02D8 -> ID 82620 (CrosshairPickData_Pick)
+        inline constexpr std::ptrdiff_t kUpdateCrosshairScannerPickCall = 0x036A;   // ID 102684 + 0x036A -> ID 82620 (CrosshairPickData_Pick)
         inline constexpr std::size_t    kActiGetActivateTextVtableSlot = 122;       // ID 411455 slot 122 -> ID 61094 (ActiGetActivateText)
 
         // Ladder hatches and the climb
