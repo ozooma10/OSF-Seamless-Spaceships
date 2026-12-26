@@ -29,13 +29,14 @@ namespace OSF::Seamless
         [[nodiscard]] bool                 IsPositionPlayerInFlight() const noexcept { return m_positionPlayerInFlight.load(std::memory_order_acquire); }
         [[nodiscard]] bool                 IsInMenuOrLoading() const;
 
-        // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B)
+        // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B). Both
+        // stand open from before until after it, because their leaves swing to different sides and a change would be seen.
         struct BayCrossing
         {
             bool                              isBoard{ false };  // into the ship, otherwise out of it
             std::uint32_t                     doorAFormId{ 0 };
             std::uint32_t                     doorBFormId{ 0 };
-            std::uint32_t                     hiddenDoorBFormId{ 0 };
+            bool                              isDoorBOpen{ false };
             std::uint32_t                     sourceWorldSpaceFormId{ 0 };
             std::uint32_t                     destCellFormId{ 0 };
             std::uint32_t                     shipHandle{ 0 };
@@ -77,10 +78,30 @@ namespace OSF::Seamless
             double                 nowMs);
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
+
+        // The far door of a bay that is held open, which the player sees through the near one
+        struct FarDoor
+        {
+            enum class State : std::uint8_t
+            {
+                kShut,  // it may not have loaded yet
+                kOpening,
+                kOpen,
+                kHidden,  // it would not open, so it is hidden until the player is through
+            };
+
+            State  state{ State::kShut };
+            float  shutPose{ 0.0f };
+            double openedMs{ 0.0 };
+        };
+        void AdvanceFarDoor(std::uint32_t doorFormId, FarDoor& farDoor, double elapsedMs);
+
         // The door opens at once, but the next picture would still show it shut, or half open, right in front of the player.
-        // So its parts stay hidden until its animation has caught up.
-        [[nodiscard]] bool OpenArrivalDoor(RE::TESObjectREFR* door);
-        void               ShowArrivalDoorOnceOpen();
+        // So its parts stay hidden until its animation has caught up. It is not solid until the player is clear of it.
+        [[nodiscard]] bool OpenDoorAtOnce(RE::TESObjectREFR* door);
+        void               ShowDoorOnceOpen();
+        // Once the game has moved the player. Shuts both doors and returns false when door B cannot be open.
+        [[nodiscard]] bool KeepDoorsOpen(const BayCrossing& crossing, bool canBeOpen);
         // The game can refuse the move that a crossing waits for.
         void GiveUpStaleCrossing(double nowMs);
         void AbandonCrossing(const char* reason);
@@ -115,7 +136,7 @@ namespace OSF::Seamless
             RE::TESObjectREFR* doorRef{ nullptr };
             std::uint32_t      doorFormId{ 0 };
             std::uint32_t      linkedDoorFormId{ 0 };
-            std::uint32_t      hiddenDoorBFormId{ 0 };
+            FarDoor            farDoor{};
             std::uint32_t      sourceCellFormId{ 0 };
             std::uint32_t      sourceWorldSpaceFormId{ 0 };
             std::uint32_t      destCellFormId{ 0 };
@@ -138,7 +159,6 @@ namespace OSF::Seamless
             bool          active{ false };
             BayCrossing   crossing{};
             bool          camSynced{ false };
-            std::uint32_t hiddenPartnerDoorAId{ 0 };
             bool          openedDoorB{ false };
             bool          shipReturnRetained{ false };
         };
@@ -151,7 +171,6 @@ namespace OSF::Seamless
             bool          returnWalkArmed{ false };
             std::uint32_t doorFormId{ 0 };
             std::uint32_t partnerDoorFormId{ 0 };
-            std::uint32_t hiddenPartnerDoorFormId{ 0 };
             std::uint32_t cellFormId{ 0 };
             std::uint32_t worldSpaceFormId{ 0 };
             std::uint32_t partnerWorldSpaceFormId{ 0 };

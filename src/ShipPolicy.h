@@ -978,7 +978,7 @@ namespace OSF::Seamless
         std::uint32_t ahead{ 0 };          // the open door in front of the player
         std::uint32_t aheadFarSide{ 0 };
         std::uint32_t behind{ 0 };         // the open door the player came out of
-        std::uint32_t behindFarSide{ 0 };  // shut, and hidden if possible
+        std::uint32_t behindFarSide{ 0 };
 
         [[nodiscard]] constexpr bool Contains(std::uint32_t doorId) const noexcept
         {

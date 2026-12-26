@@ -129,7 +129,7 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept
+    bool ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef, bool staysOpen) noexcept
     {
         if (!doorRef) {
             return false;
@@ -138,18 +138,29 @@ namespace OSF::Seamless::Engine
             return false;
         }
         using removeAnim_t = void (*)(RE::TESObjectREFR*);
-        using clearFlag_t = void (*)(RE::TESObjectREFR*, std::uint32_t);
+        using flagFn_t = void (*)(RE::TESObjectREFR*, std::uint32_t);
         static REL::Relocation<removeAnim_t> removeAnimFn{ REL::ID(IDs::DoorAnimInProgressRemove) };
-        static REL::Relocation<clearFlag_t>  clearOpenFlagFn{ REL::ID(IDs::DoorClearOpenStateFlag) };
+        static REL::Relocation<flagFn_t>     setOpenFlagFn{ REL::ID(IDs::DoorSetOpenStateFlag) };
+        static REL::Relocation<flagFn_t>     clearOpenFlagFn{ REL::ID(IDs::DoorClearOpenStateFlag) };
 
         for (int attempt = 0; attempt < 4; ++attempt) {
             removeAnimFn(doorRef);
             if (!IsDoorMoving(GetDoorOpenState(doorRef))) {
-                clearOpenFlagFn(doorRef, 4u);
+                (staysOpen ? setOpenFlagFn : clearOpenFlagFn)(doorRef, 4u);
                 return true;
             }
         }
         return false;
+    }
+
+    float MeasureDoorPose(RE::TESObjectREFR& door) noexcept
+    {
+        const auto root = door.Get3D(false);
+        float      meters = 0.0f;
+        WalkSceneGraphBounded(root.get(), [&](const RE::NiAVObject& piece, int) {
+            meters += piece.world.translate.GetDistance(root->world.translate);
+        });
+        return meters;
     }
 
     namespace

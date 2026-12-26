@@ -210,6 +210,13 @@ namespace OSF::Seamless
             }
         }
 
+        // At once, because the player only sees it through the near door, which shuts in front of it.
+        void ShutFarDoor(std::uint32_t formId, const char* reason)
+        {
+            RestoreHiddenRefById(formId, reason);
+            SnapCloseDoorRef(RE::TESForm::LookupByID<RE::TESObjectREFR>(formId), true, false);
+        }
+
         // The most time that Papyrus gets to catch up after a load while the player crosses. The game's default is 500 ms.
         constexpr float kPostLoadUpdateMs = 2.0f;
 
@@ -526,7 +533,8 @@ namespace OSF::Seamless
             }
         }
 
-        const std::uint32_t hiddenDoorBId = TryHideRefById(linkedDoorId) ? linkedDoorId : 0u;
+        FarDoor farDoor{};
+        AdvanceFarDoor(linkedDoorId, farDoor, 0.0);
         OpenStroudBayHullNearDoor(
             wtCtx.isBoard ? player->parentCell->cellWorldspace : wtCtx.resolvedWs,
             wtCtx.isBoard ? frame.doorAPos : frame.doorBPos,
@@ -541,7 +549,7 @@ namespace OSF::Seamless
             m_walkThrough.doorRef = doorRef;
             m_walkThrough.doorFormId = info.doorFormId;
             m_walkThrough.linkedDoorFormId = linkedDoorId;
-            m_walkThrough.hiddenDoorBFormId = hiddenDoorBId;
+            m_walkThrough.farDoor = farDoor;
             m_walkThrough.sourceCellFormId = player->parentCell->GetFormID();
             m_walkThrough.sourceWorldSpaceFormId = GetOutdoorWorldId(*player->parentCell);
             m_walkThrough.destCellFormId = info.destCellFormId;
@@ -554,8 +562,8 @@ namespace OSF::Seamless
             m_walkThrough.elapsedActiveMs = 0.0;
         }
 
-        REX::INFO("[Ship] Bay OPEN_HOLD dir={} doorA=0x{:08X} doorB=0x{:08X} hiddenB=0x{:08X} ship=0x{:08X} atSeam={} crossAt=({:.2f},{:.2f},{:.2f})",
-            wtCtx.isBoard ? "BoardDoor" : "ExitDoor", info.doorFormId, linkedDoorId, hiddenDoorBId, wtCtx.shipFormId,
+        REX::INFO("[Ship] Bay OPEN_HOLD dir={} doorA=0x{:08X} doorB=0x{:08X} ship=0x{:08X} atSeam={} crossAt=({:.2f},{:.2f},{:.2f})",
+            wtCtx.isBoard ? "BoardDoor" : "ExitDoor", info.doorFormId, linkedDoorId, wtCtx.shipFormId,
             frame.atSeam, frame.doorAPos.x, frame.doorAPos.y, frame.doorAPos.z);
         return true;
     }
@@ -579,7 +587,7 @@ namespace OSF::Seamless
         } else if (dockingHatch.shut) {
             ShutHeldDoor(dockingHatch.shut, false, true);
         }
-        ShowArrivalDoorOnceOpen();
+        ShowDoorOnceOpen();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
             CompanionArrival::OnFrame(nowMs);
@@ -647,7 +655,6 @@ namespace OSF::Seamless
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
         bool               playCloseSfx = false;
-        std::uint32_t      hiddenDoorBToRestore = 0u;
         bool               detachShipOnCancel = false;
         bool               holdEnded = false;
         bool               crosses = false;
@@ -668,7 +675,6 @@ namespace OSF::Seamless
             {
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
-                    hiddenDoorBToRestore = m_walkThrough.hiddenDoorBFormId;
                     detachShipOnCancel = m_walkThrough.isBoard;
                     holdEnded = true;
                     if (!shipStillLanded) {
@@ -684,22 +690,21 @@ namespace OSF::Seamless
                                   : 0.0;
             const double nextElapsedMs = snap.elapsedActiveMs + dt;
 
-            // Opening the bay before its interior has loaded leaves the far door closed across the doorway.
-            if (snap.hiddenDoorBFormId == 0u && TryHideRefById(snap.linkedDoorFormId)) {
+            const auto farDoorBefore = snap.farDoor.state;
+            AdvanceFarDoor(snap.linkedDoorFormId, snap.farDoor, nextElapsedMs);
+            if (snap.farDoor.state != farDoorBefore) {
                 bool stillHeld = false;
                 {
                     std::scoped_lock lock{ m_stateMutex };
                     stillHeld = m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId;
                     if (stillHeld) {
-                        m_walkThrough.hiddenDoorBFormId = snap.linkedDoorFormId;
+                        m_walkThrough.farDoor = snap.farDoor;
                     }
                 }
                 if (!stillHeld) {
-                    RestoreHiddenRefById(snap.linkedDoorFormId, "bay hold ended");
+                    ShutFarDoor(snap.linkedDoorFormId, "bay hold ended");
                     return;
                 }
-                snap.hiddenDoorBFormId = snap.linkedDoorFormId;
-                REX::INFO("[Ship] Bay FAR_DOOR_HIDDEN doorB=0x{:08X} afterMs={:.0f}", snap.hiddenDoorBFormId, nextElapsedMs);
             }
 
             auto* const        doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
@@ -735,7 +740,7 @@ namespace OSF::Seamless
                 crossing.isBoard = snap.isBoard;
                 crossing.doorAFormId = snap.doorFormId;
                 crossing.doorBFormId = snap.linkedDoorFormId;
-                crossing.hiddenDoorBFormId = snap.hiddenDoorBFormId;
+                crossing.isDoorBOpen = snap.farDoor.state == FarDoor::State::kOpening || snap.farDoor.state == FarDoor::State::kOpen;
                 crossing.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
                 crossing.destCellFormId = snap.destCellFormId;
                 crossing.shipHandle = snap.shipHandle;
@@ -754,7 +759,6 @@ namespace OSF::Seamless
                 }
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
-                    hiddenDoorBToRestore = m_walkThrough.hiddenDoorBFormId;
                     detachShipOnCancel = m_walkThrough.isBoard;
                     holdEnded = true;
                     if (step.action == WalkThroughAction::kCancelAndCloseDoor && doorRef) {
@@ -772,10 +776,8 @@ namespace OSF::Seamless
             }
         }
 
-        if (hiddenDoorBToRestore != 0u) {
-            RestoreHiddenRefById(hiddenDoorBToRestore, "bay walk-through cancel");
-        }
         if (holdEnded) {
+            ShutFarDoor(snap.linkedDoorFormId, "bay walk-through cancel");
             RestoreStroudBayHull("bay walk-through cancel");
         }
         if (detachShipOnCancel) {
@@ -810,7 +812,58 @@ namespace OSF::Seamless
         SnapCloseDoorRef(door, instant, playSfx);
     }
 
-    bool ShipTransitionController::OpenArrivalDoor(RE::TESObjectREFR* door)
+    void ShipTransitionController::AdvanceFarDoor(std::uint32_t doorFormId, FarDoor& farDoor, double elapsedMs)
+    {
+        constexpr double kSettleMs = 300.0;
+        constexpr float  kMovedMeters = 0.05f;
+        using enum FarDoor::State;
+
+        if (farDoor.state == kOpen || farDoor.state == kHidden) {
+            return;
+        }
+        auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorFormId);
+        if (!door || !door->Get3D(false)) {
+            return;  // its cell is still loading
+        }
+        if (farDoor.state == kShut) {
+            farDoor.shutPose = Engine::MeasureDoorPose(*door);
+            farDoor.openedMs = elapsedMs;
+            farDoor.state = OpenDoorAtOnce(door) ? kOpening : kHidden;
+        } else if (elapsedMs - farDoor.openedMs >= kSettleMs) {
+            // The game takes it for open either way, but it also has to look open from here.
+            const float movedMeters = std::fabs(Engine::MeasureDoorPose(*door) - farDoor.shutPose);
+            farDoor.state = movedMeters > kMovedMeters ? kOpen : kHidden;
+            REX::INFO("[Ship] Bay FAR_DOOR_OPENED doorB=0x{:08X} afterMs={:.0f} movedMeters={:.2f}", doorFormId, elapsedMs, movedMeters);
+        }
+        if (farDoor.state == kHidden) {
+            REX::WARN("[Ship] Bay door 0x{:08X} on the far side does not open, so it is hidden", doorFormId);
+            (void)TryHideRefById(doorFormId);
+        }
+    }
+
+    bool ShipTransitionController::KeepDoorsOpen(const BayCrossing& crossing, bool canBeOpen)
+    {
+        auto* const doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorAFormId);
+        auto* const doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId);
+        const bool  isUsable = canBeOpen && doorB && !doorB->IsDisabled() && !doorB->IsDeleted();
+        const auto  state = Engine::GetDoorOpenState(doorB);
+
+        bool isOpen = isUsable && crossing.isDoorBOpen && (state == DoorOpenState::kOpen || state == DoorOpenState::kOpening);
+        if (isUsable && !isOpen) {
+            RestoreHiddenRefById(crossing.doorBFormId, "arrival");
+            isOpen = OpenDoorAtOnce(doorB);
+        }
+        if (isOpen) {
+            // Otherwise the game takes the player back through it once it has swung all the way.
+            (void)Engine::ClearDoorAnimInProgress(doorA, true);
+        } else {
+            ShutFarDoor(crossing.doorBFormId, "arrival door stays shut");
+            SnapCloseDoorRef(doorA, true, false);
+        }
+        return isOpen;
+    }
+
+    bool ShipTransitionController::OpenDoorAtOnce(RE::TESObjectREFR* door)
     {
         constexpr int kHiddenFrames = 2;
 
@@ -824,7 +877,7 @@ namespace OSF::Seamless
         return true;
     }
 
-    void ShipTransitionController::ShowArrivalDoorOnceOpen()
+    void ShipTransitionController::ShowDoorOnceOpen()
     {
         HiddenDoorParts hidden{};
         {
@@ -864,7 +917,6 @@ namespace OSF::Seamless
 
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
-        std::uint32_t      hiddenPartnerToRestore = 0u;
         bool               detachShipOnClose = false;
         bool               allowDemoteOnClose = false;
         bool               watchEnded = false;
@@ -884,7 +936,6 @@ namespace OSF::Seamless
                     doorToClose = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_arrivalDoor.doorFormId);
                     closeInstant = true;
                 }
-                hiddenPartnerToRestore = m_arrivalDoor.hiddenPartnerDoorFormId;
                 detachShipOnClose = m_arrivalDoor.detachShipSubSceneOnClose;
                 watchEnded = true;
                 m_arrivalDoor = ArrivalDoorWatch{};
@@ -933,7 +984,7 @@ namespace OSF::Seamless
                         crossing.isBoard = wayBackBoards;
                         crossing.doorAFormId = snap.doorFormId;
                         crossing.doorBFormId = snap.partnerDoorFormId;
-                        crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
+                        crossing.isDoorBOpen = true;
                         crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
                         crossing.destCellFormId = wayBackBoards && destination ? destination->GetFormID() : 0u;
                         crossing.shipHandle = snap.shipHandle;
@@ -966,7 +1017,6 @@ namespace OSF::Seamless
                     std::scoped_lock lock{ m_stateMutex };
                     if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                         doorToClose = doorBRef;
-                        hiddenPartnerToRestore = m_arrivalDoor.hiddenPartnerDoorFormId;
                         detachShipOnClose = m_arrivalDoor.detachShipSubSceneOnClose;
                         allowDemoteOnClose = true;
                         watchEnded = true;
@@ -1002,10 +1052,8 @@ namespace OSF::Seamless
             return;
         }
 
-        if (hiddenPartnerToRestore != 0u) {
-            RestoreHiddenRefById(hiddenPartnerToRestore, "arrival Door B auto-close");
-        }
         if (watchEnded) {
+            ShutFarDoor(snap.partnerDoorFormId, "arrival Door B auto-close");
             RestoreStroudBayHull("arrival Door B auto-close");
             g_passableRefs.Remove(snap.doorFormId);
         }
@@ -1035,7 +1083,7 @@ namespace OSF::Seamless
             LadderHatch::OnCrossingAbandoned();
             return;
         }
-        RestoreHiddenRefById(crossing->hiddenDoorBFormId, reason);
+        ShutFarDoor(crossing->doorBFormId, reason);
         RestoreStroudBayHull(reason);
         if (crossing->isBoard) {
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(crossing->doorAFormId, reason, true);
@@ -1134,24 +1182,24 @@ namespace OSF::Seamless
     {
         RE::TESObjectREFR* doorA = nullptr;
         RE::TESObjectREFR* doorB = nullptr;
-        std::uint32_t      hiddenDoorB = 0u;
-        std::uint32_t      hiddenPartner = 0u;
+        std::uint32_t      farDoorOfA = 0u;
+        std::uint32_t      farDoorOfB = 0u;
         {
             std::scoped_lock lock{ m_stateMutex };
             if (m_walkThrough.active) {
                 doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_walkThrough.doorFormId);
-                hiddenDoorB = m_walkThrough.hiddenDoorBFormId;
+                farDoorOfA = m_walkThrough.linkedDoorFormId;
                 m_walkThrough = WalkThroughSession{};
             }
             if (m_arrivalDoor.active) {
                 doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_arrivalDoor.doorFormId);
-                hiddenPartner = m_arrivalDoor.hiddenPartnerDoorFormId;
+                farDoorOfB = m_arrivalDoor.partnerDoorFormId;
                 m_arrivalDoor = ArrivalDoorWatch{};
             }
             m_deferredAutosave.flushingNow = false;
         }
-        RestoreHiddenRefById(hiddenDoorB, reason);
-        RestoreHiddenRefById(hiddenPartner, reason);
+        ShutFarDoor(farDoorOfA, reason);
+        ShutFarDoor(farDoorOfB, reason);
         RestoreStroudBayHull(reason);
         SnapCloseDoorRef(doorA, true, false);
         SnapCloseDoorRef(doorB, true, false);
@@ -1181,8 +1229,7 @@ namespace OSF::Seamless
         }
 
         // Using a door opens or shuts it before the game moves anyone but the player. That would shut a bay that the plugin
-        // holds open, or open its hidden far side. The game does not look at the door again after this, so it moves them all
-        // the same.
+        // holds open, on either side. The game does not look at the door again after this, so it moves them all the same.
         struct ToggleUsedDoor
         {
             static void Modified(RE::TESObjectREFR* door, RE::TESObjectREFR* activator)
@@ -1233,18 +1280,18 @@ namespace OSF::Seamless
                     bool                closedOpenBayDoor = false;
                     bool                wasDoorA = false;
                     bool                detachShip = false;
-                    std::uint32_t       hiddenRefToRestore = 0u;
+                    std::uint32_t       farDoorId = 0u;
                     {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
                             wasDoorA = true;
                             closedOpenBayDoor = true;
-                            hiddenRefToRestore = ctrl.m_walkThrough.hiddenDoorBFormId;
+                            farDoorId = ctrl.m_walkThrough.linkedDoorFormId;
                             detachShip = ctrl.m_walkThrough.isBoard;
                             ctrl.m_walkThrough = WalkThroughSession{};
                         } else if (ctrl.m_arrivalDoor.active && ctrl.m_arrivalDoor.doorFormId == doorId) {
                             closedOpenBayDoor = true;
-                            hiddenRefToRestore = ctrl.m_arrivalDoor.hiddenPartnerDoorFormId;
+                            farDoorId = ctrl.m_arrivalDoor.partnerDoorFormId;
                             detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
                             ctrl.m_arrivalDoor = ArrivalDoorWatch{};
                         } else if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
@@ -1254,7 +1301,7 @@ namespace OSF::Seamless
                     }
                     if (closedOpenBayDoor) {
                         const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
-                        RestoreHiddenRefById(hiddenRefToRestore, why);
+                        ShutFarDoor(farDoorId, why);
                         ctrl.RestoreStroudBayHull(why);
                         if (detachShip) {
                             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
@@ -1516,36 +1563,16 @@ namespace OSF::Seamless
                     return;
                 }
 
-                std::uint32_t doorAId = 0u;
-                std::uint32_t doorBId = 0u;
-                bool          isBoardWt = false;
+                BayCrossing crossing{};
                 {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_activeCommit.active && ctrl.m_activeCommit.crossing.isBoard &&
-                        ctrl.m_activeCommit.crossing.destCellFormId == cell->GetFormID()) {
-                        isBoardWt = true;
-                        doorAId = ctrl.m_activeCommit.crossing.doorAFormId;
-                        doorBId = ctrl.m_activeCommit.crossing.doorBFormId;
+                    if (ctrl.m_activeCommit.active) {
+                        crossing = ctrl.m_activeCommit.crossing;
                     }
                 }
 
-                if (isBoardWt && doorBId != 0u) {
-                    bool          openedB = false;
-                    std::uint32_t culledDoorA = 0u;
-                    if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
-                        doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
-                        RestoreHiddenRefById(doorBId, "ship board arrival Door B");
-                        openedB = ctrl.OpenArrivalDoor(doorB);
-                    }
-                    if (doorAId != 0u) {
-                        if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
-                            doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
-                            SnapCloseDoorRef(doorA, true, false);
-                            if (openedB && TryHideRefById(doorAId)) {
-                                culledDoorA = doorAId;
-                            }
-                        }
-                    }
+                if (crossing.isBoard && crossing.doorBFormId != 0u && crossing.destCellFormId == cell->GetFormID()) {
+                    const bool openedB = ctrl.KeepDoorsOpen(crossing, true);
                     if (openedB) {
                         ctrl.SetStroudBayHullHidden(true);
                     } else {
@@ -1553,7 +1580,6 @@ namespace OSF::Seamless
                     }
                     std::scoped_lock lock{ ctrl.m_stateMutex };
                     ctrl.m_activeCommit.openedDoorB = openedB;
-                    ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
                 }
             }
 
@@ -1578,42 +1604,22 @@ namespace OSF::Seamless
                     return;
                 }
 
-                std::uint32_t doorAId = 0u;
-                std::uint32_t doorBId = 0u;
-                bool          isExitWt = false;
+                BayCrossing crossing{};
                 {
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_activeCommit.active && !ctrl.m_activeCommit.crossing.isBoard) {
-                        isExitWt = true;
-                        doorAId = ctrl.m_activeCommit.crossing.doorAFormId;
-                        doorBId = ctrl.m_activeCommit.crossing.doorBFormId;
+                    if (ctrl.m_activeCommit.active) {
+                        crossing = ctrl.m_activeCommit.crossing;
                     }
                 }
 
-                if (isExitWt && doorBId != 0u) {
+                if (!crossing.isBoard && crossing.doorBFormId != 0u) {
                     const bool shipReturnRetained = ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained();
-
-                    bool          openedB = false;
-                    std::uint32_t culledDoorA = 0u;
-                    if (auto* doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorBId);
-                        doorB && !doorB->IsDisabled() && !doorB->IsDeleted()) {
-                        RestoreHiddenRefById(doorBId, "ship exit arrival");
-                        openedB = shipReturnRetained && ctrl.OpenArrivalDoor(doorB);
-                    }
+                    const bool openedB = ctrl.KeepDoorsOpen(crossing, shipReturnRetained);
                     if (openedB) {
                         // Seen from outside the Stroud hull shell looks right again, but the way back in still leads through it.
                         ctrl.SetStroudBayHullHidden(false);
                     } else {
                         ctrl.RestoreStroudBayHull("ship exit arrival");
-                    }
-                    if (doorAId != 0u) {
-                        if (auto* doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorAId);
-                            doorA && !doorA->IsDisabled() && !doorA->IsDeleted()) {
-                            SnapCloseDoorRef(doorA, true, false);
-                            if (openedB && TryHideRefById(doorAId)) {
-                                culledDoorA = doorAId;
-                            }
-                        }
                     }
                     if (shipReturnRetained && !openedB) {
                         (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("ship exit Door B open failed");
@@ -1622,7 +1628,6 @@ namespace OSF::Seamless
                     std::scoped_lock lock{ ctrl.m_stateMutex };
                     ctrl.m_activeCommit.openedDoorB = openedB;
                     ctrl.m_activeCommit.shipReturnRetained = shipReturnRetained && openedB;
-                    ctrl.m_activeCommit.hiddenPartnerDoorAId = culledDoorA;
                 }
             }
 
@@ -1986,8 +1991,8 @@ namespace OSF::Seamless
         const bool hadAutosaveBefore = Engine::IsSaveLoadManagerAutosavePending();
 
         // Clean up any stale open walk-through / arrival door before entering the new cell
-        std::uint32_t staleHiddenDoorB = 0u;
-        std::uint32_t staleHiddenPartner = 0u;
+        std::uint32_t staleFarDoorOfA = 0u;
+        std::uint32_t staleFarDoorOfB = 0u;
         bool          staleDetachShip = false;
         bool          staleBay = false;
         bool          walksThroughBay = false;
@@ -1999,14 +2004,14 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_stateMutex };
             if (m_walkThrough.active) {
                 staleDoorACloseId = m_walkThrough.doorFormId;
-                staleHiddenDoorB = m_walkThrough.hiddenDoorBFormId;
+                staleFarDoorOfA = m_walkThrough.linkedDoorFormId;
                 staleDetachShip = m_walkThrough.isBoard && !isSeamlessShip;
                 staleBay = true;
                 m_walkThrough = WalkThroughSession{};
             }
             if (m_arrivalDoor.active) {
                 staleDoorBCloseId = m_arrivalDoor.doorFormId;
-                staleHiddenPartner = m_arrivalDoor.hiddenPartnerDoorFormId;
+                staleFarDoorOfB = m_arrivalDoor.partnerDoorFormId;
                 staleDetachShip = staleDetachShip || (m_arrivalDoor.detachShipSubSceneOnClose && !isSeamlessShip);
                 staleBay = true;
                 m_arrivalDoor = ArrivalDoorWatch{};
@@ -2023,14 +2028,14 @@ namespace OSF::Seamless
                 }
             } else if (m_pendingCrossing && !m_pendingCrossing->hatchLanding) {
                 staleDoorACloseId = m_pendingCrossing->doorAFormId;
-                staleHiddenDoorB = m_pendingCrossing->hiddenDoorBFormId;
+                staleFarDoorOfA = m_pendingCrossing->doorBFormId;
                 staleBay = true;
             }
             m_pendingCrossing.reset();
         }
 
-        RestoreHiddenRefById(staleHiddenDoorB, "PositionPlayer begin cleanup");
-        RestoreHiddenRefById(staleHiddenPartner, "PositionPlayer begin cleanup");
+        ShutFarDoor(staleFarDoorOfA, "PositionPlayer begin cleanup");
+        ShutFarDoor(staleFarDoorOfB, "PositionPlayer begin cleanup");
         if (staleBay) {
             RestoreStroudBayHull("PositionPlayer begin cleanup");
         }
@@ -2198,7 +2203,6 @@ namespace OSF::Seamless
                 m_arrivalDoor.returnWalkArmed = false;
                 m_arrivalDoor.doorFormId = crossing.doorBFormId;
                 m_arrivalDoor.partnerDoorFormId = crossing.doorAFormId;
-                m_arrivalDoor.hiddenPartnerDoorFormId = doneCommit.hiddenPartnerDoorAId;
                 m_arrivalDoor.cellFormId = player->parentCell->GetFormID();
                 m_arrivalDoor.worldSpaceFormId = GetOutdoorWorldId(*player->parentCell);
                 m_arrivalDoor.partnerWorldSpaceFormId = crossing.sourceWorldSpaceFormId;
