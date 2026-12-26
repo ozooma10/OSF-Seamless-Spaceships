@@ -7,6 +7,9 @@
 #include "LadderRoutes.h"
 #include "ShipSubSceneManager.h"
 #include "ShipTransitionController.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -297,6 +300,9 @@ namespace OSF::Seamless::LadderHatch
                 return;
             }
             g_hatch->isBayClear = true;
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope bayTime{ Bench::Kind::kClearBay };
+#endif
             g_hatch->hulls.clear();
 
             struct FoundHull
@@ -397,6 +403,9 @@ namespace OSF::Seamless::LadderHatch
 
         void ClearTheWay(const RE::PlayerCharacter& player, const Vec3& pos)
         {
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope clearTime{ Bench::Kind::kClearWay };
+#endif
             ClearLadder(pos);
             ClearOutsideHatch();
             ClearInsideHatch(player);
@@ -702,6 +711,9 @@ namespace OSF::Seamless::LadderHatch
 
     bool TryUse(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hatchUse{ Bench::Kind::kUseHatch };
+#endif
         const auto base = door.GetBaseObject();
         const auto baseId = base ? base->GetFormID() : 0u;
         if (!player.parentCell || !IsLandingHatch(baseId)) {
@@ -716,6 +728,9 @@ namespace OSF::Seamless::LadderHatch
 
     void OnFrame(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hatchTime{ Bench::Kind::kHatch };
+#endif
         constexpr double kLongestFrameSec = 0.1;
         constexpr float  kLidClearOfFeetMeters = 1.03f;
         constexpr float  kFeetReachLidSec = 0.27f;
