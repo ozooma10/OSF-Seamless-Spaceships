@@ -1,68 +1,32 @@
-# OSF Seamless Spaceships release-page kit
+# Nexus page
 
-Artwork and copy for the Nexus page.
-
-## Contents
-
-| File | Size | Use |
-| --- | ---: | --- |
-| `branding/osf-seamless-spaceships-patch.{svg,png}` | 1024x1024 | Nexus main image |
-| `branding/osf-seamless-spaceships-patch-emblem.{svg,png}` | 1024x1024 | Patch with the name only on the rim, for avatars |
-| `branding/osf-seamless-spaceships-header.{svg,png}` | 1600x520 | Banner at the top of the description |
-| `section-headers/svg/*.svg`, `section-headers/*.png` | 1300x130 | Section dividers |
-| `nexus-page.bbcode` | - | Page description |
-| `nexus-summary.txt` | - | Nexus summary |
-
-The SVGs are the sources. To render one again, open it in Edge at its own size with a transparent background.
-
-## Brand
-
-- **Title:** `OSF Seamless Spaceships - Board Without Loading Screens`. Other mods remove the loading screens of take-offs and
+- **Title:** `Seamless Spaceships - Board Without Loading Screens`. Other mods remove the loading screens of take-offs and
   landings, so the title has to say that this one is about boarding.
-- **Tagline:** `Just step aboard`
-- **Promise:** no loading screen at ship doors. Say "walk in" only for the Taiyo and Stroud-Eklund bays, "climb" for the
-  ladder bays and "at once" for airlocks and the cockpit.
-- **Emblem:** a landed ship from behind, its bay open and lit, with somebody walking aboard.
-- **Colour:** cabin-light yellow. The other mods have amber (Animation), teal (UI), sage (Settings), violet (Identity), coral
-  (Locomotion) and visor blue (True First Person).
+- **Summary:** `nexus-summary.txt`
+- **Description:** `nexus-page.bbcode`. It is text only and can be pasted as it is. A video goes under the second paragraph:
+  `[center][youtube]VIDEO_ID[/youtube][/center]`
 
-| Role | Colour |
-| --- | --- |
-| Emblem | `#ffd84f` |
-| Cabin light | `#fff3c4` |
-| Patch border | `#dcae26` |
-| Border stitch | `#5e4a10` |
-| Rules | `#e2b732` |
-| Stars | `#ffe487` |
-| Title gradient | `#ffeeb0`, `#ffd84f`, `#e6b422` |
+The page stands on its own and has no OSF branding. "OSF" is only in it where a file, a link or another mod has that name.
 
-## Pictures to take
+## Pictures
 
-Use a lit place, such as the New Atlantis spaceport by day. Hide the HUD and the performance overlay.
+Plain screenshots, in a lit place such as the New Atlantis spaceport by day, without the HUD and the performance overlay.
 
-1. From inside the cabin, looking out through the open bay door at the city. This is the picture that explains the mod, so put
-   it first in the gallery.
+1. From inside the cabin, looking out through the open bay door at the city. Use this as the main image, because it explains the
+   mod without words.
 2. From the ramp, looking into the lit cabin.
 3. Third person, halfway through the doorway.
-4. The open bay at night, seen from the ground.
-5. On the ladder of an NG-6 bay, with the hatch open above.
-6. A docked starstation, just inside the airlock.
-
-For the video, show the game's own loading screen once, then one walk from the ground to the pilot seat without a cut. Never cut,
-fade or speed up the moment somebody goes through a door, because that moment is the claim.
+4. On the ladder of an NG-6 bay, with the hatch open above.
+5. A docked starstation, just inside the airlock.
 
 ## Before publishing
 
-1. **The ladder climb has to work in the release build.** The page describes it, and nobody has played it in this mod yet. To
-   release without it, set `bLadderHatchClimb` to 0 and change the page:
-   - Summary: replace "climb the ladder hatch" with "go up through the ladder hatch".
-   - What changes: replace the "Ladder bays" text with "The hatch takes you aboard at once."
-   - Your landing bay: replace "Climb the ladder. As on [...] third person." with "The hatch takes you aboard at once."
-   - What still loads and Settings: take out "or climb" and "or climbing". In "Companions", take out "or climb".
+1. Play the climb once in the release build, in and out, at a ladder bay and at a docking hatch in the ceiling. To release
+   without it, set `bLadderHatchClimb` to 0 and take the climb out of the summary, "Landed ships", "Docked ships and
+   starstations", "Companions", "What still loads" and "Settings".
 2. The models in `Meshes` and `Geometries` are loose files. Try the archive on a setup that does not load loose files, and see
    what an open hatch looks like there.
 3. The archive has no notices for spdlog and CommonLibSSE. OSF Locomotion ships them in `packaging/licenses`.
 4. Install, update and remove the mod in the middle of a save once, because the page says that this is safe.
 5. Try it together with a seamless take-off or landing mod. People will ask, and the page says nothing about it yet.
 6. Make the GitHub repository public, because the page links to it.
-7. Upload the pictures and replace every `{{...}}` in `nexus-page.bbcode`.

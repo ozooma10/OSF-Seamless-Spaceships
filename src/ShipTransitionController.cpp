@@ -29,7 +29,14 @@ namespace OSF::Seamless
         constexpr float         kDoorLeafClearMeters = 1.30f;
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
 
-        bool g_walksThrough{ false };  // while a move is one that the player makes on foot
+        // How the player themself makes the move that is under way.
+        enum class Passage
+        {
+            kNone,  // the game takes them there
+            kWalk,
+            kClimb,
+        };
+        Passage g_passage{ Passage::kNone };
 
         [[nodiscard]] Vec3 ReadWalkingVelocity(const RE::PlayerCharacter* player)
         {
@@ -1718,14 +1725,19 @@ namespace OSF::Seamless
             static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Offset, Modified };
         };
 
-        // After a move the game lets the player fall until they stand on something. Someone who walks through never counts as
-        // landed, so the game itself puts them where they were meant to go, before it draws anything.
+        // After a move the game lets the player fall until they stand on something. When they have not landed, it puts them
+        // where they were meant to go. In a bay the fall ends 0.14 m too high, and the next pictures show the body there even
+        // though the player is back in place: the body hops and the camera tips. So someone who walks through does not fall.
+        // Someone who climbs through has to, or they let go of the ladder, but they never count as landed.
         struct FallToGround
         {
             static bool Modified(RE::Actor* actor)
             {
+                if (g_passage == Passage::kWalk) {
+                    return false;
+                }
                 const bool landed = Original(actor);
-                return landed && !g_walksThrough;
+                return landed && g_passage != Passage::kClimb;
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntFallToGroundCall, Modified };
@@ -2055,12 +2067,14 @@ namespace OSF::Seamless
             ScopedPostLoadBudget          postLoadGuard{ isSeamlessShip };
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay, hatchEntrance };
-            g_walksThrough = walksThroughBay;
+            if (walksThroughBay) {
+                g_passage = hatchEntrance ? Passage::kClimb : Passage::kWalk;
+            }
 #ifdef OSF_SHIP_PROFILE
             const Bench::Scope engineTime{ Bench::Kind::kPositionEngine };
 #endif
             result = original(player);
-            g_walksThrough = false;
+            g_passage = Passage::kNone;
         }
 
         m_shipExteriorExitInFlight.store(false, std::memory_order_release);
