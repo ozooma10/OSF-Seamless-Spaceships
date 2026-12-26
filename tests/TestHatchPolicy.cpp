@@ -7,10 +7,20 @@ using namespace OSF::Seamless;
 
 void TestHatchPartsAndHulls()
 {
-    // Only the two hatches of a landing bay belong together. Those of docked ships stay instant.
+    // Only the two hatches of a landing bay belong together. Nobody climbs through those of docked ships.
     CHECK(IsLandingHatchPair(0x00144F86u, 0x00144F85u) && IsLandingHatchPair(0x00144F85u, 0x00144F86u));
     CHECK(!IsLandingHatchPair(0x00144F85u, 0x00144F85u) && !IsLandingHatchPair(0x00144F86u, 0x00144F86u));
     CHECK(!IsLandingHatchPair(0x00009CF4u, 0x00205AA6u) && !IsLandingHatchPair(0x00144F86u, 0x00205AA6u));
+
+    // Between docked ships the lid in the ceiling swings up and the one in the floor slides aside.
+    const auto* const ceiling = FindDockingHatchParts(0x00009CF4u);
+    const auto* const floor = FindDockingHatchParts(0x00205AA6u);
+    CHECK(ceiling && ceiling->hinge && ceiling->hasClip && !ceiling->lid.empty());
+    CHECK(floor && !floor->hinge && floor->hasClip && !floor->lid.empty() && !floor->latch.empty());
+    // A docking door in a wall has nothing but more wall behind it, and the ladder hatches open in their own way.
+    CHECK(!FindDockingHatchParts(0x00169FABu) && !FindDockingHatchParts(0u));
+    CHECK(!FindDockingHatchParts(0x00144F86u) && !FindDockingHatchParts(0x00144F85u));
+    CHECK(!GetHatchParts(false).hasClip && !GetHatchParts(true).hasClip);
 
     // The plug above the opening, but not the bay's own one, which the game takes away itself
     for (const std::uint32_t plugId : { 0x0004FBC0u, 0x00231E9Du, 0x00231E18u, 0x00237E5Cu, 0x00223F5Bu, 0x0002C701u, 0x0002C731u,

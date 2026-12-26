@@ -429,6 +429,10 @@ namespace OSF::Seamless
     inline constexpr std::uint32_t kFormIdOutsideHatch = 0x00144F86u;
     inline constexpr std::uint32_t kFormIdInsideHatch = 0x00144F85u;
 
+    // The hatches between docked ships: ShipDockingHatchCeiling01 and ShipDockingHatchFloor
+    inline constexpr std::uint32_t kFormIdDockingHatchCeiling = 0x00009CF4u;
+    inline constexpr std::uint32_t kFormIdDockingHatchFloor = 0x00205AA6u;
+
     [[nodiscard]] constexpr bool IsLandingHatch(std::uint32_t baseFormId) noexcept
     {
         return baseFormId == kFormIdOutsideHatch || baseFormId == kFormIdInsideHatch;
@@ -480,8 +484,8 @@ namespace OSF::Seamless
         // Vertical floor/ceiling ladder hatches (Nova NG-6, Deimos 120LD, Hope 4, top/bottom dockers)
         { kFormIdInsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },   // ShipFloorLoadHatch
         { kFormIdOutsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipExtDoor_ShipCeilingLoadHatch
-        { 0x00009CF4u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipDockingHatchCeiling01
-        { 0x00205AA6u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipDockingHatchFloor
+        { kFormIdDockingHatchCeiling, ShipDoorGeometryClass::kVerticalLadderHatch },
+        { kFormIdDockingHatchFloor, ShipDoorGeometryClass::kVerticalLadderHatch },
         { 0x00051CE8u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipLDDoorFloor01
         { 0x0000B7D3u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipLDMidSock1
         { 0x00010064u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipRotoLiftDoor
