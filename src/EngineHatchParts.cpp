@@ -1,4 +1,5 @@
 #include "EngineBindings.h"
+#include "EngineSceneWalk.h"
 
 // The models come from tools/authoring/build_hatch_parts.py.
 namespace OSF::Seamless::Engine
@@ -63,12 +64,6 @@ namespace OSF::Seamless::Engine
             return nullptr;
         }
 
-        void ShowWhereItIs(RE::NiAVObject& parts)
-        {
-            RE::NiUpdateData data{};
-            data.flags = data.flags2 = data.flags3 = 0u;
-            parts.Update(&data);
-        }
     }
 
     bool AddHatchParts(RE::TESObjectREFR* insideHatch, float shaftMeters)
@@ -95,7 +90,7 @@ namespace OSF::Seamless::Engine
             parts->AttachChild(shaft.get(), true);
         }
         hatchNode->AttachChild(parts.get(), true);
-        ShowWhereItIs(*parts);
+        UpdateNow(*parts);
         return shaft || !shaftPath;
     }
 
@@ -105,7 +100,7 @@ namespace OSF::Seamless::Engine
         auto* const parts = FindChild(root.get(), kPartsName);
         if (auto* const top = FindChild(parts, kLadderTopName)) {
             top->local.translate.z = kLadderTopRiseMeters * openShare;
-            ShowWhereItIs(*parts);
+            UpdateNow(*parts);
         }
     }
 

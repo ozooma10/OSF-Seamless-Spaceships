@@ -33,4 +33,12 @@ namespace OSF::Seamless::Engine
         };
         walk(walk, root, 0);
     }
+
+    // Shows a model or a piece of one where its local transform puts it, without waiting for the game's next update of it.
+    inline void UpdateNow(RE::NiAVObject& model)
+    {
+        RE::NiUpdateData data{};
+        data.flags = data.flags2 = data.flags3 = 0u;
+        model.Update(&data);
+    }
 }

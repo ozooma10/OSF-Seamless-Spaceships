@@ -202,7 +202,12 @@ namespace OSF::Seamless::OpenedDoors
             Remove(ref.GetFormID());
             return false;
         }
-        if (!isHeld) {
+        if (isHeld) {
+            // The move has shown it shut already, and its next update only comes after this picture.
+            if (const auto model = ref.Get3D(false)) {
+                Engine::UpdateNow(*model);  // see ModelUpdate
+            }
+        } else {
             const auto       hiddenParts = Engine::SetRefPartsHidden(&ref, true);
             std::scoped_lock lock{ g_mutex };
             auto&            door = GetDoorLocked(ref.GetFormID());

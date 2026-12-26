@@ -1,6 +1,7 @@
 #include "LadderClimb.h"
 
 #include "EngineBindings.h"
+#include "EngineSceneWalk.h"
 #include "HatchMath.h"
 #include "LadderApproach.h"
 #include "LadderCamera.h"
@@ -332,9 +333,7 @@ namespace OSF::Seamless::LadderClimb
                     ++i;
                 }
                 root.local.translate = ToNiPoint3(ComputeCameraPos(pose, s_last.playerPos, s_last.heading));
-                RE::NiUpdateData data{};
-                data.flags = data.flags2 = data.flags3 = 0u;
-                root.Update(&data);
+                Engine::UpdateNow(root);
             }
 
             static inline Frame       s_last{};

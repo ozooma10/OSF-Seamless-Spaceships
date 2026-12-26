@@ -81,9 +81,7 @@ namespace OSF::Seamless::Engine
         {
             constexpr std::uint64_t kStaysOnParent = 1ull << 45;  // the game ignores the piece's own transform with it
             piece.flags &= ~kStaysOnParent;
-            RE::NiUpdateData data{};
-            data.flags = data.flags2 = data.flags3 = 0u;
-            piece.Update(&data);
+            UpdateNow(piece);
         }
 
         [[nodiscard]] float Reach(const RE::NiPoint3& offset) noexcept
