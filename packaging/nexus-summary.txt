@@ -1,0 +1,1 @@
+Board and leave ships without a loading screen. Walk in through the open bay door, climb the ladder hatch, or go straight to the pilot seat. Works on landed ships and in space at docked ships and starstations. No ESM.
