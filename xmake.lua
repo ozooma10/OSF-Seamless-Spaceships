@@ -77,3 +77,23 @@ target("seamless-spaceships-tests")
     add_includedirs("src", "tests")
     add_tests("default")
 target_end()
+
+-- Private benchmark binaries. Neither participates in the normal build or deployment.
+for _, name in ipairs({"ShipObserver", "ShipProfile"}) do
+    target(name)
+        set_default(false)
+        add_rules("commonlibsf.plugin", {
+            name = name, author = "ozooma10", options = { layout_dependent = false }
+        })
+        set_values("commonlib.plugin.install", false)
+        add_includedirs("src", "include", "tools/profiling")
+        set_pcxxheader("src/pch.h")
+        add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '"')
+        if name == "ShipObserver" then
+            add_files("tools/profiling/Observer.cpp", "src/Engine*.cpp", "src/DoorwayMath.cpp")
+        else
+            add_files("src/**.cpp")
+            add_defines("OSF_SHIP_PROFILE")
+        end
+    target_end()
+end

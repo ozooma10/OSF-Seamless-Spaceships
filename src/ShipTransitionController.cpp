@@ -10,6 +10,9 @@
 #include "OSF/LocomotionAPI.h"
 #include "ShipSubSceneManager.h"
 #include "VisualSnap.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -368,6 +371,9 @@ namespace OSF::Seamless
         bool               viewedFromInside,
         const char*        reason)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hull{ Bench::Kind::kHull };
+#endif
         if (!ws) {
             return;
         }
@@ -540,6 +546,10 @@ namespace OSF::Seamless
 
     void ShipTransitionController::OnFrame()
     {
+#ifdef OSF_SHIP_PROFILE
+        { const Bench::Scope timer{ Bench::Kind::kTimer }; }
+        const Bench::Scope frameTime{ Bench::Kind::kFrame };
+#endif
         const double nowMs = Engine::NowMs();
 
         VisualSnap::GetSingleton().OnFrame();
@@ -608,6 +618,9 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceWalkThrough(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope walkTime{ Bench::Kind::kWalk };
+#endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         const auto& cfg = ConfigManager::GetSingleton().Get();
@@ -816,6 +829,9 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceArrivalDoor(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope arrivalTime{ Bench::Kind::kArrival };
+#endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         const auto& cfg = ConfigManager::GetSingleton().Get();
@@ -1844,6 +1860,9 @@ namespace OSF::Seamless
     void ShipTransitionController::GoThroughDoor(
         void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope openTime{ Bench::Kind::kOpen };
+#endif
         Engine::DoorInfo info{};
         if (!Engine::InspectDoor(doorRef, info) || !info.teleportData) {
             Hooks::DoorHandleOpen::Original(self, doorRef, player);

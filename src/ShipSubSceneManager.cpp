@@ -2,6 +2,9 @@
 
 #include "Config.h"
 #include "ShipTransitionController.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -854,6 +857,9 @@ namespace OSF::Seamless
 
     void ShipSubSceneManager::OnFrame(double nowMs, bool walkThroughBusy)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope sceneTime{ Bench::Kind::kScene };
+#endif
         // Work a transition leaves for later shows as a long frame right after it, which totalMs does not include.
         if (m_settlingFrames > 0) {
             m_settlingLongestMs = (std::max)(m_settlingLongestMs, nowMs - m_settlingLastMs);
@@ -888,6 +894,9 @@ namespace OSF::Seamless
             return;
         }
         m_lastApproachEvalMs = nowMs;
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope evalTime{ Bench::Kind::kApproach };
+#endif
 
         const auto& cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
@@ -1140,6 +1149,9 @@ namespace OSF::Seamless
                 m_landedEntrancesShipId = shipId;
                 m_landedEntrancesCellId = shipCellId;
                 m_landedEntrancesScanMs = nowMs;
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope landedScan{ Bench::Kind::kLandedScan };
+#endif
                 m_landedEntranceIds.clear();
                 for (auto* const cell : Engine::CollectLandedShipCells(hs, playerWs, player->parentCell)) {
                     cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
@@ -1249,6 +1261,9 @@ namespace OSF::Seamless
                 m_cachedDockedDoorSrcCellId = srcCellId;
                 m_cachedDockedDoorPartnerId = partnerId;
                 m_cachedDockedDoorScanMs = nowMs;
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope dockedScan{ Bench::Kind::kDockedScan };
+#endif
                 player->parentCell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
                     if (ref && validateDockedAirlockDoor(ref.get(), foundInfo, foundHandle)) {
                         found = true;
