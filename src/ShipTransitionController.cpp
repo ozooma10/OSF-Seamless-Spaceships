@@ -1012,6 +1012,7 @@ namespace OSF::Seamless
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());
+        const auto        playerPos = player ? player->GetPosition() : RE::NiPoint3{};
 
         bool flushNow = false;
         {
@@ -1020,6 +1021,8 @@ namespace OSF::Seamless
                 return;
             }
             const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active;
+            const bool playerInDoorway =
+                StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
             if (doorwayActive) {
                 m_deferredAutosave.doorwayClearSinceMs = 0.0;
             } else if (m_deferredAutosave.doorwayClearSinceMs <= 0.0) {
@@ -1031,7 +1034,7 @@ namespace OSF::Seamless
                     : 0.0;
             const double totalElapsed = nowMs - m_deferredAutosave.armedAtMs;
             if (EvaluateDeferredTravelAutosave(
-                    cfg.deferTravelAutosaveAtDoorway, doorwayActive, msSinceClear,
+                    cfg.deferTravelAutosaveAtDoorway, doorwayActive, playerInDoorway, msSinceClear,
                     totalElapsed, inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow) {
                 m_deferredAutosave.pending = false;
                 m_deferredAutosave.flushingNow = true;
@@ -1045,12 +1048,17 @@ namespace OSF::Seamless
         }
     }
 
+    DoorwayFrame ShipTransitionController::GetOpenBayFrameLocked() const
+    {
+        return m_walkThrough.active ? m_walkThrough.frame : m_arrivalDoor.active ? m_arrivalDoor.flippedFrame : DoorwayFrame{};
+    }
+
     void ShipTransitionController::StepOutOfOpenBay()
     {
         DoorwayFrame frame{};
         {
             std::scoped_lock lock{ m_stateMutex };
-            frame = m_walkThrough.active ? m_walkThrough.frame : m_arrivalDoor.active ? m_arrivalDoor.flippedFrame : DoorwayFrame{};
+            frame = GetOpenBayFrameLocked();
         }
         if (auto* const player = RE::PlayerCharacter::GetSingleton()) {
             MoveOutOfDoorway(*player, frame);

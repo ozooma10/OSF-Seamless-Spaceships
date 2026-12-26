@@ -848,7 +848,8 @@ namespace OSF::Seamless
         return msSinceRequest > kMaxMoveRequestAgeMs;
     }
 
-    // Pure policy for deferring bSaveOnTravel autosaves until an open bay doorway has cleared.
+    // Pure policy for deferring bSaveOnTravel autosaves until an open bay doorway has cleared. Saving shuts the bay, so an
+    // autosave that has waited long enough still waits for the player to leave the doorway.
     enum class DeferredTravelAutosaveAction : std::uint8_t
     {
         kWait = 0,
@@ -861,6 +862,7 @@ namespace OSF::Seamless
     [[nodiscard]] constexpr DeferredTravelAutosaveAction EvaluateDeferredTravelAutosave(
         bool   deferEnabled,
         bool   doorwayActive,
+        bool   playerInDoorway,
         double msSinceDoorwayClear,
         double totalElapsedMs,
         bool   inMenuOrLoading,
@@ -875,7 +877,7 @@ namespace OSF::Seamless
         if (!doorwayActive && msSinceDoorwayClear >= kDeferredAutosaveGraceAfterClearMs) {
             return DeferredTravelAutosaveAction::kFlushNow;
         }
-        if (totalElapsedMs >= kDeferredAutosaveMaxHoldMs) {
+        if (totalElapsedMs >= kDeferredAutosaveMaxHoldMs && !playerInDoorway) {
             return DeferredTravelAutosaveAction::kFlushNow;
         }
         return DeferredTravelAutosaveAction::kWait;

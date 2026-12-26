@@ -352,12 +352,13 @@ void TestApproachPreMountAndHysteresis()
 void TestAutosaveNpcAndVisualSnapPolicies()
 {
     // Deferred travel autosave
-    CHECK(EvaluateDeferredTravelAutosave(true, true, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, 700.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
-    CHECK(EvaluateDeferredTravelAutosave(true, true, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(false, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, true, false, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 700.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, true, false, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, true, true, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(false, true, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
 
     // A move the game was asked for but has not made
     CHECK(!IsMoveRequestStale(500.0));
