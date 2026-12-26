@@ -18,7 +18,6 @@ namespace OSF::Seamless
         constexpr float kMinExpectedYawDot = 0.50f;
         constexpr float kMaxDoorPitchRollRad = 0.05f;
         constexpr float kMaxDestZDelta = 1.25f;
-        constexpr float kMaxPitchRad = 1.48f;
 
         // Where the player counts as going through a doorway.
         constexpr float kCrossingDistMeters = 0.02f;
@@ -364,7 +363,7 @@ namespace OSF::Seamless
     ContinuousArrival ComputeContinuousArrival(
         const DoorwayFrame& frame,
         Vec3                playerPos,
-        Vec3                playerRot) noexcept
+        float               playerHeading) noexcept
     {
         ContinuousArrival out{};
         const auto        across = TransformPointAcrossDoorway(frame, playerPos);
@@ -373,9 +372,7 @@ namespace OSF::Seamless
             out.position = AtLeastPastDoorB(frame, out.position, kMinArrivalPastSeam);
         }
         out.position.z = (std::max)(out.position.z, frame.doorBPos.z);  // below the floor, the game pushes them back out
-        out.rotation.x = std::isfinite(playerRot.x) ? std::clamp(playerRot.x, -kMaxPitchRad, kMaxPitchRad) : 0.0f;
-        out.rotation.y = 0.0f;
-        out.rotation.z = std::isfinite(playerRot.z) ? WrapAngle2Pi(playerRot.z + frame.deltaYawRad) : 0.0f;
+        out.heading = std::isfinite(playerHeading) ? WrapAngle2Pi(playerHeading + frame.deltaYawRad) : 0.0f;
         return out;
     }
 

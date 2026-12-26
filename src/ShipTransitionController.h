@@ -41,7 +41,8 @@ namespace OSF::Seamless
             std::uint32_t                     shipHandle{ 0 };
             std::uint32_t                     shipFormId{ 0 };
             Vec3                              target{};
-            Vec3                              rotation{};
+            float                             heading{ 0.0f };
+            float                             aimPitch{ 0.0f };
             Vec3                              velocity{};      // as seen from the far side
             std::optional<Vec3>               hatchLanding{};  // through a ladder hatch, which has no door B: the spot beside it there
             DoorwayFrame                      frame{};

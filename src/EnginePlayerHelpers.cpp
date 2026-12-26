@@ -75,6 +75,15 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
+    void SetAimPitch(RE::Actor& actor, float pitch) noexcept
+    {
+        if (!std::isfinite(pitch)) {
+            return;
+        }
+        static REL::Relocation<void (*)(RE::Actor*, float)> setAimPitch{ REL::ID(IDs::Actor_SetAimPitch) };
+        setAimPitch(&actor, pitch);
+    }
+
     void SetPlayerAutoMove(bool isOn) noexcept
     {
         constexpr std::ptrdiff_t            kAutoMove = 0xB0;

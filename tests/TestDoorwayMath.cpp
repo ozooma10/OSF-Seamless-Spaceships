@@ -149,11 +149,11 @@ void TestCrossingAtSeam()
               WalkThroughAction::kWait);
         CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-1.70f, 0.0f)), DoorOpenState::kOpen, true, 60000.0, BayHoldLimits{}).reason ==
               WalkThroughCancelReason::kTimedOut);
-        const auto inside = ComputeContinuousArrival(boarding, outside, Vec3{ 0.0f, 0.0f, headingOutside });
+        const auto inside = ComputeContinuousArrival(boarding, outside, headingOutside);
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
         CHECK(Near(inside.position.y, inSeam.y, 0.03f));
         CHECK(Near(inside.position.z, bay.cabinDoor.z + floor, 0.001f));
-        CHECK(Near(WrapAnglePi(inside.rotation.z + bay.shipRot - headingOutside), 0.0f, 0.01f));
+        CHECK(Near(WrapAnglePi(inside.heading + bay.shipRot - headingOutside), 0.0f, 0.01f));
 
         // A player who sinks over the last bit of the bay's floor is put back on it, and never arrives below the cabin's.
         const auto at = [&](float past, float height) {
@@ -167,7 +167,7 @@ void TestCrossingAtSeam()
         CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.30f, 0.60f)));
         CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.60f, -0.05f)));  // on their way up the step
         CHECK(!HasSlippedUnderBayFloor(boarding, at(-0.30f, -2.0f)));
-        CHECK(Near(ComputeContinuousArrival(boarding, at(0.08f, -0.45f), Vec3{}).position.z, bay.cabinDoor.z + floor, 0.001f));
+        CHECK(Near(ComputeContinuousArrival(boarding, at(0.08f, -0.45f), 0.0f).position.z, bay.cabinDoor.z + floor, 0.001f));
 
         // The camera makes the same move, wherever it is.
         const Vec3 camera = bay.ToWorld(seam(-2.5f, -0.8f));
@@ -178,20 +178,21 @@ void TestCrossingAtSeam()
 
         // The crossing starts just before the seam, but the player always arrives just past it.
         const DoorwayFrame walkBack = FlipDoorwayFrame(boarding);
-        const auto         early = ComputeContinuousArrival(boarding, bay.ToWorld(seam(-0.018f, 0.55f)), Vec3{});
+        const auto         early = ComputeContinuousArrival(boarding, bay.ToWorld(seam(-0.018f, 0.55f)), 0.0f);
         CHECK(Near(SamplePlayerAtDoorA(walkBack, early.position).signedDist, 0.02f, 0.001f));
         CHECK(Near(SamplePlayerAtDoorA(walkBack, inside.position).signedDist, 0.08f, 0.001f));
 
         // Walking back out lands exactly where the player came from, and so does opening the door from inside.
         const Vec3 outsideAgain = bay.ToWorld(seam(-0.10f, 0.55f));
         const Vec3 leavingFrom = TransformPointAcrossDoorway(boarding, outsideAgain).posB;
-        const auto back = ComputeContinuousArrival(walkBack, leavingFrom, inside.rotation);
+        const auto back = ComputeContinuousArrival(walkBack, leavingFrom, inside.heading);
         CHECK(walkBack.atSeam);
         CHECK(Near(back.position.x, outsideAgain.x, 0.01f) && Near(back.position.y, outsideAgain.y, 0.01f));
         CHECK(Near(back.position.z, outsideAgain.z, 0.001f));
+        CHECK(Near(WrapAnglePi(back.heading - headingOutside), 0.0f, 0.01f));
         DoorwayFrame leaving{};
         CHECK(bay.Align(leaving, false));
-        const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.rotation);
+        const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.heading);
         CHECK(Near(out.position.x, outsideAgain.x, 0.01f) && Near(out.position.y, outsideAgain.y, 0.01f));
 
         // A bay door that shuts behind the player leaves them well outside it.
@@ -272,14 +273,14 @@ void TestWalkThroughStepAndContinuousArrival()
     CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
 
     // Doors without a known seam cross from leaf plane to leaf plane (60.57), keeping the offset from the plane
-    const auto arrOpen = ComputeContinuousArrival(frame, Vec3{ 0.90f, 0.670f, 0.0f }, Vec3{ 0.1f, 0.0f, 0.2f });
+    const auto arrOpen = ComputeContinuousArrival(frame, Vec3{ 0.90f, 0.670f, 0.0f }, 0.2f);
     CHECK(Near(arrOpen.position.x, 50.90f));
     CHECK(Near(arrOpen.position.y, 60.670f));
     CHECK(Near(arrOpen.position.z, 5.0f));
-    CHECK(Near(arrOpen.rotation.x, 0.1f));
+    CHECK(Near(arrOpen.heading, WrapAngle2Pi(0.2f + frame.deltaYawRad)));
 
     // Clipped into the floor on one side must not mean arriving below it on the other
-    CHECK(Near(ComputeContinuousArrival(frame, Vec3{ 0.0f, 0.570f, -1.0f }, Vec3{}).position.z, 5.0f));
+    CHECK(Near(ComputeContinuousArrival(frame, Vec3{ 0.0f, 0.570f, -1.0f }, 0.0f).position.z, 5.0f));
     CHECK(!HasSlippedUnderBayFloor(frame, Vec3{ 0.0f, 0.90f, -0.2f }));  // nothing is known about this door's floor
 
     // A shut Door B pushes the arrival clear of its leaf, and leaves one that is already clear alone
@@ -358,7 +359,7 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
         CHECK(!EvaluateArrivalDoorReturnWalk(flipped, Vec3{ 10.3f, 19.54f, 3.0f }, DoorOpenState::kOpen, true, 8.0, true).commit);
 
         // Lateral continuity on reverse arrival: standing 0.3 m East in Cell B arrives 0.3 m East in Cell A!
-        const auto revArr = ComputeContinuousArrival(flipped, Vec3{ 10.3f, 20.00f, 3.0f }, Vec3{ 0.0f, 0.0f, 3.14159f });
+        const auto revArr = ComputeContinuousArrival(flipped, Vec3{ 10.3f, 20.00f, 3.0f }, 3.14159f);
         CHECK(Near(revArr.position.x, 0.3f));
         CHECK(Near(revArr.position.y, 0.0f));
         CHECK(Near(revArr.position.z, 0.0f));

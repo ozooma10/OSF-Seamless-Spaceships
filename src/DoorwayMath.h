@@ -127,8 +127,8 @@ namespace OSF::Seamless
 
     struct ContinuousArrival
     {
-        Vec3 position{};
-        Vec3 rotation{};
+        Vec3  position{};
+        float heading{ 0.0f };
     };
 
     struct DoorwayCameraTransform
@@ -194,7 +194,7 @@ namespace OSF::Seamless
     [[nodiscard]] ContinuousArrival ComputeContinuousArrival(
         const DoorwayFrame& frame,
         Vec3                playerPos,
-        Vec3                playerRot) noexcept;
+        float               playerHeading) noexcept;
 
     // Where to stand after crossing when Door B is shut: far enough past its leaf not to be caught in it.
     [[nodiscard]] Vec3 MoveClearOfShutDoor(const DoorwayFrame& frame, Vec3 arrival) noexcept;

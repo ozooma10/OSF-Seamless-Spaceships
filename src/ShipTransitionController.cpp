@@ -591,14 +591,11 @@ namespace OSF::Seamless
     ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(
         const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame)
     {
-        const auto angle = player.GetAngle();
-        const auto arrival = ComputeContinuousArrival(
-            frame,
-            Vec3{ playerPos.x, playerPos.y, playerPos.z },
-            Vec3{ player.GetAimPitch(), angle.y, angle.z });
+        const auto arrival = ComputeContinuousArrival(frame, ToVec3(playerPos), player.GetAngleZ());
         return {
             .target = arrival.position,
-            .rotation = arrival.rotation,
+            .heading = arrival.heading,
+            .aimPitch = player.GetAimPitch(),
             .velocity = RotateVelocityXY(ReadWalkingVelocity(&player), frame.deltaYawRad),
             .frame = frame,
             .camSnap = Engine::CaptureThirdPersonCameraSnapshot(),
@@ -1392,7 +1389,9 @@ namespace OSF::Seamless
                             crossing && (localReq->sourceDoorRef == nullptr ||
                                          localReq->sourceDoorRef->GetFormID() == crossing->doorAFormId)) {
                             localReq->position = ToNiPoint3(crossing->target);
-                            localReq->rotation = ToNiPoint3(crossing->rotation);
+                            // Only the heading: the game would lean the body by the pitch as well as look there, so the view
+                            // would tip twice as far. MoveIntUpdateCamera sets where they look.
+                            localReq->rotation = RE::NiPoint3{ 0.0f, 0.0f, crossing->heading };
                             // The game would play it even though the door they come out of stays open.
                             localReq->playCloseSound = nullptr;
                         }
@@ -1756,6 +1755,9 @@ namespace OSF::Seamless
                     {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         snapCopy = ctrl.m_activeCommit;
+                    }
+                    if (snapCopy.active) {
+                        Engine::SetAimPitch(*player, snapCopy.crossing.aimPitch);
                     }
                     const bool useContinuous = snapCopy.active && snapCopy.crossing.camSnap.valid;
                     if (Engine::SyncThirdPersonCameraForSeamlessArrival(
