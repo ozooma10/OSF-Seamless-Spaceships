@@ -53,6 +53,28 @@ def timestamp(run):
     return start.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+def phase_table(run):
+    if "position_hook" not in run["allUs"]:
+        return ""
+    phases = {"position_hook": "Hook", "position_engine": "Original call", "switch_interior": "Interior switch",
+              "finalize": "Finalize", "docked_probe": "Dock check", "exit_ready": "Readiness",
+              "attach_loads": "Attach", "exit_sleep": "Sleep", "game_wait": "Game wait"}
+    actions = {"station", "return", "board", "exit"}
+    windows = {k: w["us"] for k, w in run["windows"].items() if k.partition(".")[0] in actions}
+    active = [key for key in phases if any(key in us for us in windows.values())]
+
+    def duration(us, key):
+        if key not in us:
+            return "—"
+        return f'{us[key]["mean"] * us[key]["n"] / 1000:.3f}'
+
+    return ("<h3>Transition phases in ms per action window</h3>"
+            "<p>Each column sums calls to one timer. The original call includes nested hooks, switches and waits. "
+            "Adding columns would double count time. A dash means no recorded call.</p>" +
+            table(["Window", *(phases[key] for key in active)],
+                  [(k, *(duration(us, key) for key in active)) for k, us in windows.items()]))
+
+
 def details(run, previous):
     b = run["bench"]
     directions = ("station", "return") if b["route"] == "Dock" else ("board", "exit")
@@ -94,6 +116,7 @@ def details(run, previous):
                      [(k, w["tickMs"]["n"], *(f'{w["tickMs"][field]:.2f}' for field in ("p50", "p95", "p99", "max")),
                        w["over50"], w["cores"], w["privateMiB"], w["residentMiB"]) for k, w in run["windows"].items()]))
     if run["allUs"]:
+        out.append(phase_table(run))
         out.append("<h3>Inclusive profiling scopes in µs</h3>")
         out.append(table(["Scope", "N", "Mean", "Median", "p95", "p99", "Max"],
                          [(k, s["n"], s["mean"], s["p50"], s["p95"], s["p99"], s["max"])

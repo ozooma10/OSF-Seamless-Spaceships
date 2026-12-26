@@ -69,6 +69,24 @@ python tools/profiling/history.py docs/performance --out $page
 
 Open the page locally and expand a run to inspect the transfer, steady-state and profiling tables. The bars show the median of the maximum game-thread gaps per crossing window in each direction. They saturate at 50 ms. Numbers retain the full scale. When two snapshots meet the scorer's comparison rules, the later run includes changes against the earliest matching record. Use --baseline with score.py to select a different reference. Check the stored sampler and runner hashes if the measurement code changes. Bump the schema for a changed sampling method.
 
+### Inspect transition phases
+
+Profile runs from 29c32f0 onward include a phase table. It sums time for each scope in each action window using the mean in µs multiplied by the call count and divided by 1,000. Look at the counts in the JSON when a scope can run more than once. A missing timer produces a dash. Earlier builds lack these timers.
+
+Scope | What it measures
+---|---
+position_hook | Entire PositionPlayer handler, including the original call and work after the logged transition total ends
+position_engine | Original call and any nested hooks, including this mod's move and loading hooks
+switch_interior | Interior cell switch including the existing synchronous ship loading guard
+finalize | Conditional loading-screen finalization after the original call
+docked_probe | Live checks for a docked door or cockpit request
+exit_ready | Exterior readiness evaluations, including the attached grid
+attach_loads | Processing completed loads between readiness evaluations
+exit_sleep | Actual elapsed time in requested one-millisecond sleeps, including scheduler delay
+game_wait | The original game wait when the shortcut cannot be used
+
+The autosave timer includes the initial lock and pending check. The zero-duration save_idle marker counts returns before engine queries. Other services can also call the menu check. A lower menu count does not by itself indicate missing coverage.
+
 ## Reading the numbers
 
 - Intervals are elapsed time between coalesced game-thread queue callbacks. Missed callbacks can enlarge gaps. GPU rendering, presentation and the exact time controls return to a player are outside this measurement.

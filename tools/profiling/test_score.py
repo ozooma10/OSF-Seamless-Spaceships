@@ -154,6 +154,19 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cpu"):
             score.comparison(new, old)
 
+    def test_phase_table(self):
+        run = score.score(self.path)
+        self.assertEqual(history.phase_table(run), "")
+        run["allUs"]["position_hook"] = score.summary([15000, 16500])
+        for key in ("board.1", "exit.1"):
+            run["windows"][key]["us"] = {"position_hook": score.summary([15000])}
+        run["windows"]["exit.1"]["us"]["exit_sleep"] = score.summary([1400, 1600, 1900])
+        table = history.phase_table(run)
+        self.assertIn("4.900", table)
+        self.assertIn("—", table)
+        self.assertNotIn("Game wait", table)
+        self.assertNotIn("near.0", table)
+
     def test_history(self):
         old, run = score.score(self.path), score.score(self.path)
         old["id"] = "20261226-122200-123-Ship-Hatch-Release"
