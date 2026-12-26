@@ -176,7 +176,7 @@ namespace OSF::Seamless
 
         bool          m_exitReturnRetainedLast{ false };
 
-        // Approach checks run ten times a second and remember the door they found (game thread only)
+        // Approach checks run ten times a second and remember the doors they found (game thread only)
         double                   m_lastApproachEvalMs{ 0.0 };
         double                   m_lastPreSaveMs{ 0.0 };
         double                   m_lastWorldTeardownMs{ 0.0 };
@@ -184,18 +184,22 @@ namespace OSF::Seamless
         std::uint32_t            m_settlingFrames{ 0 };  // still to time after the last transition
         double                   m_settlingLastMs{ 0.0 };
         double                   m_settlingLongestMs{ 0.0 };
-        std::uint32_t            m_cachedLandedDoorShipId{ 0 };
-        std::uint32_t            m_cachedLandedDoorCellId{ 0 };
-        std::uint32_t            m_cachedLandedDoorFormId{ 0 };
-        double                   m_cachedLandedDoorScanMs{ 0.0 };
+        std::uint32_t            m_landedEntrancesShipId{ 0 };
+        std::uint32_t            m_landedEntrancesCellId{ 0 };
+        double                   m_landedEntrancesScanMs{ 0.0 };
         std::uint32_t            m_cachedDockedDoorSrcCellId{ 0 };
         std::uint32_t            m_cachedDockedDoorPartnerId{ 0 };
         std::uint32_t            m_cachedDockedDoorFormId{ 0 };
         double                   m_cachedDockedDoorScanMs{ 0.0 };
 
+        std::vector<std::uint32_t> m_landedEntranceIds;  // the doors into the player's own landed ship (game thread only)
+
         // Last approach decision, so each refusal is logged once instead of ten times a second (game thread only)
         std::uint32_t            m_lastApproachDoorId{ 0 };
         ShipApproachRejectReason m_lastApproachReason{ ShipApproachRejectReason::kEligible };
+
+        // Has the next approach check look for the entrances again. Events set it, and those can come on other threads.
+        std::atomic<bool> m_landedEntrancesOutdated{ false };
 
         std::atomic<std::uint64_t> m_completedCount{ 0 };
     };

@@ -349,6 +349,49 @@ void TestApproachPreMountAndHysteresis()
     CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f, cfg));
 }
 
+void TestLandedApproachKinds()
+{
+    using enum ShipApproachPreMountKind;
+
+    CHECK(LandedApproachKindOf(0x001721E1u) == kLandedHorizontalBay);  // Taiyo Ship Bed 200
+    CHECK(LandedApproachKindOf(0x000F009Eu) == kLandedHorizontalBay);
+    CHECK(LandedApproachKindOf(0x0021A34Fu) == kLandedHorizontalBay);  // openable bulkhead
+    CHECK(LandedApproachKindOf(0x00144F86u) == kLandedVerticalBay);    // ladder hatch
+    CHECK(LandedApproachKindOf(0x00169FABu) == kNone);                 // docking door
+    CHECK(LandedApproachKindOf(0x00010825u) == kNone);                 // Starborn ship
+
+    // Doors from a full, a medium and a small plugin load ahead like a hatch, but never become a walk-in bay
+    for (const std::uint32_t modded : { 0x07001234u, 0xFD010800u, 0xFE001800u }) {
+        CHECK(LandedApproachKindOf(modded) == kLandedVerticalBay);
+        CHECK(!IsOpenableHorizontalShipDoor(modded));
+        CHECK(GetShipDoorArchetypeGeometry(modded).thinAxis == DoorThinAxis::kNone);
+    }
+
+    // Each kind has its own switch, below the one for all landed or docked ships
+    const ShipTransitionConfig cfg{};
+    CHECK(!IsApproachEnabled(kNone, cfg));
+    for (const auto kind : { kLandedVerticalBay, kLandedHorizontalBay, kDockedBoardPartner, kDockedReturnHome }) {
+        CHECK(IsApproachEnabled(kind, cfg));
+    }
+    auto noHatches = cfg;
+    noHatches.verticalBayApproachPreMount = false;
+    CHECK(!IsApproachEnabled(kLandedVerticalBay, noHatches));
+    CHECK(IsApproachEnabled(kLandedHorizontalBay, noHatches));
+    auto noWalkIn = cfg;
+    noWalkIn.horizontalBayWalkThrough = false;
+    CHECK(IsApproachEnabled(kLandedVerticalBay, noWalkIn));
+    CHECK(!IsApproachEnabled(kLandedHorizontalBay, noWalkIn));
+    auto noLanded = cfg;
+    noLanded.landedEnabled = false;
+    CHECK(!IsApproachEnabled(kLandedVerticalBay, noLanded));
+    CHECK(!IsApproachEnabled(kLandedHorizontalBay, noLanded));
+    CHECK(IsApproachEnabled(kDockedReturnHome, noLanded));
+    auto noDocked = cfg;
+    noDocked.dockedApproachPreMount = false;
+    CHECK(!IsApproachEnabled(kDockedBoardPartner, noDocked));
+    CHECK(!IsApproachEnabled(kDockedReturnHome, noDocked));
+}
+
 void TestAutosaveNpcAndVisualSnapPolicies()
 {
     // Deferred travel autosave

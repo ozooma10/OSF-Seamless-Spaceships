@@ -695,6 +695,46 @@ namespace OSF::Seamless
         return "Unknown";
     }
 
+    [[nodiscard]] constexpr bool IsLandedApproach(ShipApproachPreMountKind kind) noexcept
+    {
+        return kind == ShipApproachPreMountKind::kLandedVerticalBay ||
+               kind == ShipApproachPreMountKind::kLandedHorizontalBay;
+    }
+
+    [[nodiscard]] constexpr bool IsApproachEnabled(ShipApproachPreMountKind kind, const ShipTransitionConfig& cfg) noexcept
+    {
+        switch (kind) {
+        case ShipApproachPreMountKind::kNone:
+            return false;
+        case ShipApproachPreMountKind::kLandedVerticalBay:
+            return cfg.landedEnabled && cfg.verticalBayApproachPreMount;
+        case ShipApproachPreMountKind::kLandedHorizontalBay:
+            return cfg.landedEnabled && cfg.horizontalBayWalkThrough && cfg.horizontalBayApproachPreMount;
+        case ShipApproachPreMountKind::kDockedBoardPartner:
+        case ShipApproachPreMountKind::kDockedReturnHome:
+            return cfg.dockedEnabled && cfg.dockedApproachPreMount;
+        }
+        return false;
+    }
+
+    // For a door that leads into the player's own landed ship. One that is not in the list, as mods add them, counts as a
+    // hatch: the player crosses at once there too, so nothing has to be known about its shape.
+    [[nodiscard]] constexpr ShipApproachPreMountKind LandedApproachKindOf(std::uint32_t baseFormId) noexcept
+    {
+        switch (ClassifyShipDoorGeometry(baseFormId)) {
+        case ShipDoorGeometryClass::kHorizontalLandingBay:
+        case ShipDoorGeometryClass::kHorizontalOpenableBulkhead:
+            return ShipApproachPreMountKind::kLandedHorizontalBay;
+        case ShipDoorGeometryClass::kVerticalLadderHatch:
+        case ShipDoorGeometryClass::kUnknown:
+            return ShipApproachPreMountKind::kLandedVerticalBay;
+        case ShipDoorGeometryClass::kStaticPlugDockingDoor:
+        case ShipDoorGeometryClass::kStarbornSpecial:
+            return ShipApproachPreMountKind::kNone;
+        }
+        return ShipApproachPreMountKind::kNone;
+    }
+
     enum class ShipApproachRejectReason : std::uint8_t
     {
         kEligible = 0,
@@ -762,9 +802,7 @@ namespace OSF::Seamless
         }
         const float minCancel = cfg.approachPreMountRadiusMeters + 2.0f;
         float       cancel = (cfg.approachCancelRadiusMeters >= minCancel) ? cfg.approachCancelRadiusMeters : minCancel;
-        if (cfg.keepBayOpenWhileNearShip &&
-            (kind == ShipApproachPreMountKind::kLandedVerticalBay ||
-             kind == ShipApproachPreMountKind::kLandedHorizontalBay)) {
+        if (cfg.keepBayOpenWhileNearShip && IsLandedApproach(kind)) {
             const float keepCancel = cfg.bayKeepOpenRadiusMeters + 4.0f;
             if (keepCancel > cancel) {
                 cancel = keepCancel;
@@ -790,9 +828,7 @@ namespace OSF::Seamless
         }
         // The engine mounts docked interiors itself, but never a landed ship's while the player is outside. One found
         // mounted there was left behind by an unload that came while it was still streaming in.
-        const bool landed = input.kind == ShipApproachPreMountKind::kLandedVerticalBay ||
-                            input.kind == ShipApproachPreMountKind::kLandedHorizontalBay;
-        if (input.destAlreadyMounted && !landed) {
+        if (input.destAlreadyMounted && !IsLandedApproach(input.kind)) {
             return { false, ShipApproachRejectReason::kAlreadyMounted };
         }
 

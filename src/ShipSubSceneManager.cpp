@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -646,9 +647,6 @@ namespace OSF::Seamless
                             }
                         }
                         if (demoted) {
-                            m_cachedLandedDoorShipId = curShipId;
-                            m_cachedLandedDoorCellId = homeShip->parentCell ? homeShip->parentCell->GetFormID() : 0u;
-                            m_cachedLandedDoorFormId = doorFormId;
                             REX::INFO("[Ship] DEMOTE_TO_APPROACH prevMode={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m reason='{}'",
                                 ManagedModeName(curMode, ShipApproachPreMountKind::kNone), curShipId, curCellId, doorFormId, distMeters, reason ? reason : "");
                             return false;
@@ -900,10 +898,7 @@ namespace OSF::Seamless
 
     void ShipSubSceneManager::OnSpaceshipEditorMenuChanged() noexcept
     {
-        m_cachedLandedDoorShipId = 0u;
-        m_cachedLandedDoorCellId = 0u;
-        m_cachedLandedDoorFormId = 0u;
-        m_cachedLandedDoorScanMs = 0.0;
+        m_landedEntrancesOutdated = true;
         m_cachedDockedDoorSrcCellId = 0u;
         m_cachedDockedDoorPartnerId = 0u;
         m_cachedDockedDoorFormId = 0u;
@@ -938,7 +933,7 @@ namespace OSF::Seamless
     {
         m_lastWorldTeardownMs = nowMs;
         DisarmTransition();
-        m_cachedLandedDoorFormId = 0u;
+        m_landedEntrancesOutdated = true;
         m_cachedDockedDoorFormId = 0u;
 
         bool hadManaged = false;
@@ -1050,23 +1045,14 @@ namespace OSF::Seamless
                 return;
             }
 
-            const bool isLandedApproach =
-                (curKind == ShipApproachPreMountKind::kLandedVerticalBay ||
-                 curKind == ShipApproachPreMountKind::kLandedHorizontalBay);
-            const bool featureEnabled =
-                cfg.enabled &&
-                ((curKind == ShipApproachPreMountKind::kLandedVerticalBay)
-                     ? (cfg.ship.landedEnabled && cfg.ship.verticalBayApproachPreMount)
-                     : ((curKind == ShipApproachPreMountKind::kLandedHorizontalBay)
-                            ? (cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough && cfg.ship.horizontalBayApproachPreMount)
-                            : (cfg.ship.dockedEnabled && cfg.ship.dockedApproachPreMount)));
+            const bool featureEnabled = cfg.enabled && IsApproachEnabled(curKind, cfg.ship);
 
             bool  stillValidState = false;
             float distMeters = 9999.0f;
             if (player && player->parentCell) {
                 const auto playerPos = player->GetPosition();
                 auto       homeShip = Engine::GetPlayerHomeShipSafe(player);
-                if (isLandedApproach) {
+                if (IsLandedApproach(curKind)) {
                     const auto  curPlayerKind = Engine::ClassifyInteriorCell(player->parentCell);
                     auto* const curWs = (curPlayerKind == InteriorCellKind::kNotInterior) ? player->parentCell->cellWorldspace : nullptr;
                     if (curWs != nullptr && homeShip &&
@@ -1194,11 +1180,12 @@ namespace OSF::Seamless
                 doorInfo.doorFormId, distMeters, attachMs, in.availPhysMB);
         };
 
-        // 3. Case A — Landed vertical-hatch (Nova/Deimos/Hope) or horizontal landing bay (Taiyo/Stroud)
-        const bool wantVertApproach = cfg.ship.verticalBayApproachPreMount;
-        const bool wantHorizApproach = cfg.ship.horizontalBayWalkThrough && cfg.ship.horizontalBayApproachPreMount;
-        if (playerCellKind == InteriorCellKind::kNotInterior &&
-            cfg.ship.landedEnabled && (wantVertApproach || wantHorizApproach)) {
+        // 3. Case A — The player's own landed ship, for the nearest of its entrances
+        if (playerCellKind == InteriorCellKind::kNotInterior) {
+            if (!IsApproachEnabled(ShipApproachPreMountKind::kLandedVerticalBay, cfg.ship) &&
+                !IsApproachEnabled(ShipApproachPreMountKind::kLandedHorizontalBay, cfg.ship)) {
+                return;
+            }
             if (!hs->IsSpaceshipLanded() || hs->IsSpaceshipDocked() || hs->IsInSpace(true)) {
                 return;
             }
@@ -1210,90 +1197,79 @@ namespace OSF::Seamless
                 return;
             }
 
-            const std::uint32_t shipId = hs->GetFormID();
-            const std::uint32_t shipCellId = hs->parentCell ? hs->parentCell->GetFormID() : 0u;
-
-            auto validateLandedBayDoor = [&](RE::TESObjectREFR*        ref,
-                                             Engine::DoorInfo&         outInfo,
-                                             std::uint32_t&            outHandle,
-                                             ShipApproachPreMountKind& outKind) -> bool {
-                outKind = ShipApproachPreMountKind::kNone;
+            struct Entrance
+            {
+                Engine::DoorInfo         door{};
+                std::uint32_t            shipHandle{ 0 };
+                ShipApproachPreMountKind kind{ ShipApproachPreMountKind::kNone };
+                float                    distMeters{ 0.0f };
+            };
+            const auto inspectEntrance = [&](RE::TESObjectREFR* ref) -> std::optional<Entrance> {
                 if (!ref || ref->IsDisabled() || ref->IsDeleted()) {
-                    return false;
+                    return std::nullopt;
                 }
                 const auto base = ref->GetBaseObject();
                 if (!base || !base->Is(RE::FormType::kDOOR)) {
-                    return false;
+                    return std::nullopt;
                 }
-                const std::uint32_t baseId = base->GetFormID();
-                if (wantVertApproach &&
-                    ClassifyShipDoorGeometry(baseId) == ShipDoorGeometryClass::kVerticalLadderHatch) {
-                    outKind = ShipApproachPreMountKind::kLandedVerticalBay;
-                } else if (wantHorizApproach && IsOpenableHorizontalShipDoor(baseId)) {
-                    outKind = ShipApproachPreMountKind::kLandedHorizontalBay;
-                } else {
-                    return false;
+                Entrance entrance{ .kind = LandedApproachKindOf(base->GetFormID()) };
+                auto&    door = entrance.door;
+                if (!IsApproachEnabled(entrance.kind, cfg.ship) ||
+                    !Engine::InspectDoor(ref, door) || door.isExteriorDest ||
+                    door.destCellKind != InteriorCellKind::kSpaceshipInterior || !door.destCell) {
+                    return std::nullopt;
                 }
-                if (!Engine::InspectDoor(ref, outInfo) || outInfo.isExteriorDest ||
-                    outInfo.destCellKind != InteriorCellKind::kSpaceshipInterior || !outInfo.destCell) {
-                    return false;
+                // These are left to the game, and moving the player its way unloads the ship first.
+                if (door.transitionCell || door.skipsLoadScreen) {
+                    return std::nullopt;
                 }
-                const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(outInfo.destCell);
-                if (h == 0u) {
-                    return false;
+                entrance.shipHandle = Engine::LookupSpaceshipHandleByCellPtr(door.destCell);
+                if (entrance.shipHandle == 0u || Engine::ResolveLinkedDoor(entrance.shipHandle).get() != hs) {
+                    return std::nullopt;
                 }
-                auto ownerRef = Engine::ResolveLinkedDoor(h);
-                if (!ownerRef || ownerRef.get() != hs) {
-                    return false;
-                }
-                outHandle = h;
-                return true;
+                entrance.distMeters = playerPos.GetDistance(door.doorPos);
+                return entrance;
             };
 
-            Engine::DoorInfo         foundInfo{};
-            std::uint32_t            foundHandle = 0u;
-            ShipApproachPreMountKind foundKind = ShipApproachPreMountKind::kNone;
-            bool                     found = false;
-
-            if (m_cachedLandedDoorShipId == shipId && m_cachedLandedDoorCellId == shipCellId && m_cachedLandedDoorFormId != 0u) {
-                if (auto* cachedRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_cachedLandedDoorFormId);
-                    validateLandedBayDoor(cachedRef, foundInfo, foundHandle, foundKind)) {
-                    found = true;
-                } else {
-                    m_cachedLandedDoorFormId = 0u;
-                }
-            }
-            if (!found && player->crosshairRef) {
-                found = validateLandedBayDoor(player->crosshairRef, foundInfo, foundHandle, foundKind);
-            }
-            if (!found && (m_cachedLandedDoorShipId != shipId || m_cachedLandedDoorCellId != shipCellId ||
-                           (nowMs - m_cachedLandedDoorScanMs) >= 3000.0)) {
-                m_cachedLandedDoorShipId = shipId;
-                m_cachedLandedDoorCellId = shipCellId;
-                m_cachedLandedDoorScanMs = nowMs;
-
+            const std::uint32_t shipId = hs->GetFormID();
+            const std::uint32_t shipCellId = hs->parentCell ? hs->parentCell->GetFormID() : 0u;
+            if (m_landedEntrancesOutdated.exchange(false) ||
+                m_landedEntrancesShipId != shipId || m_landedEntrancesCellId != shipCellId ||
+                (m_landedEntranceIds.empty() && (nowMs - m_landedEntrancesScanMs) >= 3000.0)) {
+                m_landedEntrancesShipId = shipId;
+                m_landedEntrancesCellId = shipCellId;
+                m_landedEntrancesScanMs = nowMs;
+                m_landedEntranceIds.clear();
                 for (auto* const cell : Engine::CollectLandedShipCells(hs, playerWs, player->parentCell)) {
                     cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
-                        if (ref && validateLandedBayDoor(ref.get(), foundInfo, foundHandle, foundKind)) {
-                            found = true;
-                            return RE::BSContainer::ForEachResult::kStop;
+                        if (inspectEntrance(ref.get())) {
+                            m_landedEntranceIds.push_back(ref->GetFormID());
                         }
                         return RE::BSContainer::ForEachResult::kContinue;
                     });
-                    if (found) {
-                        break;
-                    }
                 }
             }
 
-            if (found && foundKind != ShipApproachPreMountKind::kNone) {
-                m_cachedLandedDoorShipId = shipId;
-                m_cachedLandedDoorCellId = shipCellId;
-                m_cachedLandedDoorFormId = foundInfo.doorFormId;
-                tryMountCandidate(
-                    foundKind,
-                    hs, foundHandle, foundInfo,
-                    playerPos.GetDistance(foundInfo.doorPos));
+            // A locked entrance only counts when there is no other.
+            std::optional<Entrance> nearest;
+            const auto              consider = [&](RE::TESObjectREFR* ref) {
+                const auto entrance = inspectEntrance(ref);
+                if (entrance && (!nearest || std::pair{ entrance->door.isLocked, entrance->distMeters } <
+                                                 std::pair{ nearest->door.isLocked, nearest->distMeters })) {
+                    nearest = entrance;
+                }
+                return entrance.has_value();
+            };
+            for (const std::uint32_t doorId : m_landedEntranceIds) {
+                if (!consider(RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId))) {
+                    m_landedEntranceIds.clear();  // the ship has changed, so look for all of them again
+                    break;
+                }
+            }
+            (void)consider(player->crosshairRef);
+
+            if (nearest) {
+                tryMountCandidate(nearest->kind, hs, nearest->shipHandle, nearest->door, nearest->distMeters);
             }
             return;
         }
