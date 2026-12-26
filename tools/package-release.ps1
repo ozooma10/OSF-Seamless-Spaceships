@@ -43,13 +43,16 @@ try {
     Remove-Item -Recurse -Force $stage, $zip -ErrorAction Ignore
     New-Item -ItemType Directory -Force "$stage\SFSE\Plugins", $symbols | Out-Null
     Copy-Item "$built\$name.dll", "assets\$name.ini" "$stage\SFSE\Plugins"
+    Copy-Item -Recurse 'assets\Meshes', 'assets\Geometries' $stage
     Copy-Item 'README.md', 'LICENSE', 'EXCEPTIONS' $stage
     Copy-Item "$built\$name.pdb" $symbols
 
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
     Remove-Item -Recurse -Force $stage
 
-    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini")
+    # git keeps the ladder pieces, so anything else in those folders is not part of the release.
+    $pieces = git ls-files assets/Meshes assets/Geometries | ForEach-Object { $_ -replace '^assets/', '' }
+    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini") + $pieces
     $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
     try { $entries = $archive.Entries.FullName -replace '\\', '/' | Where-Object { $_ -notlike '*/' } } finally { $archive.Dispose() }
     if (Compare-Object $expected $entries) { throw "Unexpected content: $($entries -join ', ')" }

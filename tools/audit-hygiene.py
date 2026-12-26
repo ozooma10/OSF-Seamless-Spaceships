@@ -4,7 +4,7 @@ Checks the source and the release files of OSF Seamless Spaceships:
   1. Every Address Library ID in src/ exists in the Address Library for 1.16.244.0, and the address in its comment is right.
   2. The calls and table slots that src/EngineBindings.h names lead where their comments say, in Starfield.exe itself.
   3. The settings file and src/Config.cpp know the same keys, with the same defaults.
-  4. Everything a release needs is there.
+  4. Everything a release needs is there, with the models that the source loads.
 It also lists every place that patches code or a table of the game.
 """
 
@@ -350,6 +350,26 @@ def audit_packaging(repo: Path) -> list[str]:
     return [f"Required release file missing: {rel}" for rel in missing]
 
 
+def audit_models(repo: Path) -> list[str]:
+    """Every model the source loads is there with its geometry, and nothing is there that no model uses."""
+    sources = "".join(path.read_text(encoding="utf-8") for path in sorted((repo / "src").glob("*.[ch]*")))
+    wanted = set(re.findall(r'"(meshes/osfseamlessspaceships/[^"]+\.nif)"', sources))
+    models = {path.relative_to(repo / "assets").as_posix().lower(): path for path in (repo / "assets" / "Meshes").rglob("*.nif")}
+    geometry = {f"{path.parent.name}/{path.stem}" for path in (repo / "assets" / "Geometries").rglob("*.mesh")}
+
+    errors = [f"Model is not in assets: {name}" for name in sorted(wanted - models.keys())]
+    errors += [f"No source loads this model: {name}" for name in sorted(models.keys() - wanted)]
+    used: set[str] = set()
+    for name, path in sorted(models.items()):
+        refs = {b"/".join(ref).decode() for ref in re.findall(rb"([0-9a-f]{20})\\([0-9a-f]{20})", path.read_bytes())}
+        used |= refs
+        if not refs & geometry:  # it can use some of the game's own as well
+            errors.append(f"Model has no geometry in assets: {name}")
+    errors += [f"No model uses this geometry: {name}" for name in sorted(geometry - used)]
+    print(f"[Models]  Loaded by the source: {len(wanted)} | in assets: {len(models)} with {len(geometry)} geometry files")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="OSF Seamless Spaceships hygiene & AddrLib audit")
     parser.add_argument("--vlib", type=Path, default=None, help=f"Path to {VLIB_NAME}")
@@ -372,6 +392,7 @@ def main() -> int:
     all_errors.extend(audit_targets(repo, id_to_rva, args.exe))
     all_errors.extend(audit_ini_parity(repo))
     all_errors.extend(audit_packaging(repo))
+    all_errors.extend(audit_models(repo))
 
     if all_errors:
         print("\nAUDIT FAILED:")

@@ -32,31 +32,36 @@ target("OSF Seamless Spaceships")
     -- CommonLibSF otherwise runs `xmake install` after every relink, which would overwrite a customized INI.
     set_values("commonlib.plugin.install", false)
     add_installfiles("assets/OSF Seamless Spaceships.ini", { prefixdir = "SFSE/Plugins" })
+    add_installfiles("assets/(Meshes/**)", "assets/(Geometries/**)")
 
     after_build(function(target)
         local modsroot = os.getenv("XSE_SF_MODS_PATH")
         local gameroot = os.getenv("XSE_SF_GAME_PATH")
-        local plugindir = nil
+        local datadir = nil
 
         if modsroot and #modsroot > 0 then
-            plugindir = path.join(modsroot, target:name(), "SFSE", "Plugins")
+            datadir = path.join(modsroot, target:name())
         elseif gameroot and #gameroot > 0 then
-            plugindir = path.join(gameroot, "Data", "SFSE", "Plugins")
+            datadir = path.join(gameroot, "Data")
         else
             cprint("${yellow}[deploy] neither XSE_SF_MODS_PATH nor XSE_SF_GAME_PATH is set, so nothing was copied")
             return
         end
 
+        local assets = path.join(os.projectdir(), "assets")
+        local plugindir = path.join(datadir, "SFSE", "Plugins")
         os.mkdir(plugindir)
         os.cp(target:targetfile(), plugindir)
         os.cp(target:symbolfile(), plugindir)
+        os.cp(path.join(assets, "Meshes"), datadir)
+        os.cp(path.join(assets, "Geometries"), datadir)
 
         -- Changed settings survive a rebuild.
         local ini = path.join(plugindir, "OSF Seamless Spaceships.ini")
         if not os.isfile(ini) then
-            os.cp(path.join(os.projectdir(), "assets", "OSF Seamless Spaceships.ini"), ini)
+            os.cp(path.join(assets, "OSF Seamless Spaceships.ini"), ini)
         end
-        cprint("${green}[deploy] copied to %s", plugindir)
+        cprint("${green}[deploy] copied to %s", datadir)
     end)
 target_end()
 
