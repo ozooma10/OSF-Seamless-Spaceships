@@ -150,7 +150,7 @@ namespace OSF::Seamless::LadderClimb
         struct WaitingClimb
         {
             std::uint32_t               hatchId{ 0u };
-            float                       height{ 0.0f };      // of the climb
+            LadderShape                 ladder{};
             double                      viewAskedMs{ 0.0 };  // when it had to wait for third person
             double                      firstTryMs{ 0.0 };   // at the top, where it may take more than one
             double                      nextTryMs{ 0.0 };
@@ -163,7 +163,7 @@ namespace OSF::Seamless::LadderClimb
         {
             double           startedMs;
             RE::NiPoint3     foot;
-            float            height;
+            LadderShape      ladder;
             LadderClimbTrack track;
         };
 
@@ -349,8 +349,8 @@ namespace OSF::Seamless::LadderClimb
             static inline REL::THookVFT Original{ RE::VTABLE::ThirdPersonState[0], Engine::Offsets::kThirdPersonUpdateVtableSlot, Modified };
         };
 
-        // The climb is outside, so the game looks only there for things in the way of the camera, and the inside of the ship is
-        // not among them. This pulls the camera in as something in its way would. The game lets it out again by itself, a
+        // The game looks only on the player's side for things in the way of the camera, and what is beyond the opening is not
+        // among them. This pulls the camera in as something in its way would. The game lets it out again by itself, a
         // little more every frame, as soon as nobody holds it.
         void PullCameraIn(const RE::PlayerCharacter& player, const CameraPlace& place, float longestStep)
         {
@@ -524,9 +524,9 @@ namespace OSF::Seamless::LadderClimb
             Location m_location{};
         };
 
-        [[nodiscard]] RE::TESObjectREFR* FindHatch(std::uint32_t outsideHatchId)
+        [[nodiscard]] RE::TESObjectREFR* FindHatch(std::uint32_t hatchId)
         {
-            auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(outsideHatchId);
+            auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(hatchId);
             return ref && !ref->IsDeleted() && ref->parentCell ? ref : nullptr;
         }
 
@@ -692,8 +692,8 @@ namespace OSF::Seamless::LadderClimb
             auto* const hatch = FindHatch(waiting.hatchId);
             const auto  foot = hatch ? hatch->GetPosition() : pos;
             const float up = pos.z - foot.z;
-            const bool  isAtTop = up > waiting.height / 2.0f;
-            const auto  place = ComputeCameraPlace(up, waiting.height);
+            const bool  isAtTop = up > waiting.ladder.height / 2.0f;
+            const auto  place = ComputeCameraPlace(up, waiting.ladder);
             HoldCamera(player, place, nowMs);
             waiting.footBelow = isAtTop ? std::optional{ foot } : std::nullopt;
             if (nowMs < waiting.nextTryMs || (!isAtTop && IsWalkingCloser(waiting, pos, foot, nowMs)) ||
@@ -701,7 +701,7 @@ namespace OSF::Seamless::LadderClimb
                 return Progress::kWaiting;
             }
 
-            if (const auto obstacle = StartClimb(player, hatch, waiting.height); !obstacle.empty()) {
+            if (const auto obstacle = StartClimb(player, hatch, waiting.ladder.height); !obstacle.empty()) {
                 if (isAtTop && ShouldTryAgain(waiting, nowMs)) {
                     return Progress::kWaiting;
                 }
@@ -713,8 +713,8 @@ namespace OSF::Seamless::LadderClimb
                 g_waiting.reset();
                 return Progress::kRefused;
             }
-            REX::INFO("[Ladder] Climbing {} at hatch 0x{:08X}, height={:.2f}", isAtTop ? "down" : "up", waiting.hatchId, waiting.height);
-            g_climb = ActiveClimb{ .startedMs = nowMs, .foot = foot, .height = waiting.height, .track = LadderClimbTrack{ waiting.height } };
+            REX::INFO("[Ladder] Climbing {} at hatch 0x{:08X}, height={:.2f}", isAtTop ? "down" : "up", waiting.hatchId, waiting.ladder.height);
+            g_climb = ActiveClimb{ .startedMs = nowMs, .foot = foot, .ladder = waiting.ladder, .track = LadderClimbTrack{ waiting.ladder.height } };
             g_waiting.reset();
             return Progress::kUnderWay;
         }
@@ -732,11 +732,11 @@ namespace OSF::Seamless::LadderClimb
         return std::fabs(WrapAnglePi(angle.x)) < kMostRadians && std::fabs(WrapAnglePi(angle.y)) < kMostRadians;
     }
 
-    void Request(std::uint32_t outsideHatchId, float shaftMeters)
+    void Request(std::uint32_t hatchId, const LadderShape& ladder)
     {
         DropRequest();
         if (!g_climb) {
-            g_waiting = WaitingClimb{ .hatchId = outsideHatchId, .height = ComputeLadderHeight(shaftMeters) };
+            g_waiting = WaitingClimb{ .hatchId = hatchId, .ladder = ladder };
         }
     }
 
@@ -776,8 +776,9 @@ namespace OSF::Seamless::LadderClimb
         const Vec3 fromFoot = ToVec3(player.GetPosition() - g_climb->foot);
         const bool isClimbing = player.unk10A8 != 0u;
         const bool hasSteppedOff = g_climb->track.HasSteppedOffAtTop(fromFoot);
-        if (isClimbing && !hasSteppedOff) {
-            HoldCamera(player, ComputeCameraPlace(fromFoot.z, g_climb->height), nowMs);
+        const bool hasReachedEnd = fromFoot.z >= g_climb->ladder.leaveMeters;
+        if (isClimbing && !hasSteppedOff && !hasReachedEnd) {
+            HoldCamera(player, ComputeCameraPlace(fromFoot.z, g_climb->ladder), nowMs);
             return Progress::kUnderWay;
         }
         REX::INFO("[Ladder] Climb ended after {:.1f} s, steppedOff={} up={:.2f} highest={:.2f} aside={:.2f}",

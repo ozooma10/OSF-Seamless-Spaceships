@@ -51,6 +51,12 @@ namespace OSF::Seamless
         return std::floor((shaftHeight + kToleranceMeters) / kRungMeters) * kRungMeters;
     }
 
+    LadderShape BuildBayLadder(float shaftHeight) noexcept
+    {
+        constexpr float kUndersideMeters = 2.95f;
+        return { .height = ComputeLadderHeight(shaftHeight), .undersideMeters = kUndersideMeters };
+    }
+
     LadderRouteSet BuildLadderRoutes(Vec3 ladderPos, float ladderYaw, float ladderHeight) noexcept
     {
         auto routes = kRoutes;

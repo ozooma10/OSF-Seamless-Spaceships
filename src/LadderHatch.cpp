@@ -453,7 +453,7 @@ namespace OSF::Seamless::LadderHatch
             const Vec3  outside = CarryAcrossShaft(shaft, ToVec3(player.GetPosition()), false);
             const Vec3  top = ComputeTopStart(shaft.outside.pos, shaft.outside.yaw, ComputeLadderHeight(shaft.height), outside);
             SetRoofOpen(true);
-            LadderClimb::Request(g_hatch->pair.outsideFormId, shaft.height);
+            LadderClimb::Request(g_hatch->pair.outsideFormId, BuildBayLadder(shaft.height));
             CarryOn(player, false, top);
         }
 
@@ -463,7 +463,7 @@ namespace OSF::Seamless::LadderHatch
             OpenLids();
             Enter(g_hatch->isPlayerInside ? State::kOpening : State::kOpen);
             if (!g_hatch->isPlayerInside) {
-                LadderClimb::Request(g_hatch->pair.outsideFormId, g_hatch->shaft.height);
+                LadderClimb::Request(g_hatch->pair.outsideFormId, BuildBayLadder(g_hatch->shaft.height));
             }
         }
 

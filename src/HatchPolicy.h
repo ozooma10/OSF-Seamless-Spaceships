@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LadderRoutes.h"
 #include "ShipPolicy.h"
 
 #include <array>
@@ -19,6 +20,7 @@ namespace OSF::Seamless
         std::array<std::string_view, 2> plates{};     // black ones that fill the hole behind the lid
         std::optional<Vec3>             hinge{};      // of a lid that swings up, within the hatch. The others slide
         bool                            hasClip{};    // the game moves the nodes as well, with a clip of its own
+        std::optional<LadderShape>      ladder{};     // below a docking hatch, which the player climbs on the way out
     };
 
     inline constexpr HatchParts kOutsideHatchParts{
@@ -43,7 +45,10 @@ namespace OSF::Seamless
         .lid = "Hatch",
         // The far end of the arm that holds the lid. It stays put while the game's clip lifts the rest.
         .hinge = Vec3{ 0.0f, 0.78f, 2.47f },
-        .hasClip = true
+        .hasClip = true,
+        // Three rungs up, their head is through the opening and their hands are at the last rung. Any higher, the camera
+        // would come up through the black plate behind the lid.
+        .ladder = LadderShape{ .height = 2.25f, .undersideMeters = 2.25f, .leaveMeters = 0.75f }
     };
     inline constexpr HatchParts kDockingFloorHatchParts{
         .lid = "Hatch001",

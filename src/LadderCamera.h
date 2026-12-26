@@ -1,9 +1,9 @@
 #pragma once
 
-#include "DoorwayMath.h"
+#include "LadderRoutes.h"
 
-// Where the camera belongs while the player is on the ladder. The climb is outside, so the game keeps the camera out of
-// everything in the bay, but not out of the inside of the ship. Engine-free.
+// Where the camera belongs while the player is on the ladder. The climb into a landed ship is outside, so the game keeps the
+// camera out of everything in the bay, but not out of the inside of the ship. Engine-free.
 namespace OSF::Seamless
 {
     struct CameraPlace
@@ -13,9 +13,10 @@ namespace OSF::Seamless
         float angle{ 0.0f };   // from straight behind the player to their right, in radians
     };
 
-    // The bay is the game's. On the way through the opening the camera is close behind the right shoulder, so that it stays
-    // inside and the hands are in the picture. In the ship it backs off again, but not into what stands around the hatch.
-    [[nodiscard]] CameraPlace ComputeCameraPlace(float climbedMeters, float ladderHeight) noexcept;
+    // The room at the foot is the game's. On the way through the opening the camera is close behind the right shoulder, so that
+    // it stays inside and the hands are in the picture. Up in the ship it backs off again, but not into what stands around the
+    // hatch.
+    [[nodiscard]] CameraPlace ComputeCameraPlace(float climbedMeters, const LadderShape& ladder) noexcept;
 
     // Third person looks at the player's neck, and what is in the way pulls the camera in along that line. This is the share
     // of the way that puts it into its place. The game never lets it closer than about 0.4 m.

@@ -37,9 +37,8 @@ namespace OSF::Seamless
         }
     }
 
-    CameraPlace ComputeCameraPlace(float climbedMeters, float ladderHeight) noexcept
+    CameraPlace ComputeCameraPlace(float climbedMeters, const LadderShape& ladder) noexcept
     {
-        constexpr float kUndersideMeters = 2.95f;  // of the opening, above the foot
         constexpr float kComesInFrom = -1.05f;     // from the underside to the neck
         constexpr float kIsInAt = -0.2f;
         constexpr float kBacksOffFrom = 0.1f;      // from the ship's floor to the neck
@@ -49,8 +48,8 @@ namespace OSF::Seamless
         constexpr float kAsideMeters = 0.29f;      // comes out as about 0.21 m in the game, which is what is wanted
 
         const float neck = climbedMeters + kNeckMeters;
-        const float amount = Ease((neck - kUndersideMeters - kComesInFrom) / (kIsInAt - kComesInFrom));
-        const float backedOff = Ease((neck - ladderHeight - kBacksOffFrom) / (kIsBackAt - kBacksOffFrom));
+        const float amount = Ease((neck - ladder.undersideMeters - kComesInFrom) / (kIsInAt - kComesInFrom));
+        const float backedOff = Ease((neck - ladder.height - kBacksOffFrom) / (kIsBackAt - kBacksOffFrom));
         const float meters = std::lerp(kCloseMeters, kFarMeters, backedOff);
         return CameraPlace{ .amount = amount, .meters = meters, .angle = std::asin(kAsideMeters / meters) };
     }

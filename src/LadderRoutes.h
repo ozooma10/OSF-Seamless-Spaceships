@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 
 // The climbs that Starfield.esm gives every ladder it places in a ship, for a ladder of any height. Engine-free.
 namespace OSF::Seamless
@@ -22,8 +23,20 @@ namespace OSF::Seamless
     constexpr float kLadderSideMeters = 1.0f;
     constexpr float kRungMeters = 0.25f;  // fTraversalLadderDistanceBetweenEachRung
 
+    // A ladder that leads up through an opening. All heights are above its foot.
+    struct LadderShape
+    {
+        float height{ 0.0f };           // of the last rung, where the game lets a climber step off
+        float undersideMeters{ 0.0f };  // of the opening
+        // On the way up a climb is over here already, with the climber still on the rungs.
+        float leaveMeters{ std::numeric_limits<float>::infinity() };
+    };
+
     // The game holds a climber at whole rungs from the foot, so a climb ends at the last one that is not above the floor.
     [[nodiscard]] float ComputeLadderHeight(float shaftHeight) noexcept;
+
+    // The one from a landing bay up into the ship.
+    [[nodiscard]] LadderShape BuildBayLadder(float shaftHeight) noexcept;
 
     // For an upright ladder. A climb starts or ends at its foot, or one meter to either side of it at the bottom or top.
     [[nodiscard]] LadderRouteSet BuildLadderRoutes(Vec3 ladderPos, float ladderYaw, float ladderHeight) noexcept;
