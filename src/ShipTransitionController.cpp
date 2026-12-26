@@ -258,15 +258,6 @@ namespace OSF::Seamless
 
     void ShipTransitionController::OnDataLoaded()
     {
-        RegisterEventSinks();
-    }
-
-    void ShipTransitionController::RegisterEventSinks()
-    {
-        if (m_eventSinksRegistered) {
-            return;
-        }
-        m_eventSinksRegistered = true;
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
         }

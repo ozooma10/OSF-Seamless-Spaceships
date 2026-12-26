@@ -39,7 +39,6 @@ namespace OSF::Seamless
 
         struct Hooks;
         [[nodiscard]] static bool AreHooksInstalled();
-        void RegisterEventSinks();
 
         // Horizontal bay walk-through & arrival Door B servicing (game thread only)
         bool TryEnterBayWalkThroughHold(
@@ -170,8 +169,6 @@ namespace OSF::Seamless
             double armedAtMs{ 0.0 };
             double doorwayClearSinceMs{ 0.0 };
         };
-
-        bool                 m_eventSinksRegistered{ false };
 
         mutable std::mutex          m_stateMutex;
         WalkThroughSession          m_walkThrough{};

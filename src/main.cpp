@@ -2,44 +2,49 @@
 
 namespace
 {
+    void PumpFrame()
+    {
+        static std::atomic<bool> pending{ false };
+
+        auto* const queue = RE::BSService::TaskQueue::GetSingleton();
+        if (!queue || !RE::BSService::TaskQueue::IsQueueEnabled()) {
+            return;
+        }
+        if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
+            return;
+        }
+        if (pending.exchange(true, std::memory_order_acq_rel)) {
+            return;
+        }
+        queue->AddTask([]() {
+            if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
+                OSF::Seamless::ShipTransitionController::GetSingleton().OnFrame();
+            }
+            // Last, so that no second task can be queued while OnFrame still runs.
+            pending.store(false, std::memory_order_release);
+        });
+    }
+
     void OnSFSEMessage(SFSE::MessagingInterface::Message* msg)
     {
         if (!msg || msg->type != SFSE::MessagingInterface::kPostPostDataLoad) {
             return;
         }
 
+        static bool started = false;
+        if (std::exchange(started, true)) {
+            return;
+        }
+
         OSF::Seamless::ShipTransitionController::GetSingleton().OnDataLoaded();
 
-        if (const auto* tasks = SFSE::GetTaskInterface(); tasks) {
-            static bool registeredFrameTask = false;
-            if (!registeredFrameTask) {
-                registeredFrameTask = true;
-                tasks->AddPermanentTask([]() {
-                    static std::atomic<bool> pending{ false };
-
-                    auto* queue = RE::BSService::TaskQueue::GetSingleton();
-                    if (!queue || !RE::BSService::TaskQueue::IsQueueEnabled()) {
-                        return;
-                    }
-                    if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
-                        return;
-                    }
-                    if (pending.exchange(true, std::memory_order_acq_rel)) {
-                        return;
-                    }
-                    queue->AddTask([]() {
-                        if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
-                            OSF::Seamless::ShipTransitionController::GetSingleton().OnFrame();
-                        }
-                        // Last, so that no second task can be queued while OnFrame still runs.
-                        pending.store(false, std::memory_order_release);
-                    });
-                });
-                REX::INFO("[OSF Seamless] Registered BSService::TaskQueue main-thread frame pump");
-            }
-        } else {
+        const auto* const tasks = SFSE::GetTaskInterface();
+        if (!tasks) {
             REX::WARN("[OSF Seamless] SFSE TaskInterface unavailable; per-frame polling inactive");
+            return;
         }
+        tasks->AddPermanentTask(PumpFrame);
+        REX::INFO("[OSF Seamless] Registered BSService::TaskQueue main-thread frame pump");
     }
 }
 
@@ -54,7 +59,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
         return true;
     }
 
-    if (const auto* messaging = SFSE::GetMessagingInterface(); messaging) {
+    if (const auto* messaging = SFSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSFSEMessage);
     }
 
