@@ -594,7 +594,8 @@ namespace OSF::Seamless
         const ShipWalkThroughEligibilityInput& input,
         const ShipTransitionConfig&            cfg) noexcept
     {
-        // Docked airlocks have no corridor that lines up with the other side, so they always stay instant.
+        // Docked airlocks have no corridor that lines up with the other side, so nobody goes through one on foot. DockedHatch
+        // only opens the lid before the game takes the player there.
         if (!input.pluginEnabled || !IsLandedDoorDirection(input.direction)) {
             return { false, ShipWalkThroughRejectReason::kDisabledByConfig };
         }

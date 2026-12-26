@@ -1,0 +1,30 @@
+#pragma once
+
+#include "EngineBindings.h"
+
+#include <cstdint>
+
+// The hatches between docked ships. The game's own clip only unlatches the lid, and then the player is on the other side. Here
+// the lid opens the rest of the way first, on top of that clip, and the one the player arrives at shuts behind them. The game
+// still decides whether the hatch opens, and plays its own clip and sounds. Only what is seen of the lid moves, so there is
+// nothing to put back before a save.
+namespace OSF::Seamless::DockedHatch
+{
+    // Everything here except Forget is for the game thread only.
+
+    // For a door that has begun to open for the player. When its lid cannot open, the game simply carries on.
+    void               Open(const Engine::DoorInfo& door, RE::PlayerCharacter& player);
+    [[nodiscard]] bool IsOpening(std::uint32_t doorId);
+
+    // For a door to a docked ship that the game wants to take the player through. True when that has to wait for the lid.
+    // OnFrame then returns the hatch once it can go ahead.
+    [[nodiscard]] bool               HoldSwitch(const Engine::DoorInfo& door);
+    [[nodiscard]] RE::TESObjectREFR* OnFrame(double nowMs);
+
+    // Whichever way the game has moved them.
+    void               OnPlayerMoved(const RE::PlayerCharacter& player, bool isSeamless);
+    [[nodiscard]] bool IsLidMoving();
+
+    // The world is going away, and nothing in it may be touched any more.
+    void Forget();
+}
