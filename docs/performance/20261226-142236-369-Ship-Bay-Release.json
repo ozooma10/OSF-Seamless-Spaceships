@@ -1,0 +1,214 @@
+{
+  "id": "20261226-142236-369-Ship-Bay-Release",
+  "bench": {
+    "build": {
+      "hashes": {
+        "ShipObserver": "35A174C59F2C80349C88E1FC015C3806383BCB27B56AE6BE579F265878E7B442",
+        "ShipProfile": "5C284E646470339F3056260407D8F384D4D7B074DDA279F83B65C38F4E840311",
+        "OSF Seamless Spaceships": "B129D4AD7B82AE347C95B6123E2B3A5A5756EBBDB8A1ABD74F2EBF91202522D3"
+      },
+      "models": {
+        "Geometries\\c2cff91b89405b1fcd89\\4e07ea88a372d17b251f.mesh": "639D7198D1E39E10697391562596DAA1ECBBE051B24B5AAF925303FD84F60856",
+        "Meshes\\OSFSeamlessSpaceships\\HatchLadderTop.nif": "43CCC7167553EFED50698F227225D7EA0981635E5C9E59A28955C3260A45043A",
+        "Geometries\\e86eee33b72be537cd42\\2593e0cd74eaa1ede503.mesh": "147A80E46F2F4DAFA74690AC27F5B29FE35FDEE7F39A24641BBF51495C63F34C",
+        "Geometries\\e2ca45fef86cb369a134\\f8065ccda98c560025c5.mesh": "DCB2CE4640F5DDA3BBE9A18522A8D66B597DB000F2337B1E6A77E7F6E4CF4A78",
+        "Meshes\\OSFSeamlessSpaceships\\HatchLadder.nif": "3B1B4C669D2DEF1C2C78114E1B7334EF52BBC95B4AC9A63E8A10A3B0A1CC1150",
+        "Meshes\\OSFSeamlessSpaceships\\HatchShaft355.nif": "5E99189E2BC4A5AC5DAD3AC236BF865DAC07044EA1792405134EA2EAFC443DCE",
+        "Geometries\\1db4703dea20a7912a8c\\6a0967d5c66e4b8cc463.mesh": "6DD43BB905724B6DDB790DDAA7F7B967C54B454CD528C953BAAC094A4AFFE465",
+        "Geometries\\c92a640005c97feb0710\\59b088256a157cf7676c.mesh": "2092E5A1D259E53D73C22EAB23FF1F09B8B3C35AC1959F239A1EDD7731C7B1EF",
+        "Meshes\\OSFSeamlessSpaceships\\HatchShaft405.nif": "CBFBB5A579CD3A2E49B7760834816800A5F38037F6EBEC667B12CB38B3DB6ECF",
+        "Meshes\\OSFSeamlessSpaceships\\HatchShaft350.nif": "97543D07AD334B7BC12FCED09E660FA3FEA5CCCEABF522912BE9F340A0344CF1"
+      },
+      "pins": [" f2d6ebb33a39747b4e265b5c3a896abe3632772f lib/commonlibsf (remotes/origin/forge)", " 42aa24353aabab7c2ed412050923d6bf903c48d9 lib/commonlibsf/lib/commonlib-shared (remotes/origin/osf/entry-hooks)"],
+      "schema": 2,
+      "revision": "57deeef75a26738e227b0289ea01a819dd7fdf56",
+      "ini": "EE0AAAAC018AF6DED0D30B7EC430A822E7983186B98098C7BEAAC1BE3906A817"
+    },
+    "ship": {
+      "id": "FF01D1C8",
+      "outside": "FF01D227",
+      "cell": 4278309321,
+      "base": "000F2C63",
+      "doorBase": "001721E1",
+      "y": 1617.0481,
+      "z": -159.18364,
+      "yaw": 1.5792015,
+      "x": -898.87366,
+      "inside": "FF01D1D1"
+    },
+    "seconds": 10,
+    "models": {
+      "Geometries\\c2cff91b89405b1fcd89\\4e07ea88a372d17b251f.mesh": "639D7198D1E39E10697391562596DAA1ECBBE051B24B5AAF925303FD84F60856",
+      "Meshes\\OSFSeamlessSpaceships\\HatchShaft355.nif": "5E99189E2BC4A5AC5DAD3AC236BF865DAC07044EA1792405134EA2EAFC443DCE",
+      "Meshes\\OSFSeamlessSpaceships\\HatchLadderTop.nif": "43CCC7167553EFED50698F227225D7EA0981635E5C9E59A28955C3260A45043A",
+      "Meshes\\OSFSeamlessSpaceships\\HatchShaft405.nif": "CBFBB5A579CD3A2E49B7760834816800A5F38037F6EBEC667B12CB38B3DB6ECF",
+      "Geometries\\e2ca45fef86cb369a134\\f8065ccda98c560025c5.mesh": "DCB2CE4640F5DDA3BBE9A18522A8D66B597DB000F2337B1E6A77E7F6E4CF4A78",
+      "Geometries\\1db4703dea20a7912a8c\\6a0967d5c66e4b8cc463.mesh": "6DD43BB905724B6DDB790DDAA7F7B967C54B454CD528C953BAAC094A4AFFE465",
+      "Meshes\\OSFSeamlessSpaceships\\HatchLadder.nif": "3B1B4C669D2DEF1C2C78114E1B7334EF52BBC95B4AC9A63E8A10A3B0A1CC1150",
+      "Geometries\\e86eee33b72be537cd42\\2593e0cd74eaa1ede503.mesh": "147A80E46F2F4DAFA74690AC27F5B29FE35FDEE7F39A24641BBF51495C63F34C",
+      "Geometries\\c92a640005c97feb0710\\59b088256a157cf7676c.mesh": "2092E5A1D259E53D73C22EAB23FF1F09B8B3C35AC1959F239A1EDD7731C7B1EF",
+      "Meshes\\OSFSeamlessSpaceships\\HatchShaft350.nif": "97543D07AD334B7BC12FCED09E660FA3FEA5CCCEABF522912BE9F340A0344CF1"
+    },
+    "cpu": "AMD Ryzen 9 7950X 16-Core Processor            ",
+    "route": "Bay",
+    "mode": "Release",
+    "display": ["fRenderResolutionScaleFactor=0.7500", "uiUpscaleTech=4294967295", "iSize H=1019", "iSize W=1680", "bDynamicResolutionEnabled=1", "uiUpscalingTechnique=4", "uiFrameGenerationTech=0", "bEnableVsync=0", "uGlobalRendererQuality=4"],
+    "address": "299EA1B4DA35B42E9BF1B8ED94FA980694A4DCBEBFC7693201619C4C08FA49D8",
+    "loaded": {
+      "AutoStartSFSE": "63ED6928D2B2598EBD8FC224B2A392C89134ABD983E9BE1F6B17B91B96C34D48",
+      "OSF Seamless Spaceships": "B129D4AD7B82AE347C95B6123E2B3A5A5756EBBDB8A1ABD74F2EBF91202522D3",
+      "ShipObserver": "35A174C59F2C80349C88E1FC015C3806383BCB27B56AE6BE579F265878E7B442",
+      "OSFTestHarness": "1F3A4519A106CB5839E8A50D4CFFB67BCC6944AC8B13852A33F89FF537A67FE2"
+    },
+    "effectiveIni": "EE0AAAAC018AF6DED0D30B7EC430A822E7983186B98098C7BEAAC1BE3906A817",
+    "runner": "91E0C6078EB7608A954D39A068AE6262CC25B945268C57E5E833486E2D9164AF",
+    "gpu": [{"Name": "Parsec Virtual Display Adapter", "DriverVersion": "0.45.0.0"}, {"Name": "NVIDIA GeForce RTX 3080", "DriverVersion": "32.0.16.2147"}, {"Name": "AMD Radeon(TM) Graphics", "DriverVersion": "32.0.21042.62"}],
+    "session": 85772,
+    "ram": 67811176448,
+    "prefs": "0C78BFF6A90195E66087BE9E3502781731547A30A81F55824BC6EC6C82C5D353",
+    "rounds": 1,
+    "frequency": 10000000,
+    "staged": {
+      "AutoStartSFSE": "63ED6928D2B2598EBD8FC224B2A392C89134ABD983E9BE1F6B17B91B96C34D48",
+      "OSF Seamless Spaceships": "B129D4AD7B82AE347C95B6123E2B3A5A5756EBBDB8A1ABD74F2EBF91202522D3",
+      "ShipObserver": "35A174C59F2C80349C88E1FC015C3806383BCB27B56AE6BE579F265878E7B442",
+      "OSFTestHarness": "1F3A4519A106CB5839E8A50D4CFFB67BCC6944AC8B13852A33F89FF537A67FE2"
+    },
+    "workload": "1C0970899184EC679DCC714B635697A500003F4D96CA42B4211DF120590052C0",
+    "runtime": "1.16.244.0",
+    "schema": 2,
+    "scenario": "1c0970899184ec679dcc714b635697a500003f4d96ca42b4211df120590052c0",
+    "clientPx": [2560, 1409],
+    "fixture": ["F16C1465134ABC1420525618789467F9E33311FECFAEB983A4B243018C9AC277"]
+  },
+  "windows": {
+    "idle.0": {
+      "tickMs": {"n": 1220, "mean": 8.3331, "p50": 8.3344, "p95": 8.6459, "p99": 8.7919, "max": 9.1383},
+      "over50": 0,
+      "over100": 0,
+      "cores": 2.615,
+      "privateMiB": 10090.1,
+      "residentMiB": 7961.6,
+      "seconds": 10.177
+    },
+    "far.0": {
+      "tickMs": {"n": 921, "mean": 11.0552, "p50": 11.0404, "p95": 11.6617, "p99": 11.8413, "max": 12.0542},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.663,
+      "privateMiB": 13742.3,
+      "residentMiB": 9535.6,
+      "seconds": 10.185
+    },
+    "approach.0": {
+      "tickMs": {"n": 458, "mean": 11.7582, "p50": 11.5137, "p95": 13.8964, "p99": 19.4282, "max": 23.1412},
+      "over50": 0,
+      "over100": 0,
+      "cores": 8.944,
+      "privateMiB": 13846.7,
+      "residentMiB": 9555.2,
+      "seconds": 5.393
+    },
+    "near.0": {
+      "tickMs": {"n": 891, "mean": 11.4187, "p50": 11.4253, "p95": 12.0745, "p99": 12.5018, "max": 13.8098},
+      "over50": 0,
+      "over100": 0,
+      "cores": 8.273,
+      "privateMiB": 13845.8,
+      "residentMiB": 9555.0,
+      "seconds": 10.182
+    },
+    "depart.0": {
+      "tickMs": {"n": 464, "mean": 11.3166, "p50": 11.2352, "p95": 12.4444, "p99": 15.5229, "max": 17.9875},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.865,
+      "privateMiB": 13816.0,
+      "residentMiB": 9576.3,
+      "seconds": 5.263
+    },
+    "approach.1": {
+      "tickMs": {"n": 468, "mean": 11.7083, "p50": 11.5624, "p95": 14.0781, "p99": 16.4713, "max": 19.1285},
+      "over50": 0,
+      "over100": 0,
+      "cores": 8.769,
+      "privateMiB": 13829.6,
+      "residentMiB": 9589.4,
+      "seconds": 5.487
+    },
+    "open.1": {
+      "tickMs": {"n": 335, "mean": 13.5472, "p50": 13.841, "p95": 14.8574, "p99": 15.6727, "max": 16.8956},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.397,
+      "privateMiB": 13893.5,
+      "residentMiB": 9590.2,
+      "seconds": 4.548
+    },
+    "hold.1": {
+      "tickMs": {"n": 717, "mean": 14.2124, "p50": 14.1905, "p95": 14.9677, "p99": 15.3291, "max": 17.3403},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.568,
+      "privateMiB": 13790.7,
+      "residentMiB": 9500.7,
+      "seconds": 10.21
+    },
+    "board.1": {
+      "tickMs": {"n": 338, "mean": 14.0129, "p50": 13.8796, "p95": 15.4141, "p99": 20.3744, "max": 32.7737},
+      "over50": 0,
+      "over100": 0,
+      "cores": 9.787,
+      "privateMiB": 13862.5,
+      "residentMiB": 9505.9,
+      "seconds": 4.745
+    },
+    "arrival.1": {
+      "tickMs": {"n": 744, "mean": 13.6632, "p50": 13.6194, "p95": 14.4178, "p99": 14.8666, "max": 16.0009},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.882,
+      "privateMiB": 13862.4,
+      "residentMiB": 9425.4,
+      "seconds": 10.178
+    },
+    "exit.1": {
+      "tickMs": {"n": 318, "mean": 14.6823, "p50": 14.6448, "p95": 15.5365, "p99": 18.0262, "max": 38.621},
+      "over50": 0,
+      "over100": 0,
+      "cores": 7.107,
+      "privateMiB": 13862.3,
+      "residentMiB": 9385.8,
+      "seconds": 4.694
+    },
+    "depart.1": {
+      "tickMs": {"n": 484, "mean": 11.6848, "p50": 11.3549, "p95": 14.6349, "p99": 16.5979, "max": 18.7662},
+      "over50": 0,
+      "over100": 0,
+      "cores": 8.659,
+      "privateMiB": 13850.8,
+      "residentMiB": 9375.6,
+      "seconds": 5.669
+    }
+  },
+  "moves": [{"id": 1, "exit": false, "totalMs": 20.36, "insideMs": 14.98, "outsideMs": 0.0, "settleMs": 20.81, "loading": false, "direction": "board"}, {"id": 2, "exit": true, "totalMs": 25.82, "insideMs": 0.0, "outsideMs": 19.19, "settleMs": 18.69, "loading": false, "direction": "exit"}],
+  "timing": {
+    "board.peakGapMs": {"n": 1, "mean": 32.7737, "p50": 32.7737, "p95": 32.7737, "p99": 32.7737, "max": 32.7737},
+    "exit.peakGapMs": {"n": 1, "mean": 38.621, "p50": 38.621, "p95": 38.621, "p99": 38.621, "max": 38.621},
+    "board.totalMs": {"n": 1, "mean": 20.36, "p50": 20.36, "p95": 20.36, "p99": 20.36, "max": 20.36},
+    "board.settleMs": {"n": 1, "mean": 20.81, "p50": 20.81, "p95": 20.81, "p99": 20.81, "max": 20.81},
+    "board.insideMs": {"n": 1, "mean": 14.98, "p50": 14.98, "p95": 14.98, "p99": 14.98, "max": 14.98},
+    "exit.totalMs": {"n": 1, "mean": 25.82, "p50": 25.82, "p95": 25.82, "p99": 25.82, "max": 25.82},
+    "exit.settleMs": {"n": 1, "mean": 18.69, "p50": 18.69, "p95": 18.69, "p99": 18.69, "max": 18.69},
+    "exit.outsideMs": {"n": 1, "mean": 19.19, "p50": 19.19, "p95": 19.19, "p99": 19.19, "max": 19.19},
+    "mountMs": {"n": 3, "mean": 0.01, "p50": 0.01, "p95": 0.01, "p99": 0.01, "max": 0.01},
+    "detachMs": {"n": 3, "mean": 2.1, "p50": 2.11, "p95": 2.12, "p99": 2.12, "max": 2.12},
+    "arrivalWaitMs": {"n": 1, "mean": 11.0, "p50": 11.0, "p95": 11.0, "p99": 11.0, "max": 11.0}
+  },
+  "allUs": {},
+  "review": [],
+  "problems": [],
+  "cleanup": "removed",
+  "outcome": "passed",
+  "scorer": "fda73ada6963f3cf967d2f95a0f5375b2c3388e3641216443131e37dd403f570"
+}

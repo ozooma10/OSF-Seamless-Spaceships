@@ -56,6 +56,10 @@ python tools/audit-hygiene.py
 
 If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
 
+## Performance
+
+See the [performance baseline and hotspots](docs/PERFORMANCE.md) and [benchmark instructions](docs/BENCHMARK.md) for the repeatable ship routes, recorded metrics and comparison tools.
+
 ## License
 
 GPL-3.0 with an exception for linking against the game and modding libraries. See [LICENSE](LICENSE) and [EXCEPTIONS](EXCEPTIONS).
