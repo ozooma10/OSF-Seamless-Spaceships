@@ -54,7 +54,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t CreationRendererFrameSyncPtr = 937240;       // RVA 0x5FC2DA0
         inline constexpr std::uint64_t CreationRendererPtr = 939226;                // RVA 0x61EEDE8
 
-        // Horizontal bay walk-through doors, locks, DCSH close audio, and SetAppCulled visual hiding
+        // Horizontal bay walk-through doors and DCSH close audio
         inline constexpr std::uint64_t DoorActivate = 61390;                        // RVA 0xA8C060
         inline constexpr std::uint64_t DoorSendAnimGraphOpenClose = 47127;          // RVA 0x5CC380
         inline constexpr std::uint64_t DoorGetOpenState = 47134;                    // RVA 0x5CDC70
@@ -66,7 +66,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t AudioPlaySound = 73478;                      // RVA 0xF20430
         inline constexpr std::uint64_t AudioPlayParamsFreeVec = 37286;              // RVA 0x31A780
         inline constexpr std::uint64_t BSFixedStringRelease = 139340;               // RVA 0x28CAEA0
-        inline constexpr std::uint64_t NiAVObjectSetAppCulled = 147242;             // RVA 0x2BD4FF0
 
         // Collision of doors and bay hulls
         inline constexpr std::uint64_t ExtraDataListGetHavokWorld = 44831;          // RVA 0x005105C0
@@ -104,9 +103,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
-        inline constexpr std::size_t    kBhkNPAsSelfSlot = 39;                      // ID 471137 slot 39 -> ID 37610 (returns the object itself)
-        inline constexpr std::size_t    kBhkNPAddToWorldSlot = 61;                  // ID 471137 slot 61 -> ID 125368 (BhkNPAddToWorld)
-        inline constexpr std::size_t    kBhkNPRemoveFromWorldSlot = 62;             // ID 471137 slot 62 -> ID 125369 (BhkNPRemoveFromWorld)
         inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;    // ID 471419 slot 78 -> ID 125855 (BhkCharProxyGetLinearVelocity)
         inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;    // ID 471419 slot 79 -> ID 125854 (BhkCharProxySetLinearVelocity)
 
@@ -343,10 +339,10 @@ namespace OSF::Seamless::Engine
         std::uint32_t&      outLinkedDoorFormId);
 
     // Collision and the cells around a landed ship (EngineDoorHelpers.cpp)
-    [[nodiscard]] void*                            GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept;
-    [[nodiscard]] void*                            GetExteriorHavokWorldPtr() noexcept;
-    [[nodiscard]] void*                            ResolveRefHavokWorld(RE::TESObjectREFR* ref) noexcept;
-    [[nodiscard]] bool                             IsValidHavokWorld(void* bhkWorld) noexcept;
+    [[nodiscard]] RE::bhkWorld*                    GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept;
+    [[nodiscard]] RE::bhkWorld*                    GetExteriorHavokWorldPtr() noexcept;
+    [[nodiscard]] RE::bhkWorld*                    ResolveRefHavokWorld(RE::TESObjectREFR* ref) noexcept;
+    [[nodiscard]] bool                             IsValidHavokWorld(const RE::bhkWorld* world) noexcept;
     [[nodiscard]] bool                             SetRefCollisionSuppressed(RE::TESObjectREFR* ref, bool suppressed) noexcept;
     // Every attached exterior cell of ws, plus the ship's own cell, extraExtCell and the persistent cell. A landed ship
     // straddles 100 m cells and its parts live in the cell they stand in, not in the ship's.

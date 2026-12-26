@@ -12,90 +12,6 @@ namespace OSF::Seamless::Engine
         constexpr int           kMaxSceneWalkDepth = 10;
         constexpr std::uint16_t kMaxNodeChildren = 512u;
 
-        // Safe RTTI cast on obj->collisionObject.
-        [[nodiscard]] void* SafeGetAsBhkNP(RE::NiAVObject* obj, std::uintptr_t& outColVtbl) noexcept
-        {
-            outColVtbl = 0u;
-            if (!obj || !ProbeReadable(reinterpret_cast<std::uintptr_t>(obj), sizeof(RE::NiAVObject))) {
-                return nullptr;
-            }
-            auto* const colRaw = obj->collisionObject.get();
-            if (!colRaw) {
-                return nullptr;
-            }
-            const auto colAddr = reinterpret_cast<std::uintptr_t>(colRaw);
-            if (!ProbeReadable(colAddr, sizeof(std::uintptr_t))) {
-                return nullptr;
-            }
-            std::uintptr_t colVtbl = 0u;
-            std::memcpy(&colVtbl, reinterpret_cast<const void*>(colAddr), sizeof(colVtbl));
-            if (colVtbl == 0u ||
-                !ProbeReadable(colVtbl, (Offsets::kBhkNPRemoveFromWorldSlot + 1u) * sizeof(std::uintptr_t))) {
-                return nullptr;
-            }
-            using asBhkNP_t = void* (*)(void*);
-            asBhkNP_t asBhkNPFn = nullptr;
-            std::memcpy(
-                &asBhkNPFn,
-                reinterpret_cast<const void*>(colVtbl + Offsets::kBhkNPAsSelfSlot * sizeof(std::uintptr_t)),
-                sizeof(asBhkNPFn));
-            if (!asBhkNPFn) {
-                return nullptr;
-            }
-            void* const bhkNP = asBhkNPFn(colRaw);
-            if (!bhkNP) {
-                return nullptr;
-            }
-            outColVtbl = colVtbl;
-            return bhkNP;
-        }
-
-        [[nodiscard]] bool ToggleBhkNPCollision(
-            RE::NiAVObject* obj,
-            bool            suppressed,
-            void*           havokWorld) noexcept
-        {
-            std::uintptr_t colVtbl = 0u;
-            void* const    bhkNP = SafeGetAsBhkNP(obj, colVtbl);
-            if (!bhkNP) {
-                return false;
-            }
-            if (suppressed) {
-                using removeFromWorld_t = void (*)(void*);
-                removeFromWorld_t removeFn = nullptr;
-                std::memcpy(
-                    &removeFn,
-                    reinterpret_cast<const void*>(colVtbl + Offsets::kBhkNPRemoveFromWorldSlot * sizeof(std::uintptr_t)),
-                    sizeof(removeFn));
-                if (!removeFn) {
-                    return false;
-                }
-                removeFn(bhkNP);
-                return true;
-            }
-            if (!IsValidHavokWorld(havokWorld)) {
-                return false;
-            }
-            using addToWorld_t = void (*)(void*, void*, void*);
-            addToWorld_t addFn = nullptr;
-            std::memcpy(
-                &addFn,
-                reinterpret_cast<const void*>(colVtbl + Offsets::kBhkNPAddToWorldSlot * sizeof(std::uintptr_t)),
-                sizeof(addFn));
-            if (!addFn) {
-                return false;
-            }
-            addFn(bhkNP, havokWorld, nullptr);
-            return true;
-        }
-
-        void SetAppCulled(RE::NiAVObject* obj, bool culled) noexcept
-        {
-            using setAppCulled_t = void (*)(RE::NiAVObject*, bool);
-            static REL::Relocation<setAppCulled_t> setAppCulledFn{ REL::ID(IDs::NiAVObjectSetAppCulled) };
-            setAppCulledFn(obj, culled);
-        }
-
         template <class Fn>
         void WalkSceneGraphBounded(RE::NiAVObject* root, Fn&& visit)
         {
@@ -321,7 +237,7 @@ namespace OSF::Seamless::Engine
         if (!root) {
             return false;
         }
-        SetAppCulled(root.get(), hidden);
+        root->SetAppCulled(hidden);
         return true;
     }
 
@@ -344,7 +260,7 @@ namespace OSF::Seamless::Engine
             auto* const         part = node->children[i];
             const std::uint64_t bit = 1ull << i;
             if (part && (parts & bit) != 0 && ((part->flags & kAppCulled) != 0) != hidden) {
-                SetAppCulled(part, hidden);
+                part->SetAppCulled(hidden);
                 changed |= bit;
             }
         }
@@ -477,7 +393,7 @@ namespace OSF::Seamless::Engine
         return outFrame.valid;
     }
 
-    void* GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept
+    RE::bhkWorld* GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept
     {
         if (!cell) {
             return nullptr;
@@ -485,24 +401,24 @@ namespace OSF::Seamless::Engine
         if (!ProbeReadable(reinterpret_cast<std::uintptr_t>(cell), sizeof(RE::TESObjectCELL)) || !cell->extraDataList) {
             return nullptr;
         }
-        using getHavokWorld_t = void* (*)(RE::ExtraDataList*);
+        using getHavokWorld_t = RE::bhkWorld* (*)(RE::ExtraDataList*);
         static REL::Relocation<getHavokWorld_t> getHavokWorldFn{ REL::ID(IDs::ExtraDataListGetHavokWorld) };
         return getHavokWorldFn(cell->extraDataList.get());
     }
 
-    void* GetExteriorHavokWorldPtr() noexcept
+    RE::bhkWorld* GetExteriorHavokWorldPtr() noexcept
     {
         static REL::Relocation<std::uintptr_t*> extWorldPtrPtr{ REL::ID(IDs::ExteriorHavokWorldPtrPtr) };
         const std::uintptr_t holder = *extWorldPtrPtr;
         if (holder == 0u || !ProbeReadable(holder, sizeof(std::uintptr_t))) {
             return nullptr;
         }
-        void* bhkWorld = nullptr;
-        std::memcpy(&bhkWorld, reinterpret_cast<const void*>(holder), sizeof(bhkWorld));
-        return bhkWorld;
+        RE::bhkWorld* world = nullptr;
+        std::memcpy(&world, reinterpret_cast<const void*>(holder), sizeof(world));
+        return world;
     }
 
-    void* ResolveRefHavokWorld(RE::TESObjectREFR* ref) noexcept
+    RE::bhkWorld* ResolveRefHavokWorld(RE::TESObjectREFR* ref) noexcept
     {
         if (!ref) {
             return nullptr;
@@ -517,12 +433,12 @@ namespace OSF::Seamless::Engine
         return cell->IsInterior() ? GetCellHavokWorldPtr(cell) : GetExteriorHavokWorldPtr();
     }
 
-    bool IsValidHavokWorld(void* bhkWorld) noexcept
+    bool IsValidHavokWorld(const RE::bhkWorld* world) noexcept
     {
-        if (!bhkWorld) {
+        if (!world) {
             return false;
         }
-        const auto addr = reinterpret_cast<std::uintptr_t>(bhkWorld);
+        const auto addr = reinterpret_cast<std::uintptr_t>(world);
         if (!ProbeReadable(addr + 0x50u, sizeof(void*))) {
             return false;
         }
@@ -543,7 +459,7 @@ namespace OSF::Seamless::Engine
             return false;
         }
 
-        void* havokWorld = nullptr;
+        RE::bhkWorld* havokWorld = nullptr;
         if (!suppressed) {
             havokWorld = ResolveRefHavokWorld(ref);
             if (!IsValidHavokWorld(havokWorld)) {
@@ -553,9 +469,16 @@ namespace OSF::Seamless::Engine
 
         std::uint32_t toggled = 0u;
         WalkSceneGraphBounded(root.get(), [&](RE::NiAVObject* obj) noexcept {
-            if (ToggleBhkNPCollision(obj, suppressed, havokWorld)) {
-                ++toggled;
+            auto* const collision = obj->collisionObject ? obj->collisionObject->GetAsBhkNPCollisionObject() : nullptr;
+            if (!collision) {
+                return;
             }
+            if (suppressed) {
+                collision->RemoveFromWorld();
+            } else {
+                collision->AddToWorld(havokWorld);
+            }
+            ++toggled;
         });
         return toggled > 0u;
     }
