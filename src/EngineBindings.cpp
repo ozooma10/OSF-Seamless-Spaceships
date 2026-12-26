@@ -32,33 +32,17 @@ namespace OSF::Seamless::Engine
             return freq.QuadPart > 0 ? (1000.0 / static_cast<double>(freq.QuadPart)) : 0.0;
         }
 
-        [[nodiscard]] std::uintptr_t ResolveActiveThirdPersonState(std::uintptr_t* outCam = nullptr) noexcept
+        // The third-person state or one that comes after it, while the camera is in one of them.
+        [[nodiscard]] std::uintptr_t ResolveActiveThirdPersonState() noexcept
         {
-            if (outCam) {
-                *outCam = 0u;
-            }
-            static REL::Relocation<std::uintptr_t*> camPtr{ REL::ID(IDs::PlayerCameraPtr) };
-            const std::uintptr_t                    cam = camPtr ? *camPtr : 0u;
-            if (cam == 0u || !ProbeReadable(cam + 0x10u, sizeof(std::uintptr_t))) {
-                return 0u;
-            }
-            std::uintptr_t state = 0u;
-            std::memcpy(&state, reinterpret_cast<const void*>(cam + 0x10u), sizeof(state));
-            if (state == 0u || !ProbeReadable(state + 0x50u, sizeof(std::uint32_t))) {
+            const auto* const camera = RE::PlayerCamera::GetSingleton();
+            const auto        state = camera ? reinterpret_cast<std::uintptr_t>(camera->currentState) : 0u;
+            if (state == 0u) {
                 return 0u;
             }
             std::uint32_t stateId = 0u;
             std::memcpy(&stateId, reinterpret_cast<const void*>(state + 0x50u), sizeof(stateId));
-            if (stateId < 0x14u) {
-                return 0u;
-            }
-            if (!ProbeReadable(state + 0x190u, 0x294u - 0x190u)) {
-                return 0u;
-            }
-            if (outCam) {
-                *outCam = cam;
-            }
-            return state;
+            return stateId >= RE::CameraState::kThirdPerson ? state : 0u;
         }
     }
 
@@ -108,26 +92,9 @@ namespace OSF::Seamless::Engine
         if (!cell) {
             return InteriorCellKind::kUnknown;
         }
-        const auto addr = reinterpret_cast<std::uintptr_t>(cell);
-        if (!ProbeReadable(addr + 0x48u, 0x18u)) {
-            return InteriorCellKind::kUnknown;
-        }
-
-        std::uint32_t  flags = 0u;
-        std::uintptr_t interiorData = 0u;
-        std::memcpy(&flags, reinterpret_cast<const void*>(addr + 0x48u), sizeof(flags));
-        std::memcpy(&interiorData, reinterpret_cast<const void*>(addr + 0x58u), sizeof(interiorData));
-
-        bool         hasInteriorData = false;
-        std::uint8_t subtype = 0u;
-        if (interiorData != 0u) {
-            if (!ProbeReadable(interiorData + 0x68u, sizeof(subtype))) {
-                return InteriorCellKind::kUnknown;
-            }
-            hasInteriorData = true;
-            std::memcpy(&subtype, reinterpret_cast<const void*>(interiorData + 0x68u), sizeof(subtype));
-        }
-        return ClassifyCellFlagsAndSubtype(flags, hasInteriorData, subtype);
+        const auto* const interior = cell->IsInterior() ? cell->cellData.interior : nullptr;
+        return ClassifyCellFlagsAndSubtype(
+            cell->cellFlags.underlying(), interior != nullptr, interior ? static_cast<std::uint8_t>(interior->flags) : 0u);
     }
 
     void ComputeExteriorGridCoords(
@@ -350,8 +317,7 @@ namespace OSF::Seamless::Engine
         if (const auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen("DialogueMenu")) {
             return true;
         }
-        static REL::Relocation<std::uintptr_t*> mtmPtr{ REL::ID(IDs::MenuTopicManagerPtr) };
-        const std::uintptr_t                    mtm = mtmPtr ? *mtmPtr : 0u;
+        const auto mtm = reinterpret_cast<std::uintptr_t>(RE::MenuTopicManager::GetSingleton());
         if (mtm != 0u && ProbeReadable(mtm + 0xF8u, sizeof(std::uint8_t))) {
             std::uint8_t active = 0u;
             std::memcpy(&active, reinterpret_cast<const void*>(mtm + 0xF8u), sizeof(active));
@@ -401,7 +367,7 @@ namespace OSF::Seamless::Engine
 
         // 2. Kick BGSPlanetManager render-thread surface/atmosphere commit (EndLoadingScreen+0x0341..+0x034F)
         {
-            static REL::Relocation<std::uintptr_t*> planetMgrPtr{ REL::ID(IDs::BGSPlanetManagerPtr) };
+            static REL::Relocation<std::uintptr_t*> planetMgrPtr{ RE::ID::BGSPlanet::Manager::Singleton };
             const std::uintptr_t                    planetMgr = planetMgrPtr ? *planetMgrPtr : 0u;
             if (planetMgr != 0u && ProbeReadable(planetMgr + 0x168u, sizeof(std::uintptr_t))) {
                 const std::uintptr_t planetSub = *reinterpret_cast<const std::uintptr_t*>(planetMgr + 0x168u);
@@ -483,14 +449,8 @@ namespace OSF::Seamless::Engine
         if (!player) {
             return false;
         }
-        const auto playerAddr = reinterpret_cast<std::uintptr_t>(player);
-        if (!ProbeReadable(playerAddr + 0x88u, sizeof(float)) || !ProbeReadable(playerAddr + 0xE2Cu, sizeof(float))) {
-            return false;
-        }
-
-        std::uintptr_t       cam = 0u;
-        const std::uintptr_t state = ResolveActiveThirdPersonState(&cam);
-        if (state == 0u || cam == 0u) {
+        const std::uintptr_t state = ResolveActiveThirdPersonState();
+        if (state == 0u) {
             return false;
         }
 
@@ -514,11 +474,9 @@ namespace OSF::Seamless::Engine
         if (useContinuous) {
             newYaw = WrapAngle2Pi(continuousSnap->currentYaw + deltaYawRad);
         } else {
-            float rotZ = 0.0f;
             float headingOffset = 0.0f;
-            std::memcpy(&rotZ, reinterpret_cast<const void*>(playerAddr + 0x88u), sizeof(rotZ));
-            std::memcpy(&headingOffset, reinterpret_cast<const void*>(playerAddr + 0xE2Cu), sizeof(headingOffset));
-            newYaw = WrapAngle2Pi(headingOffset + rotZ);
+            std::memcpy(&headingOffset, reinterpret_cast<const std::byte*>(player) + 0xE2Cu, sizeof(headingOffset));
+            newYaw = WrapAngle2Pi(headingOffset + player->GetAngleZ());
         }
         if (!std::isfinite(newYaw)) {
             return false;
@@ -584,9 +542,9 @@ namespace OSF::Seamless::Engine
             }
         }
 
-        using resetRigidBody_t = void (*)(std::uintptr_t);
+        using resetRigidBody_t = void (*)(RE::PlayerCamera*);
         static REL::Relocation<resetRigidBody_t> resetRigidBody{ REL::ID(IDs::PlayerCameraResetRigidBody) };
-        resetRigidBody(cam);
+        resetRigidBody(RE::PlayerCamera::GetSingleton());
         return true;
     }
 

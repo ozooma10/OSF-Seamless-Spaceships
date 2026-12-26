@@ -26,16 +26,13 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t GlobalLoadingMenuSpinnerOnly = 883628;       // RVA 0x5E71781 (uint8_t)
         inline constexpr std::uint64_t GlobalAllowDeferredHavokAdd = 883688;        // RVA 0x5E758AD (uint8_t)
         inline constexpr std::uint64_t GlobalInstantEyeAdaptReset = 883702;         // RVA 0x5E758DD (uint8_t)
-        inline constexpr std::uint64_t MenuTopicManagerPtr = 938421;                // RVA 0x61E22B0 (+0xF8 active dialogue)
         inline constexpr std::uint64_t RenderState_MainGlobals = 936470;            // RVA 0x5FB08E8 (+0x64 main view, +0x80 worldCam, +0x3D0 sceneId)
-        inline constexpr std::uint64_t PlayerCameraPtr = 937788;                    // RVA 0x61DD460
         inline constexpr std::uint64_t PlayerControlsPtr = 938464;                  // RVA 0x61E23E0
         inline constexpr std::uint64_t Camera1st3rdSwitchDelay = 925959;            // RVA 0x5F55448
         inline constexpr std::uint64_t Actor_SetPosition = 101055;                  // RVA 0x193B410
         inline constexpr std::uint64_t PlayerCameraResetRigidBody = 113416;         // RVA 0x1E8EA50
         inline constexpr std::uint64_t SnapCellFadeNodes = 62823;                   // RVA 0xB0C2D0
         inline constexpr std::uint64_t BGSLODManagerPtr = 937607;                   // RVA 0x5FD9C20 (+0xE9 loadingFlag)
-        inline constexpr std::uint64_t BGSPlanetManagerPtr = 937609;                // RVA 0x5FD9C30 (+0x168 sub-object)
         inline constexpr std::uint64_t EndLoadingScreen_QueueRenderCommit = 46154;  // RVA 0x5876D0
         inline constexpr std::uint64_t MainUpdateLighting = 99415;                  // RVA 0x188AD90
         inline constexpr std::uint64_t PushSceneLighting = 127249;                  // RVA 0x2431680
