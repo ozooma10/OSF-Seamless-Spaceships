@@ -196,7 +196,7 @@ def audit_targets(repo: Path, id_to_rva: dict[int, int], exe_path: Path) -> list
     errors: list[str] = []
     calls = slots = 0
     source = (repo / "src" / "EngineBindings.h").read_text(encoding="utf-8")
-    offsets = source[source.index("namespace Offsets"):source.index("kTeleportFlagNoFade")]
+    offsets = re.search(r"namespace Offsets\n    \{\n(.*?)\n    \}\n", source, re.S)[1]
     for name, value, comment in offset_re.findall(offsets):
         call, slot = call_re.search(comment), slot_re.search(comment)
         match = call or slot

@@ -121,21 +121,6 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    bool IsDoorLockedSafe(const RE::TESObjectREFR* doorRef)
-    {
-        if (!doorRef || !doorRef->extraDataList) {
-            return false;
-        }
-        // Goes by the door on the other side as well.
-        using getLock_t = RE::REFR_LOCK* (*)(const RE::TESObjectREFR*);
-        static REL::Relocation<getLock_t> getLockFn{ REL::ID(IDs::RefrGetLock) };
-        RE::REFR_LOCK* const              lock = getLockFn(doorRef);
-        if (!lock || !ProbeReadable(reinterpret_cast<std::uintptr_t>(lock), sizeof(RE::REFR_LOCK))) {
-            return false;
-        }
-        return lock->IsLocked();
-    }
-
     bool InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out)
     {
         out = DoorInfo{};
@@ -147,34 +132,26 @@ namespace OSF::Seamless::Engine
         if (!extraTel || !extraTel->teleportData) {
             return false;
         }
-        auto* td = reinterpret_cast<DoorTeleportDataRaw*>(extraTel->teleportData);
-        if (!ProbeReadable(reinterpret_cast<std::uintptr_t>(td), sizeof(DoorTeleportDataRaw))) {
-            return false;
-        }
-
-        using getCell_t = RE::TESObjectCELL* (*)(DoorTeleportDataRaw*);
-        using getWs_t = RE::TESWorldSpace* (*)(DoorTeleportDataRaw*);
-        static REL::Relocation<getCell_t> getTeleportCell{ REL::ID(IDs::DoorTeleportGetCell) };
-        static REL::Relocation<getWs_t>   getTeleportWorldSpace{ REL::ID(IDs::DoorTeleportGetWorldSpace) };
+        auto* const teleport = extraTel->teleportData;
 
         out.doorRef = doorRef;
-        out.teleportData = td;
+        out.teleportData = teleport;
         out.sourceCell = doorRef->parentCell;
         out.doorFormId = doorRef->GetFormID();
         if (const auto base = doorRef->GetBaseObject(); base) {
             out.baseFormId = base->GetFormID();
         }
         out.sourceCellFormId = out.sourceCell ? out.sourceCell->GetFormID() : 0u;
-        out.transitionCell = td->transitionCell;
-        out.flags = td->flags;
-        out.linkedDoorHandle = td->linkedDoorHandle;
+        out.transitionCell = teleport->transitionCell;
+        out.skipsLoadScreen = teleport->flags.any(RE::DoorTeleportData::Flag::kNoLoadScreen);
+        out.linkedDoorHandle = teleport->linkedDoor.get_handle();
         out.doorPos = doorRef->GetPosition();
         out.doorRot = doorRef->GetAngle();
-        out.destPos = td->position;
-        out.isLocked = IsDoorLockedSafe(doorRef);
+        out.destPos = teleport->position;
+        out.isLocked = doorRef->IsLocked();  // goes by the door on the other side as well
 
-        out.destCell = getTeleportCell(td);
-        out.destWorldSpace = getTeleportWorldSpace(td);
+        out.destCell = teleport->GetCell();
+        out.destWorldSpace = teleport->GetWorldSpace();
         out.sourceCellKind = ClassifyInteriorCell(out.sourceCell);
 
         if (out.destCell) {
@@ -397,7 +374,7 @@ namespace OSF::Seamless::Engine
         if (doorInfo.linkedDoorHandle == 0u ||
             doorInfo.isLocked ||
             doorInfo.transitionCell != nullptr ||
-            (doorInfo.flags & kTeleportFlagNoFade) != 0u) {
+            doorInfo.skipsLoadScreen) {
             return false;
         }
 

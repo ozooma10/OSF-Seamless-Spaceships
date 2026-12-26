@@ -149,7 +149,7 @@ namespace OSF::Seamless
         if (doorInfo) {
             probe.doorLocked = doorInfo->isLocked;
             probe.hasTransitionCell = (doorInfo->transitionCell != nullptr);
-            probe.hasNativeNoFade = ((doorInfo->flags & Engine::kTeleportFlagNoFade) != 0u);
+            probe.hasNativeNoFade = doorInfo->skipsLoadScreen;
             probe.destIsSpaceshipInterior = (!doorInfo->isExteriorDest && doorInfo->destCellKind == InteriorCellKind::kSpaceshipInterior);
             probe.linkedDoorInSpaceshipExterior =
                 (doorInfo->destCellKind == InteriorCellKind::kSpaceshipExterior) ||
@@ -287,7 +287,7 @@ namespace OSF::Seamless
         if (doorInfo) {
             probe.doorLocked = doorInfo->isLocked;
             probe.hasTransitionCell = (doorInfo->transitionCell != nullptr);
-            probe.hasNativeNoFade = ((doorInfo->flags & Engine::kTeleportFlagNoFade) != 0u);
+            probe.hasNativeNoFade = doorInfo->skipsLoadScreen;
         }
         if (directReq) {
             probe.hasTargetFurnHandle = (directReq->targetFurnHandle != 0u);
@@ -1484,30 +1484,30 @@ namespace OSF::Seamless
 
                 struct ScopedFlagGuard
                 {
-                    ShipSubSceneManager& mgr;
-                    std::uint8_t*        flagsPtr{ nullptr };
-                    std::uint8_t         origFlags{ 0 };
-                    bool                 injected{ false };
-                    bool                 prevActive{ false };
-                    std::uint32_t        prevDoorId{ 0 };
-                    bool                 prevAutosave{ true };
+                    ShipSubSceneManager&                  mgr;
+                    RE::DoorTeleportData*                 teleport{ nullptr };
+                    decltype(RE::DoorTeleportData::flags) origFlags{};
+                    bool                                  injected{ false };
+                    bool                                  prevActive{ false };
+                    std::uint32_t                         prevDoorId{ 0 };
+                    bool                                  prevAutosave{ true };
 
                     ScopedFlagGuard(
-                        ShipSubSceneManager& mgrRef,
-                        std::uint8_t*        fPtr,
-                        bool                 inject,
-                        std::uint32_t        doorId,
-                        bool                 preserveAutosave) noexcept
+                        ShipSubSceneManager&  mgrRef,
+                        RE::DoorTeleportData* teleportData,
+                        bool                  inject,
+                        std::uint32_t         doorId,
+                        bool                  preserveAutosave) noexcept
                         : mgr(mgrRef)
-                        , flagsPtr(fPtr)
-                        , injected(inject && fPtr != nullptr)
+                        , teleport(teleportData)
+                        , injected(inject && teleportData != nullptr)
                         , prevActive(mgrRef.m_scopedDockedCockpitActive)
                         , prevDoorId(mgrRef.m_scopedDockedCockpitDoorId)
                         , prevAutosave(mgrRef.m_scopedDockedCockpitPreserveAutosave)
                     {
                         if (injected) {
-                            origFlags = *flagsPtr;
-                            *flagsPtr = static_cast<std::uint8_t>(origFlags | Engine::kTeleportFlagNoFade);
+                            origFlags = teleport->flags;
+                            teleport->flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
                             mgr.m_scopedDockedCockpitActive = true;
                             mgr.m_scopedDockedCockpitDoorId = doorId;
                             mgr.m_scopedDockedCockpitPreserveAutosave = preserveAutosave;
@@ -1517,7 +1517,7 @@ namespace OSF::Seamless
                     ~ScopedFlagGuard() noexcept
                     {
                         if (injected) {
-                            *flagsPtr = origFlags;
+                            teleport->flags = origFlags;
                             mgr.m_scopedDockedCockpitActive = prevActive;
                             mgr.m_scopedDockedCockpitDoorId = prevDoorId;
                             mgr.m_scopedDockedCockpitPreserveAutosave = prevAutosave;
@@ -1525,9 +1525,9 @@ namespace OSF::Seamless
                     }
                 };
 
-                std::uint8_t* flagsPtr = nullptr;
-                std::uint32_t doorId = 0u;
-                bool          inject = false;
+                RE::DoorTeleportData* teleport = nullptr;
+                std::uint32_t         doorId = 0u;
+                bool                  inject = false;
 
                 if (cfg.enabled && doorRefHandle != 0u) {
                     if (auto doorRef = Engine::ResolveLinkedDoor(doorRefHandle); doorRef) {
@@ -1537,7 +1537,7 @@ namespace OSF::Seamless
                             const auto  ctx = self.EvaluateLiveDockedProbe(
                                 ShipTransitionDirection::kDockedBoardCockpit, player, &info, nullptr);
                             if (ctx.result.eligible) {
-                                flagsPtr = &info.teleportData->flags;
+                                teleport = info.teleportData;
                                 doorId = info.doorFormId;
                                 inject = true;
                                 self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
@@ -1550,7 +1550,7 @@ namespace OSF::Seamless
                     }
                 }
 
-                ScopedFlagGuard guard{ self, flagsPtr, inject, doorId, cfg.preserveTravelAutosave };
+                ScopedFlagGuard guard{ self, teleport, inject, doorId, cfg.preserveTravelAutosave };
                 Original(baseDoor, doorRefHandle);
             }
 

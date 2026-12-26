@@ -1756,23 +1756,23 @@ namespace OSF::Seamless
 
         struct ScopedNoFadeFlag
         {
-            ShipTransitionController& ctrlRef;
-            std::uint8_t*             flagsPtr;
-            std::uint8_t              origFlags;
+            ShipTransitionController&             ctrlRef;
+            RE::DoorTeleportData&                 teleport;
+            decltype(RE::DoorTeleportData::flags) origFlags;
 
-            ScopedNoFadeFlag(ShipTransitionController& c, std::uint8_t* ptr, bool preserveAutosave) noexcept
+            ScopedNoFadeFlag(ShipTransitionController& c, RE::DoorTeleportData& teleportData, bool preserveAutosave) noexcept
                 : ctrlRef(c)
-                , flagsPtr(ptr)
-                , origFlags(*ptr)
+                , teleport(teleportData)
+                , origFlags(teleportData.flags)
             {
-                *flagsPtr = static_cast<std::uint8_t>(origFlags | Engine::kTeleportFlagNoFade);
+                teleport.flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
                 ctrlRef.m_inScopedNoFadeActivation = true;
                 ctrlRef.m_scopedPreserveAutosave = preserveAutosave;
             }
 
             ~ScopedNoFadeFlag() noexcept
             {
-                *flagsPtr = origFlags;
+                teleport.flags = origFlags;
                 ctrlRef.m_inScopedNoFadeActivation = false;
             }
         };
@@ -1782,7 +1782,7 @@ namespace OSF::Seamless
         REX::INFO("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
             ToString(eval.direction), doorRef->GetFormID(), walkThroughCommit);
 
-        ScopedNoFadeFlag noFadeGuard{ *this, &info.teleportData->flags, cfg.preserveTravelAutosave };
+        ScopedNoFadeFlag noFadeGuard{ *this, *info.teleportData, cfg.preserveTravelAutosave };
         Hooks::DoorHandleOpen::Original(self, doorRef, player);
     }
 

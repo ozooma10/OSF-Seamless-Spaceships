@@ -18,8 +18,6 @@ namespace OSF::Seamless::Engine
     namespace IDs
     {
         // Core engine globals, extra data, and teleport lookup
-        inline constexpr std::uint64_t DoorTeleportGetCell = 36223;                 // RVA 0x2CDFD0
-        inline constexpr std::uint64_t DoorTeleportGetWorldSpace = 45858;           // RVA 0x566020
         inline constexpr std::uint64_t PendingLoaderGlobalA = 883707;               // RVA 0x5E758E8 (+0x54C flushState)
         inline constexpr std::uint64_t GlobalSkipLoadingScreen = 883329;            // RVA 0x5E60B1D (uint8_t)
         inline constexpr std::uint64_t GlobalLoadingScreenActive = 883330;          // RVA 0x5E60AFA (uint8_t)
@@ -64,7 +62,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t DoorClearOpenStateFlag = 63378;              // RVA 0xB475B0
         inline constexpr std::uint64_t DoorAnimInProgressRemove = 99959;            // RVA 0x18BCFB0
         inline constexpr std::uint64_t RefrAnimGraphHolderVtable = 413260;          // RVA 0x4B96970
-        inline constexpr std::uint64_t RefrGetLock = 64290;                         // RVA 0xBA0610
         inline constexpr std::uint64_t AudioPlayParamsCtor = 37274;                 // RVA 0x319CA0
         inline constexpr std::uint64_t AudioPlaySound = 73478;                      // RVA 0xF20430
         inline constexpr std::uint64_t AudioPlayParamsFreeVec = 37286;              // RVA 0x31A780
@@ -155,24 +152,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kRefMoveToCallTask2 = 0x0026;               // ID 100342 + 0x0026 -> ID 66148 (RefMoveTo)
     }
 
-    inline constexpr std::uint8_t kTeleportFlagNoFade = 0x02u;
-
-    // Verified layout of ExtraTeleport::DoorTeleportData on Starfield 1.16.244.0
-    struct DoorTeleportDataRaw
-    {
-        RE::TESObjectCELL* transitionCell;    // 00
-        std::uint32_t      linkedDoorHandle;  // 08
-        RE::NiPoint3       position;          // 0C
-        RE::NiPoint3       rotation;          // 18
-        std::uint8_t       flags;             // 24 (bit 1 = 0x02 kNoFade / SkipLoadingScreen)
-        std::uint8_t       pad25[3];          // 25
-    };
-    static_assert(offsetof(DoorTeleportDataRaw, transitionCell) == 0x00);
-    static_assert(offsetof(DoorTeleportDataRaw, linkedDoorHandle) == 0x08);
-    static_assert(offsetof(DoorTeleportDataRaw, position) == 0x0C);
-    static_assert(offsetof(DoorTeleportDataRaw, rotation) == 0x18);
-    static_assert(offsetof(DoorTeleportDataRaw, flags) == 0x24);
-
     // Verified layout of TESObjectDOOR::Activate parameter block (ID 61390)
     struct DoorActivateParamsView
     {
@@ -217,27 +196,27 @@ namespace OSF::Seamless::Engine
 
     struct DoorInfo
     {
-        RE::TESObjectREFR*   doorRef{ nullptr };
-        DoorTeleportDataRaw* teleportData{ nullptr };
-        RE::TESObjectCELL*   sourceCell{ nullptr };
-        RE::TESObjectCELL*   destCell{ nullptr };
-        RE::TESWorldSpace*   destWorldSpace{ nullptr };
-        RE::TESObjectCELL*   transitionCell{ nullptr };
-        RE::TESObjectCELL*   linkedDoorParentCell{ nullptr };
-        std::uint32_t        doorFormId{ 0 };
-        std::uint32_t        baseFormId{ 0 };
-        std::uint32_t        sourceCellFormId{ 0 };
-        std::uint32_t        destCellFormId{ 0 };
-        std::uint32_t        destWorldSpaceFormId{ 0 };
-        std::uint8_t         flags{ 0 };
-        std::uint32_t        linkedDoorHandle{ 0 };
-        bool                 isLocked{ false };
-        bool                 isExteriorDest{ false };
-        InteriorCellKind     sourceCellKind{ InteriorCellKind::kUnknown };
-        InteriorCellKind     destCellKind{ InteriorCellKind::kUnknown };
-        RE::NiPoint3         doorPos{};
-        RE::NiPoint3         doorRot{};
-        RE::NiPoint3         destPos{};
+        RE::TESObjectREFR*    doorRef{ nullptr };
+        RE::DoorTeleportData* teleportData{ nullptr };
+        RE::TESObjectCELL*    sourceCell{ nullptr };
+        RE::TESObjectCELL*    destCell{ nullptr };
+        RE::TESWorldSpace*    destWorldSpace{ nullptr };
+        RE::TESObjectCELL*    transitionCell{ nullptr };
+        RE::TESObjectCELL*    linkedDoorParentCell{ nullptr };
+        std::uint32_t         doorFormId{ 0 };
+        std::uint32_t         baseFormId{ 0 };
+        std::uint32_t         sourceCellFormId{ 0 };
+        std::uint32_t         destCellFormId{ 0 };
+        std::uint32_t         destWorldSpaceFormId{ 0 };
+        bool                  skipsLoadScreen{ false };
+        std::uint32_t         linkedDoorHandle{ 0 };
+        bool                  isLocked{ false };
+        bool                  isExteriorDest{ false };
+        InteriorCellKind      sourceCellKind{ InteriorCellKind::kUnknown };
+        InteriorCellKind      destCellKind{ InteriorCellKind::kUnknown };
+        RE::NiPoint3          doorPos{};
+        RE::NiPoint3          doorRot{};
+        RE::NiPoint3          destPos{};
     };
 
     struct ThirdPersonCameraSnapshot
@@ -344,7 +323,6 @@ namespace OSF::Seamless::Engine
 
     // Door inspection, animation, lock, audio, and visual hiding (EngineDoorHelpers.cpp)
     [[nodiscard]] bool                             InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out);
-    [[nodiscard]] bool                             IsDoorLockedSafe(const RE::TESObjectREFR* doorRef);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
