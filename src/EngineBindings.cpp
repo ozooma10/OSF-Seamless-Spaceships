@@ -32,16 +32,6 @@ namespace OSF::Seamless::Engine
             return freq.QuadPart > 0 ? (1000.0 / static_cast<double>(freq.QuadPart)) : 0.0;
         }
 
-        [[nodiscard]] std::uintptr_t ResolveSaveLoadManager() noexcept
-        {
-            static REL::Relocation<std::uintptr_t*> mgrPtr{ REL::ID(IDs::SaveLoadManagerPtr) };
-            const std::uintptr_t                    mgr = mgrPtr ? *mgrPtr : 0u;
-            if (mgr == 0u || !ProbeReadable(mgr + 0x50u, sizeof(std::uint32_t) * 2u)) {
-                return 0u;
-            }
-            return mgr;
-        }
-
         [[nodiscard]] std::uintptr_t ResolveActiveThirdPersonState(std::uintptr_t* outCam = nullptr) noexcept
         {
             if (outCam) {
@@ -315,41 +305,29 @@ namespace OSF::Seamless::Engine
 
     bool IsSaveLoadManagerAutosavePending() noexcept
     {
-        const std::uintptr_t mgr = ResolveSaveLoadManager();
-        if (mgr == 0u) {
-            return false;
-        }
-        std::uint32_t queuedTasks = 0u;
-        std::memcpy(&queuedTasks, reinterpret_cast<const void*>(mgr + 0x50u), sizeof(queuedTasks));
-        return (queuedTasks & 0x01u) != 0u;
+        const auto* const manager = RE::BGSSaveLoadManager::GetSingleton();
+        return manager && manager->queuedTasks.any(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
     }
 
     bool ClearSaveLoadManagerPendingAutosave() noexcept
     {
-        const std::uintptr_t mgr = ResolveSaveLoadManager();
-        if (mgr == 0u) {
+        if (!IsSaveLoadManagerAutosavePending()) {
             return false;
         }
-        auto* const queuedTasks = reinterpret_cast<std::uint32_t*>(mgr + 0x50u);
-        if ((*queuedTasks & 0x01u) == 0u) {
-            return false;
-        }
-        *queuedTasks = (*queuedTasks & ~0x01u);
+        RE::BGSSaveLoadManager::GetSingleton()->queuedTasks.reset(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
         return true;
     }
 
     bool QueueSaveLoadManagerAutosave(std::uint32_t delayFrames) noexcept
     {
-        const std::uintptr_t mgr = ResolveSaveLoadManager();
-        if (mgr == 0u) {
+        auto* const manager = RE::BGSSaveLoadManager::GetSingleton();
+        if (!manager) {
             return false;
         }
-        auto* const queuedTasks = reinterpret_cast<std::uint32_t*>(mgr + 0x50u);
-        auto* const delayPtr = reinterpret_cast<std::uint32_t*>(mgr + 0x54u);
-        if (*delayPtr < delayFrames) {
-            *delayPtr = delayFrames;
-        }
-        *queuedTasks |= 0x01u;
+        // How many frames the queued tasks still wait. CommonLibSF has no name for it yet.
+        auto& delay = reinterpret_cast<std::uint32_t&>(manager->pad054);
+        delay = (std::max)(delay, delayFrames);
+        manager->queuedTasks.set(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
         return true;
     }
 

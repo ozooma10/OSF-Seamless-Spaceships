@@ -26,7 +26,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t GlobalLoadingMenuSpinnerOnly = 883628;       // RVA 0x5E71781 (uint8_t)
         inline constexpr std::uint64_t GlobalAllowDeferredHavokAdd = 883688;        // RVA 0x5E758AD (uint8_t)
         inline constexpr std::uint64_t GlobalInstantEyeAdaptReset = 883702;         // RVA 0x5E758DD (uint8_t)
-        inline constexpr std::uint64_t SaveLoadManagerPtr = 883588;                 // RVA 0x5E6D6E8
         inline constexpr std::uint64_t MenuTopicManagerPtr = 938421;                // RVA 0x61E22B0 (+0xF8 active dialogue)
         inline constexpr std::uint64_t RenderState_MainGlobals = 936470;            // RVA 0x5FB08E8 (+0x64 main view, +0x80 worldCam, +0x3D0 sceneId)
         inline constexpr std::uint64_t PlayerCameraPtr = 937788;                    // RVA 0x61DD460
