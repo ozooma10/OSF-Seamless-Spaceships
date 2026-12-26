@@ -19,6 +19,7 @@ namespace OSF::Seamless::LadderHatch
     struct LookedAtHatch
     {
         std::uint32_t handle;
+        std::uint32_t otherSide;
         bool          hasPrompt;
     };
     [[nodiscard]] std::optional<LookedAtHatch> LookAtOpenHatch(

@@ -665,6 +665,7 @@ namespace OSF::Seamless::LadderHatch
         const bool isInside = IsInside(view->pair, player);
         return LookedAtHatch{
             .handle = isInside ? view->pair.insideHandle : view->pair.outsideHandle,
+            .otherSide = isInside ? view->pair.outsideHandle : view->pair.insideHandle,
             .hasPrompt = IsLookingAtLadder(view->shaft, ToVec3(player.GetPosition()), isInside, ToVec3(viewPos), ToVec3(viewDir))
         };
     }

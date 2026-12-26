@@ -44,11 +44,13 @@ namespace OSF::Seamless::Crosshair
                 // The lid is out of the way, so the open hatch is used by looking at its ladder instead.
                 auto picked = ReadPicked(*pick);
                 if (const auto hatch = LadderHatch::LookAtOpenHatch(*player, *viewPos, *viewDir)) {
-                    if (picked == 0u && hatch->hasPrompt) {
+                    // The one on the other side can be seen through the opening, and cannot be used from here.
+                    const bool isHatch = picked == hatch->handle || picked == hatch->otherSide;
+                    if (hatch->hasPrompt && (picked == 0u || isHatch)) {
                         SetPicked(*pick, hatch->handle);
                         return;
                     }
-                    if (picked == hatch->handle && !hatch->hasPrompt) {
+                    if (isHatch) {
                         SetPicked(*pick, 0u);
                         picked = 0u;
                     }
