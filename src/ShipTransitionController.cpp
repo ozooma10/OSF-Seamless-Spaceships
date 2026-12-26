@@ -2030,7 +2030,7 @@ namespace OSF::Seamless
                 }
             }
 
-            // Defer bSaveOnTravel autosave until an open bay doorway has closed
+            // Hold the bSaveOnTravel autosave back while a bay is open
             bool wasFlushingAutosave = false;
             {
                 std::scoped_lock lock{ m_stateMutex };
