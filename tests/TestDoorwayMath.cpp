@@ -182,6 +182,17 @@ void TestCrossingAtSeam()
         CHECK(Near(SamplePlayerAtDoorA(walkBack, early.position).signedDist, 0.02f, 0.001f));
         CHECK(Near(SamplePlayerAtDoorA(walkBack, inside.position).signedDist, 0.08f, 0.001f));
 
+        // The door behind the player stays passable until the camera is through as well, which trails them or looks back.
+        const auto isClear = [&](float playerPast, float cameraPast) {
+            return IsClearOfDoorLeaf(walkBack, bay.cabinDoor, seam(playerPast, 0.1f), seam(cameraPast, -0.3f));
+        };
+        CHECK(!isClear(1.0f, 1.0f));
+        CHECK(!isClear(3.0f, -0.5f));
+        CHECK(!isClear(3.0f, -3.0f));  // farther from the door than the leaf reaches, but on the other side of it
+        CHECK(!isClear(3.5f, 1.0f));
+        CHECK(isClear(5.0f, 3.0f));
+        CHECK(isClear(3.0f, 5.5f));
+
         // Walking back out lands exactly where the player came from, and so does opening the door from inside.
         const Vec3 outsideAgain = bay.ToWorld(seam(-0.10f, 0.55f));
         const Vec3 leavingFrom = TransformPointAcrossDoorway(boarding, outsideAgain).posB;

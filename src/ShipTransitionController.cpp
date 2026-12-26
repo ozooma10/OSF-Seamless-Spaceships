@@ -26,7 +26,6 @@ namespace OSF::Seamless
 {
     namespace
     {
-        constexpr float         kDoorLeafClearMeters = 1.30f;
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
 
         // How the player themself makes the move that is under way.
@@ -37,6 +36,12 @@ namespace OSF::Seamless
             kClimb,
         };
         Passage g_passage{ Passage::kNone };
+
+        [[nodiscard]] Vec3 GetCameraPos(const RE::PlayerCharacter& player)
+        {
+            const auto* const camera = RE::PlayerCamera::GetSingleton();
+            return ToVec3(camera && camera->cameraRoot ? camera->cameraRoot->world.translate : player.GetPosition());
+        }
 
         [[nodiscard]] Vec3 ReadWalkingVelocity(const RE::PlayerCharacter* player)
         {
@@ -892,9 +897,9 @@ namespace OSF::Seamless
             const auto   pPos = snap.isExterior ? KeepOnBayFloor(player, snap.flippedFrame) : player->GetPosition();
 
             auto* const doorBRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
-            // The player arrives inside the frame of a door that only just swung open. Once they are clear of it the leaf
-            // is solid again, which is also what lets them press it shut.
-            if (doorBRef && pPos.GetDistance(doorBRef->GetPosition()) > kDoorLeafClearMeters) {
+            // Being solid again is also what lets the player press it shut.
+            if (doorBRef &&
+                IsClearOfDoorLeaf(snap.flippedFrame, ToVec3(doorBRef->GetPosition()), ToVec3(pPos), GetCameraPos(*player))) {
                 g_passableRefs.Remove(snap.doorFormId);
             }
 

@@ -395,6 +395,19 @@ namespace OSF::Seamless
         return MoveClearOfShutDoor(FlipDoorwayFrame(frame), playerPos);
     }
 
+    bool IsClearOfDoorLeaf(
+        const DoorwayFrame& flippedFrame,
+        Vec3                doorPos,
+        Vec3                playerPos,
+        Vec3                cameraPos) noexcept
+    {
+        constexpr float kLeafMeters = 1.30f;
+        const auto      isClear = [&](const Vec3& pos) {
+            return std::hypot(pos.x - doorPos.x, pos.y - doorPos.y) > kLeafMeters && SamplePlayerAtDoorA(flippedFrame, pos).signedDist > 0.0f;
+        };
+        return isClear(playerPos) && isClear(cameraPos);
+    }
+
     float ShutDoorClearanceMeters(bool atSeam) noexcept
     {
         // A plane without a known seam already lies clear of the leaf. The seam lies behind it, by up to 1.25 m.

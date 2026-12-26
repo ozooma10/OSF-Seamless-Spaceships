@@ -204,6 +204,14 @@ namespace OSF::Seamless
         const DoorwayFrame& frame,
         Vec3                playerPos) noexcept;
 
+    // Whether the door that the player came through can be solid again. The camera follows a few meters behind them, and with
+    // something solid in between the game would pull it forward at once. Door A has to be that door.
+    [[nodiscard]] bool IsClearOfDoorLeaf(
+        const DoorwayFrame& flippedFrame,
+        Vec3                doorPos,
+        Vec3                playerPos,
+        Vec3                cameraPos) noexcept;
+
     // How far from a crossing plane a player has to be before the door next to it may shut without catching them.
     [[nodiscard]] float ShutDoorClearanceMeters(bool atSeam) noexcept;
 
