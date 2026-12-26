@@ -6,8 +6,7 @@
 
 // The hatches between docked ships. The game's own clip only unlatches the lid, and then the player is on the other side. Here
 // the lid opens the rest of the way first, on top of that clip, and the one the player arrives at shuts behind them. The game
-// still decides whether the hatch opens, and plays its own clip and sounds. Only what is seen of the lid moves, so there is
-// nothing to put back before a save.
+// still decides whether the hatch opens, and plays its own clip and sounds. Only what is seen of the lid moves.
 namespace OSF::Seamless::DockedHatch
 {
     // Everything here except Forget is for the game thread only.
@@ -24,6 +23,10 @@ namespace OSF::Seamless::DockedHatch
     // Whichever way the game has moved them.
     void               OnPlayerMoved(const RE::PlayerCharacter& player, bool isSeamless);
     [[nodiscard]] bool IsLidMoving();
+
+    // Before a save, a load, or when the player leaves some other way. Returns the hatch that was about to take the player
+    // through, if any. The game still has that one open, and a save would keep it so.
+    [[nodiscard]] RE::TESObjectREFR* SnapShut(const char* reason);
 
     // The world is going away, and nothing in it may be touched any more.
     void Forget();

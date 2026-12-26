@@ -1127,6 +1127,9 @@ namespace OSF::Seamless
         RestoreStroudBayHull(reason);
         SnapCloseDoorRef(doorA, true, false);
         SnapCloseDoorRef(doorB, true, false);
+        if (auto* const dockingHatch = DockedHatch::SnapShut(reason)) {
+            ShutHeldDoor(dockingHatch, true, false);
+        }
         LadderHatch::SnapShut(reason);
     }
 

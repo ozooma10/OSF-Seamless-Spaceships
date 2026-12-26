@@ -193,6 +193,22 @@ namespace OSF::Seamless::DockedHatch
         return g_departure || g_shutting;
     }
 
+    RE::TESObjectREFR* SnapShut(const char* reason)
+    {
+        DropIfForgotten();
+        if (const auto shutting = std::exchange(g_shutting, std::nullopt)) {
+            (void)ShowLid(shutting->hatchId, {});
+        }
+        if (!g_departure || g_departure->hatch.IsSwitching()) {
+            return nullptr;  // once it switches, the game is moving the player already
+        }
+        const std::uint32_t hatchId = g_departure->hatchId;
+        g_departure.reset();
+        (void)ShowLid(hatchId, {});
+        REX::INFO("[DockedHatch] SHUT hatch=0x{:08X} before the player went through, reason='{}'", hatchId, reason);
+        return RE::TESForm::LookupByID<RE::TESObjectREFR>(hatchId);
+    }
+
     void Forget()
     {
         g_isForgotten.store(true);
