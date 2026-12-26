@@ -60,7 +60,8 @@ namespace OSF::Seamless
         [[nodiscard]] bool IsInMenuOrLoading() const;
         // The doorway of the bay that is held open, as seen from the player's side. Not valid if there is none.
         [[nodiscard]] DoorwayFrame GetOpenBayFrameLocked() const;
-        // Before a save, which would keep the player under the floor if the door were closed on them
+        // Before a save or a load. A save would keep the player under the floor if the door were closed on them, and a load
+        // that the game then refuses would leave them there.
         void StepOutOfOpenBay();
         void SnapCloseAllOpenBayDoorsForSave(const char* reason);
 

@@ -324,6 +324,7 @@ namespace OSF::Seamless
     {
         if (event.status == RE::SaveLoadEvent::Status::kBegin && IsSaveLoad(event.opType)) {
             constexpr auto kReason = "save load";
+            StepOutOfOpenBay();
             AbandonCrossing(kReason);
             SnapCloseAllOpenBayDoorsForSave(kReason);
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
