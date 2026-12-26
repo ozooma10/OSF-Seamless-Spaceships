@@ -1327,6 +1327,8 @@ namespace OSF::Seamless
                                          localReq->sourceDoorRef->GetFormID() == crossing->doorAFormId)) {
                             localReq->position = RE::NiPoint3{ crossing->target.x, crossing->target.y, crossing->target.z };
                             localReq->rotation = RE::NiPoint3{ crossing->rotation.x, crossing->rotation.y, crossing->rotation.z };
+                            // The game would play it even though the door they come out of stays open.
+                            localReq->playCloseSound = nullptr;
                         }
                     }
 
@@ -2060,6 +2062,8 @@ namespace OSF::Seamless
                 (void)Engine::SetPlayerPositionSafe(player, RE::NiPoint3{ target.x, target.y, target.z });
                 if (doneCommit.openedDoorB) {
                     KeepWalkingSpeed(crossing.walkingVelocity);
+                } else {
+                    (void)Engine::PlayDoorCloseSound(RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId));
                 }
                 REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
                     crossing.isBoard ? "BoardDoor" : "ExitDoor", crossing.frame.atSeam, target.x, target.y, target.z,

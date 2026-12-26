@@ -163,7 +163,8 @@ namespace OSF::Seamless::Engine
         std::byte          pad10[0x18];         // 10
         RE::NiPoint3       position;            // 28
         RE::NiPoint3       rotation;            // 34
-        std::byte          pad40[0x28];         // 40
+        std::byte          pad40[0x20];         // 40
+        void (*playCloseSound)(RE::TESObjectREFR* sourceDoorRef);  // 60, for the door on the other side; may be null
         RE::TESObjectREFR* sourceDoorRef;       // 68
         std::uint32_t      targetFurnHandle;    // 70
         std::byte          pad74[0x10];         // 74
@@ -175,6 +176,7 @@ namespace OSF::Seamless::Engine
     };
     static_assert(offsetof(TeleportRequestView, interiorCell) == 0x08);
     static_assert(offsetof(TeleportRequestView, position) == 0x28);
+    static_assert(offsetof(TeleportRequestView, playCloseSound) == 0x60);
     static_assert(offsetof(TeleportRequestView, sourceDoorRef) == 0x68);
     static_assert(offsetof(TeleportRequestView, targetFurnHandle) == 0x70);
     static_assert(offsetof(TeleportRequestView, loadScreenType) == 0x84);
