@@ -89,6 +89,23 @@ namespace OSF::Seamless
                    ship->IsSpaceshipLanded() && !ship->IsInSpace(true);
         }
 
+        // 0 for an interior
+        [[nodiscard]] std::uint32_t GetOutdoorWorldId(const RE::TESObjectCELL& cell)
+        {
+            return !cell.IsInterior() && cell.cellWorldspace ? cell.cellWorldspace->GetFormID() : 0u;
+        }
+
+        // Outdoors the player's cell changes every 100 m, so only the world counts there.
+        [[nodiscard]] bool IsStillThere(const RE::PlayerCharacter* player, std::uint32_t outdoorWorldId, std::uint32_t cellFormId)
+        {
+            const auto* const main = RE::Main::GetSingleton();
+            const auto* const cell = player ? player->parentCell : nullptr;
+            if (!main || main->quitGame || main->resetGame || !cell) {
+                return false;
+            }
+            return outdoorWorldId != 0u ? GetOutdoorWorldId(*cell) == outdoorWorldId : cell->GetFormID() == cellFormId;
+        }
+
         [[nodiscard]] bool IsSaveLoad(RE::SaveLoadEvent::OpType operation)
         {
             using enum RE::SaveLoadEvent::OpType;
@@ -514,10 +531,7 @@ namespace OSF::Seamless
             m_walkThrough.linkedDoorFormId = linkedDoorId;
             m_walkThrough.hiddenDoorBFormId = hiddenDoorBId;
             m_walkThrough.sourceCellFormId = player->parentCell->GetFormID();
-            m_walkThrough.sourceWorldSpaceFormId =
-                (!player->parentCell->IsInterior() && player->parentCell->cellWorldspace)
-                    ? player->parentCell->cellWorldspace->GetFormID()
-                    : 0u;
+            m_walkThrough.sourceWorldSpaceFormId = GetOutdoorWorldId(*player->parentCell);
             m_walkThrough.destCellFormId = info.destCellFormId;
             m_walkThrough.destWorldSpaceFormId = wtCtx.resolvedWs ? wtCtx.resolvedWs->GetFormID() : info.destWorldSpaceFormId;
             m_walkThrough.shipHandle = wtCtx.shipHandle;
@@ -601,9 +615,7 @@ namespace OSF::Seamless
         }
 
         const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
-        const bool playerOnThisSide =
-            main && !main->quitGame && !main->resetGame && player && player->parentCell &&
-            player->parentCell->GetFormID() == snap.sourceCellFormId;
+        const bool playerOnThisSide = IsStillThere(player, snap.sourceWorldSpaceFormId, snap.sourceCellFormId);
 
         if (!playerOnThisSide || !shipStillLanded) {
             {
@@ -794,12 +806,7 @@ namespace OSF::Seamless
         }
 
         const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
-        const bool playerOnThisSide =
-            main && !main->quitGame && !main->resetGame && player && player->parentCell &&
-            (snap.isExterior
-                 ? (!player->parentCell->IsInterior() && player->parentCell->cellWorldspace &&
-                    player->parentCell->cellWorldspace->GetFormID() == snap.worldSpaceFormId)
-                 : (player->parentCell->GetFormID() == snap.cellFormId));
+        const bool playerOnThisSide = IsStillThere(player, snap.worldSpaceFormId, snap.cellFormId);
 
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
@@ -2066,10 +2073,7 @@ namespace OSF::Seamless
                 m_arrivalDoor.partnerDoorFormId = crossing.doorAFormId;
                 m_arrivalDoor.hiddenPartnerDoorFormId = doneCommit.hiddenPartnerDoorAId;
                 m_arrivalDoor.cellFormId = player->parentCell->GetFormID();
-                m_arrivalDoor.worldSpaceFormId =
-                    (!player->parentCell->IsInterior() && player->parentCell->cellWorldspace)
-                        ? player->parentCell->cellWorldspace->GetFormID()
-                        : 0u;
+                m_arrivalDoor.worldSpaceFormId = GetOutdoorWorldId(*player->parentCell);
                 m_arrivalDoor.partnerWorldSpaceFormId = crossing.sourceWorldSpaceFormId;
                 m_arrivalDoor.shipHandle = crossing.shipHandle;
                 m_arrivalDoor.shipFormId = crossing.shipFormId;
