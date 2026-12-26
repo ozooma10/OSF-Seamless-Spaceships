@@ -6,7 +6,7 @@
 // The ladder hatches of a landed ship's bay. E opens both lids and has the player climb the ladder between them with the
 // game's own climb (LadderClimb), and the player carries on from where they are when the cells change. What fills the shaft
 // is out of the way for as long as the hatch is open (HatchChanges). Whenever something here does not work out, the player
-// goes straight to the other side, as they do in the game itself.
+// goes straight to the other side, as they do in the game itself. They can also ask for that (HatchPrompt).
 namespace OSF::Seamless::LadderHatch
 {
     [[nodiscard]] bool AreHooksInstalled();

@@ -69,6 +69,17 @@ namespace OSF::Seamless
         }
     }
 
+    // Whether the player climbs a ladder at that door, unless something speaks against it at the time.
+    [[nodiscard]] constexpr bool HasHatchClimb(
+        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg) noexcept
+    {
+        if (!isPluginEnabled || !cfg.ladderHatchClimb) {
+            return false;
+        }
+        const auto* const docking = FindDockingHatchParts(baseFormId);
+        return docking ? cfg.dockedEnabled && docking->ladder.has_value() : cfg.landedEnabled && IsLandingHatch(baseFormId);
+    }
+
     // The plugs below a ship's rooms (SMOD_Plug_*_Bottom). The game leaves the one above the bay's opening in place.
     [[nodiscard]] constexpr bool IsRoomBottomPlug(std::uint32_t baseFormId) noexcept
     {

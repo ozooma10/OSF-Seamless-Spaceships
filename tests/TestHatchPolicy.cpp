@@ -22,6 +22,15 @@ void TestHatchPartsAndHulls()
     CHECK(!FindDockingHatchParts(0x00144F86u) && !FindDockingHatchParts(0x00144F85u));
     CHECK(!GetHatchParts(false).hasClip && !GetHatchParts(true).hasClip);
 
+    // There is a climb at both hatches of a bay and up to a docking hatch in the ceiling, as far as the settings allow it.
+    constexpr ShipTransitionConfig kAllOn{};
+    CHECK(HasHatchClimb(0x00144F86u, true, kAllOn) && HasHatchClimb(0x00144F85u, true, kAllOn) && HasHatchClimb(0x00009CF4u, true, kAllOn));
+    CHECK(!HasHatchClimb(0x00205AA6u, true, kAllOn) && !HasHatchClimb(0x00169FABu, true, kAllOn) && !HasHatchClimb(0u, true, kAllOn));
+    CHECK(!HasHatchClimb(0x00144F86u, false, kAllOn) && !HasHatchClimb(0x00009CF4u, false, kAllOn));
+    CHECK(!HasHatchClimb(0x00144F86u, true, { .ladderHatchClimb = false }) && !HasHatchClimb(0x00009CF4u, true, { .ladderHatchClimb = false }));
+    CHECK(!HasHatchClimb(0x00144F86u, true, { .landedEnabled = false }) && HasHatchClimb(0x00009CF4u, true, { .landedEnabled = false }));
+    CHECK(HasHatchClimb(0x00144F86u, true, { .dockedEnabled = false }) && !HasHatchClimb(0x00009CF4u, true, { .dockedEnabled = false }));
+
     // The plug above the opening, but not the bay's own one, which the game takes away itself
     for (const std::uint32_t plugId : { 0x0004FBC0u, 0x00231E9Du, 0x00231E18u, 0x00237E5Cu, 0x00223F5Bu, 0x0002C701u, 0x0002C731u,
              0x0002C733u, 0x0018A8A7u, 0x00231AC7u, 0x0031608Fu, 0x0014ACB9u, 0x001DE454u, 0x002A084Du }) {

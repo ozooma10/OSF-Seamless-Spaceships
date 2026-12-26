@@ -21,7 +21,8 @@ Plain screenshots, in a lit place such as the New Atlantis spaceport by day, wit
 
 ## Before publishing
 
-1. Play the climb once in the release build, in and out, at a ladder bay and at a docking hatch in the ceiling. To release
+1. Play the climb once in the release build, in and out, at a ladder bay and at a docking hatch in the ceiling, and skip it
+   there once with the Jump key. To release
    without it, set `bLadderHatchClimb` to 0 and take the climb out of the summary, "Landed ships", "Docked ships and
    starstations", "Companions", "What still loads" and "Settings".
 2. The models in `Meshes` and `Geometries` are loose files. Try the archive on a setup that does not load loose files, and see

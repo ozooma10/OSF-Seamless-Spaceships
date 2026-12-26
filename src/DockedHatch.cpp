@@ -4,6 +4,7 @@
 #include "HatchLid.h"
 #include "HatchMath.h"
 #include "HatchPolicy.h"
+#include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "ShipSubSceneManager.h"
 #include "ShipTransitionController.h"
@@ -121,7 +122,8 @@ namespace OSF::Seamless::DockedHatch
             constexpr float kFarthestMeters = 4.0f;  // [E] does not reach as far, but a script can use the hatch from anywhere
             const auto      off = player.GetPosition() - hatch.GetPosition();
             return parts.ladder && ConfigManager::GetSingleton().Get().ship.ladderHatchClimb && !Engine::IsPlayerInCombat(&player) &&
-                   LadderClimb::IsUpright(hatch) && std::hypot(off.x, off.y) <= kFarthestMeters;
+                   !HatchPrompt::IsClimbSkipped(hatch.GetFormID()) && LadderClimb::IsUpright(hatch) &&
+                   std::hypot(off.x, off.y) <= kFarthestMeters;
         }
 
         void SetClimbing(bool isClimbing)

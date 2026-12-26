@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "Crosshair.h"
 #include "DockedHatch.h"
+#include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "LadderHatch.h"
 #include "LandingRamp.h"
@@ -306,8 +307,8 @@ namespace OSF::Seamless
         // SFSE::Init has already put them in. They only work together, so it is all of them or none.
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
-            !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !LandingRamp::AreHooksInstalled() ||
-            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
+            !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
+            !LandingRamp::AreHooksInstalled() || !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;

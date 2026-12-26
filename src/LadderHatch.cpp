@@ -3,6 +3,7 @@
 #include "Config.h"
 #include "EngineBindings.h"
 #include "HatchChanges.h"
+#include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "LadderRoutes.h"
 #include "ShipSubSceneManager.h"
@@ -598,7 +599,7 @@ namespace OSF::Seamless::LadderHatch
             return true;
         }
 
-        [[nodiscard]] bool UseAgain(RE::PlayerCharacter& player)
+        [[nodiscard]] bool UseAgain(RE::PlayerCharacter& player, bool isClimbSkipped)
         {
             auto& hatch = *g_hatch;
             if (hatch.isCrossing || hatch.state == State::kOpening || LadderClimb::IsRequested() || LadderClimb::IsUnderWay()) {
@@ -606,6 +607,10 @@ namespace OSF::Seamless::LadderHatch
             }
             if (IsDeadOrInSpaceCombat(player) || Engine::IsPlayerInCombat(&player)) {
                 Shut("used in a fight", false);
+                return false;
+            }
+            if (isClimbSkipped) {
+                Shut("climb skipped", true);
                 return false;
             }
             hatch.isPlayerInside = IsInside(hatch.pair, player);
@@ -694,7 +699,8 @@ namespace OSF::Seamless::LadderHatch
         if (g_hatch && !Holds(door.GetFormID())) {
             Shut("another hatch is used", false);
         }
-        return g_hatch ? UseAgain(player) : Open(door, player);
+        const bool isClimbSkipped = HatchPrompt::IsClimbSkipped(door.GetFormID());
+        return g_hatch ? UseAgain(player, isClimbSkipped) : !isClimbSkipped && Open(door, player);
     }
 
     void OnFrame(double nowMs)

@@ -197,6 +197,8 @@ namespace OSF::Seamless::Engine
         inline constexpr std::size_t    kActiGetActivateTextVtableSlot = 122;       // ID 411455 slot 122 -> ID 61094 (ActiGetActivateText)
 
         // Ladder hatches and the climb
+        inline constexpr std::size_t    kDoorPromptFillButtonVtableSlot = 8;        // ID 436911 slot 8 -> ID 86523 (DoorPrompt_FillButton)
+        inline constexpr std::size_t    kDoorPromptPressButtonVtableSlot = 9;       // ID 436911 slot 9 -> ID 86522 (UIMenuShipLoadToCockpit)
         inline constexpr std::ptrdiff_t kPlacePromptToScreenCall = 0x03B6;          // ID 86172 + 0x03B6 -> ID 91184 (WorldToScreen)
         inline constexpr std::ptrdiff_t kCheckRouteDataCall = 0x0318;               // ID 50110 + 0x0318 -> ID 50111 (TraversalCheckRouteData)
         inline constexpr std::ptrdiff_t kPlaceCameraKeepClearCall = 0x03BF;         // ID 113493 + 0x03BF -> ID 113497 (ThirdPersonKeepClear)
@@ -273,6 +275,46 @@ namespace OSF::Seamless::Engine
     };
     static_assert(offsetof(CrosshairPickView, pickedHandle) == 0x10);
     static_assert(offsetof(CrosshairPickView, lock) == 0x50);
+
+    // Which of the player's keys a button of the prompt is on. The game has a different input context for each.
+    enum class PromptKey : std::int8_t
+    {
+        kActivate = 0,
+        kReload = 1,
+        kJump = 2,
+        kSneak = 3
+    };
+
+    // A value that the game passes on to the HUD (TUIValue). It counts as changed until the game has read it once.
+    template <class T>
+    struct UIValueView
+    {
+        void*        vtable;     // 00
+        void*        container;  // 08, null as long as the value belongs to nothing
+        bool         isChanged;  // 10
+        alignas(8) T value;      // 18
+    };
+
+    // A button of the prompt, which ID 86489 has a listener fill in. ID 86409 names these values for the HUD.
+    struct PromptButtonView
+    {
+        UIValueView<RE::BSFixedStringCS> text;       // 00
+        UIValueView<RE::BSFixedStringCS> holdText;   // 20
+        UIValueView<std::int32_t>        key;        // 40
+        UIValueView<bool>                canPress;   // 60
+        UIValueView<bool>                canHold;    // 80
+        UIValueView<bool>                isEnabled;  // A0
+        UIValueView<bool>                isVisible;  // C0
+    };
+    static_assert(offsetof(PromptButtonView, isVisible) == 0xC0 && sizeof(PromptButtonView) == 0xE0);
+
+    // The part of the prompt that is about doors (HUDRolloverActivationDoorListener)
+    struct DoorPromptView
+    {
+        std::byte     unk00[0x48];  // 00
+        std::uint32_t doorHandle;   // 48
+    };
+    static_assert(offsetof(DoorPromptView, doorHandle) == 0x48);
 
     struct DoorInfo
     {
