@@ -58,6 +58,11 @@ namespace OSF::Seamless::Engine
         return outHandle;
     }
 
+    RE::NiPointer<RE::TESObjectREFR> GetShipOfCell(const RE::TESObjectCELL* cell) noexcept
+    {
+        return ResolveLinkedDoor(LookupSpaceshipHandleByCellPtr(cell));
+    }
+
     RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept
     {
         RE::NiPointer<RE::TESObjectREFR> homeShip;

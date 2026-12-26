@@ -35,26 +35,24 @@ namespace
         return p;
     }
 
+    constexpr std::uint32_t kSourceShip = 0x00012894u;
+    constexpr std::uint32_t kDestShip = 0xFF001234u;
+    constexpr std::uint32_t kOtherShip = 0xFF005678u;
+
+    // The ship on the other side did the docking, so only that one names its partner.
     DockedShipProbe MakeValidDockedProbe(ShipTransitionDirection dir)
     {
         DockedShipProbe p{};
         p.direction = dir;
-        p.homeShipValid = true;
-        p.homeShipHas3D = true;
-        p.homeShipInSpace = true;
-        p.homeShipDocked = true;
-        p.partnerShipValid = true;
-        p.dockedPartnerMatches = true;
+        p.sourceShipFormId = kSourceShip;
+        p.destShipFormId = kDestShip;
+        p.destDockedToFormId = kSourceShip;
+        p.shipHas3D = true;
+        p.shipInSpace = true;
         p.sourceCellValid = true;
         p.destCellValid = true;
         p.sourceCellAllowedKind = true;
         p.destCellAllowedKind = true;
-
-        const bool isBoard =
-            (dir == ShipTransitionDirection::kDockedBoardDoor ||
-             dir == ShipTransitionDirection::kDockedBoardCockpit);
-        p.sourceIsHomeShip = isBoard;
-        p.destIsHomeShip = !isBoard;
         p.hasTargetFurnHandle = (dir == ShipTransitionDirection::kDockedReturnCockpit);
         return p;
     }
@@ -153,27 +151,67 @@ void TestDockedShipEligibility()
         CHECK(res.reason == ShipRejectReason::kEligible);
     }
 
-    // Space combat, undocked, landed, partner mismatch, missing hooks
+    // Space combat, landed, not in space, not loaded, no pilot seat
     {
         auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
         p.playerInSpaceCombat = true;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
 
         p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.homeShipDocked = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipNotDocked);
-
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.homeShipLanded = true;
+        p.shipLanded = true;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipLanded);
 
         p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.dockedPartnerMatches = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+        p.shipInSpace = false;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipNotInSpace);
+
+        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.shipHas3D = false;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipInvalidOrDisabled);
 
         p = MakeValidDockedProbe(ShipTransitionDirection::kDockedReturnCockpit);
         p.hasTargetFurnHandle = false;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
+    }
+
+    // Either of the two ships may be the one that names the other
+    {
+        auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.sourceDockedToFormId = kDestShip;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).eligible);
+        p.destDockedToFormId = 0u;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).eligible);
+    }
+
+    // Two ships that are not docked to each other: not docked at all, or each to another ship
+    {
+        auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.destDockedToFormId = 0u;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+        p.sourceDockedToFormId = kOtherShip;
+        p.destDockedToFormId = kOtherShip;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+    }
+
+    // A station's own doors, also while a ship is docked to it: into and out of an ordinary interior, and within the station
+    {
+        auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.destShipFormId = 0u;
+        p.destDockedToFormId = 0u;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+        p.sourceDockedToFormId = kOtherShip;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+
+        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.sourceShipFormId = 0u;
+        p.destDockedToFormId = 0u;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+
+        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+        p.destShipFormId = kSourceShip;
+        p.sourceDockedToFormId = kOtherShip;
+        p.destDockedToFormId = kOtherShip;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
     }
 }
 

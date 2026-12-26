@@ -295,62 +295,25 @@ namespace OSF::Seamless
         }
 
         const auto homeShip = Engine::GetPlayerHomeShipSafe(player);
-        probe.homeShipValid = (homeShip &&
-                               Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(homeShip.get()), sizeof(RE::TESObjectREFR)));
-        if (probe.homeShipValid) {
-            auto* const hs = homeShip.get();
-            ctx.homeShipFormId = hs->GetFormID();
-            probe.homeShipDisabledOrDeleted = (hs->IsDisabled() || hs->IsDeleted());
-            probe.homeShipHas3D = static_cast<bool>(hs->Get3D(false));
-            probe.homeShipLanded = hs->IsSpaceshipLanded();
-            probe.homeShipInSpace = hs->IsInSpace(true);
-            probe.homeShipDocked = hs->IsSpaceshipDocked();
-        }
+        const auto sourceShip = Engine::GetShipOfCell(sourceCell);
+        const auto destShip = Engine::GetShipOfCell(destCell);
+        const auto formIdOf = [](const RE::TESObjectREFR* ref) { return ref ? ref->GetFormID() : 0u; };
 
-        RE::NiPointer<RE::TESObjectREFR> srcShipStrong;
-        RE::TESObjectREFR*               srcShip = nullptr;
-        RE::NiPointer<RE::TESObjectREFR> dstShipStrong;
-        RE::TESObjectREFR*               dstShip = nullptr;
-        if (sourceCell) {
-            if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(sourceCell); h != 0u) {
-                srcShipStrong = Engine::ResolveLinkedDoor(h);
-                srcShip = srcShipStrong.get();
-            }
-        }
-        if (!srcShip && player) {
-            srcShip = player->GetSpaceship(true);
-        }
-        if (destCell) {
-            if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(destCell); h != 0u) {
-                dstShipStrong = Engine::ResolveLinkedDoor(h);
-                dstShip = dstShipStrong.get();
-            }
-        }
-        if (!dstShip && doorInfo && doorInfo->linkedDoorHandle != 0u) {
-            if (auto linkedRef = Engine::ResolveLinkedDoor(doorInfo->linkedDoorHandle); linkedRef) {
-                dstShip = linkedRef->GetSpaceship(true);
-            }
-        }
+        probe.sourceShipFormId = formIdOf(sourceShip.get());
+        probe.destShipFormId = formIdOf(destShip.get());
+        probe.sourceDockedToFormId = formIdOf(Engine::GetDockedPartnerShipRef(sourceShip.get()));
+        probe.destDockedToFormId = formIdOf(Engine::GetDockedPartnerShipRef(destShip.get()));
 
-        probe.sourceIsHomeShip = (probe.homeShipValid && srcShip == homeShip.get());
-        probe.destIsHomeShip = (probe.homeShipValid && dstShip == homeShip.get());
+        ctx.homeShipFormId = formIdOf(homeShip.get());
+        ctx.destShipFormId = probe.destShipFormId;
 
-        const bool isBoard =
-            direction == ShipTransitionDirection::kDockedBoardDoor ||
-            direction == ShipTransitionDirection::kDockedBoardCockpit;
-        RE::TESObjectREFR* const partnerShip = isBoard ? dstShip : srcShip;
-        probe.partnerShipValid =
-            (partnerShip != nullptr &&
-             partnerShip != homeShip.get() &&
-             Engine::ProbeReadable(reinterpret_cast<std::uintptr_t>(partnerShip), sizeof(RE::TESObjectREFR)));
-        if (probe.partnerShipValid) {
-            ctx.partnerShipFormId = partnerShip->GetFormID();
-        }
-
-        if (probe.homeShipValid && probe.partnerShipValid) {
-            auto* const fwdPartner = Engine::GetDockedPartnerShipRef(homeShip.get());
-            auto* const revPartner = Engine::GetDockedPartnerShipRef(partnerShip);
-            probe.dockedPartnerMatches = (fwdPartner == partnerShip) || (revPartner == homeShip.get());
+        // Two docked ships are in the same space cell, so one of them is enough to check. That is the player's own if it can be,
+        // because it is not known whether every starstation has 3D of its own.
+        if (const auto& ship = (destShip == homeShip) ? destShip : sourceShip; ship) {
+            probe.shipDisabledOrDeleted = (ship->IsDisabled() || ship->IsDeleted());
+            probe.shipHas3D = static_cast<bool>(ship->Get3D(false));
+            probe.shipLanded = ship->IsSpaceshipLanded();
+            probe.shipInSpace = ship->IsInSpace(true);
         }
 
         if (!cfg.enabled) {
@@ -398,37 +361,20 @@ namespace OSF::Seamless
             return out;
         }
 
-        // Case 3: Docked in-space ship / starstation boarding & return (Interior <-> Interior)
+        // Case 3: From a ship or starstation into the one it is docked to. A station's own doors come through here as well and
+        // are refused, which leaves them to the game.
         if (!info.isExteriorDest &&
-            (playerKind == InteriorCellKind::kSpaceshipInterior || playerKind == InteriorCellKind::kStandardInterior) &&
-            (info.destCellKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kStandardInterior)) {
-            auto homeShip = Engine::GetPlayerHomeShipSafe(player);
-            if (homeShip && !homeShip->IsSpaceshipLanded() &&
-                homeShip->IsSpaceshipDocked() && homeShip->IsInSpace(true)) {
-                // Determine whether player is currently inside home ship or docked partner.
-                RE::NiPointer<RE::TESObjectREFR> srcShipStrong;
-                RE::TESObjectREFR*               srcShip = nullptr;
-                if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(player->parentCell); h != 0u) {
-                    srcShipStrong = Engine::ResolveLinkedDoor(h);
-                    srcShip = srcShipStrong.get();
-                }
-                if (!srcShip) {
-                    srcShip = player->GetSpaceship(true);
-                }
-
-                const ShipTransitionDirection dir =
-                    (srcShip == homeShip.get())
-                        ? ShipTransitionDirection::kDockedBoardDoor
-                        : ShipTransitionDirection::kDockedReturnDoor;
-                out.isShipCandidate = true;
-                out.isDocked = true;
-                out.direction = dir;
-                const auto ctx = EvaluateLiveDockedProbe(dir, player, &info, nullptr);
-                out.eligible = ctx.result.eligible;
-                out.rejectReason = ctx.result.reason;
-                out.shipFormId = ctx.homeShipFormId;
-                return out;
-            }
+            (playerKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kSpaceshipInterior)) {
+            const auto homeShip = Engine::GetPlayerHomeShipSafe(player);
+            out.isShipCandidate = true;
+            out.isDocked = true;
+            out.direction = (homeShip && Engine::GetShipOfCell(info.destCell) == homeShip)
+                                ? ShipTransitionDirection::kDockedReturnDoor
+                                : ShipTransitionDirection::kDockedBoardDoor;
+            const auto ctx = EvaluateLiveDockedProbe(out.direction, player, &info, nullptr);
+            out.eligible = ctx.result.eligible;
+            out.rejectReason = ctx.result.reason;
+            return out;
         }
 
         return out;
@@ -1286,22 +1232,13 @@ namespace OSF::Seamless
                 return;
             }
 
-            RE::NiPointer<RE::TESObjectREFR> srcShipStrong;
-            RE::TESObjectREFR*               srcShip = nullptr;
-            if (const std::uint32_t h = Engine::LookupSpaceshipHandleByCellPtr(player->parentCell); h != 0u) {
-                srcShipStrong = Engine::ResolveLinkedDoor(h);
-                srcShip = srcShipStrong.get();
-            }
-            if (!srcShip) {
-                srcShip = player->GetSpaceship(true);
-            }
-
+            const auto               srcShip = Engine::GetShipOfCell(player->parentCell);
             ShipApproachPreMountKind kind = ShipApproachPreMountKind::kNone;
             RE::TESObjectREFR*       targetShip = nullptr;
-            if (srcShip == hs) {
+            if (srcShip.get() == hs) {
                 kind = ShipApproachPreMountKind::kDockedBoardPartner;
                 targetShip = partner;
-            } else if (srcShip == partner) {
+            } else if (srcShip.get() == partner) {
                 kind = ShipApproachPreMountKind::kDockedReturnHome;
                 targetShip = hs;
             } else {
@@ -1382,7 +1319,7 @@ namespace OSF::Seamless
     // A struct inside the class, so that the hooks can use its private state.
     struct ShipSubSceneManager::Hooks
     {
-        // [R] at the door of a landed ship, and back to one's own ship while docked
+        // [R] at the door of a landed ship, and at the airlock to a docked one
         struct CockpitBoardSwapReq
         {
             static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
@@ -1526,7 +1463,7 @@ namespace OSF::Seamless
                                 inject = true;
                                 self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
                                 REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
-                                    doorId, ctx.partnerShipFormId, ctx.destCellFormId);
+                                    doorId, ctx.destShipFormId, ctx.destCellFormId);
                             } else {
                                 REX::INFO("[Ship] DockedBoardCockpit REJECT reason={}", ToString(ctx.result.reason));
                             }

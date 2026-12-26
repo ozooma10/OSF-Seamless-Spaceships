@@ -112,7 +112,7 @@ namespace OSF::Seamless
         {
             ShipEligibilityResult result{};
             std::uint32_t         homeShipFormId{ 0 };
-            std::uint32_t         partnerShipFormId{ 0 };
+            std::uint32_t         destShipFormId{ 0 };
             std::uint32_t         destCellFormId{ 0 };
         };
 

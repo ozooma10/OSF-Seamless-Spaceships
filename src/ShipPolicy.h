@@ -140,7 +140,6 @@ namespace OSF::Seamless
         kDoorLockedOrFlagged,
         kInvalidCellKind,
         kShipNotInSpace,
-        kShipNotDocked,
         kShipLanded,
         kDockedPartnerMismatch
     };
@@ -178,8 +177,6 @@ namespace OSF::Seamless
             return "InvalidCellKind";
         case ShipRejectReason::kShipNotInSpace:
             return "ShipNotInSpace";
-        case ShipRejectReason::kShipNotDocked:
-            return "ShipNotDocked";
         case ShipRejectReason::kShipLanded:
             return "ShipLanded";
         case ShipRejectReason::kDockedPartnerMismatch:
@@ -336,17 +333,18 @@ namespace OSF::Seamless
         bool playerDead{ false };
         bool playerInDialogue{ false };
 
-        bool homeShipValid{ false };
-        bool homeShipDisabledOrDeleted{ false };
-        bool homeShipHas3D{ false };
-        bool homeShipInSpace{ false };
-        bool homeShipDocked{ false };
-        bool homeShipLanded{ false };
+        // The ships that the two cells belong to, and the ones those are docked to. 0 means none, as for a station's
+        // ordinary interiors.
+        std::uint32_t sourceShipFormId{ 0 };
+        std::uint32_t destShipFormId{ 0 };
+        std::uint32_t sourceDockedToFormId{ 0 };
+        std::uint32_t destDockedToFormId{ 0 };
 
-        bool sourceIsHomeShip{ false };
-        bool destIsHomeShip{ false };
-        bool partnerShipValid{ false };
-        bool dockedPartnerMatches{ false };
+        // Of the player's own ship when it is one of the two, otherwise of the one they are in
+        bool shipDisabledOrDeleted{ false };
+        bool shipHas3D{ false };
+        bool shipInSpace{ false };
+        bool shipLanded{ false };
 
         bool sourceCellValid{ false };
         bool destCellValid{ false };
@@ -360,16 +358,22 @@ namespace OSF::Seamless
         bool hasNativeNoFade{ false };
     };
 
+    // Whether the way leads from one ship into the one it is docked to. A station's own doors do not: they have the same ship
+    // on both sides, or none on one of them.
+    [[nodiscard]] constexpr bool LeadsToDockedShip(const DockedShipProbe& probe) noexcept
+    {
+        if (probe.sourceShipFormId == 0u || probe.destShipFormId == 0u || probe.sourceShipFormId == probe.destShipFormId) {
+            return false;
+        }
+        // Only the ship that did the docking may name the other one.
+        return probe.sourceDockedToFormId == probe.destShipFormId || probe.destDockedToFormId == probe.sourceShipFormId;
+    }
+
     [[nodiscard]] constexpr ShipEligibilityResult EvaluateDockedShipEligibility(
         const DockedShipProbe&      probe,
         const ShipTransitionConfig& cfg) noexcept
     {
-        const bool isBoard =
-            probe.direction == ShipTransitionDirection::kDockedBoardDoor ||
-            probe.direction == ShipTransitionDirection::kDockedBoardCockpit;
-        const bool isReturn =
-            probe.direction == ShipTransitionDirection::kDockedReturnDoor ||
-            probe.direction == ShipTransitionDirection::kDockedReturnCockpit;
+        const bool isReturnCockpit = probe.direction == ShipTransitionDirection::kDockedReturnCockpit;
         const bool usesDoorTeleport =
             probe.direction == ShipTransitionDirection::kDockedBoardDoor ||
             probe.direction == ShipTransitionDirection::kDockedBoardCockpit ||
@@ -381,10 +385,10 @@ namespace OSF::Seamless
         if (probe.direction == ShipTransitionDirection::kDockedBoardCockpit && !cfg.dockedCockpitBoard) {
             return { false, ShipRejectReason::kDisabled };
         }
-        if (probe.direction == ShipTransitionDirection::kDockedReturnCockpit && !cfg.dockedCockpitReturn) {
+        if (isReturnCockpit && !cfg.dockedCockpitReturn) {
             return { false, ShipRejectReason::kDisabled };
         }
-        if (!isBoard && !isReturn) {
+        if (!usesDoorTeleport && !isReturnCockpit) {
             return { false, ShipRejectReason::kInvalidCellKind };
         }
 
@@ -400,7 +404,7 @@ namespace OSF::Seamless
         if (usesDoorTeleport && (probe.doorLocked || probe.hasTransitionCell || probe.hasNativeNoFade)) {
             return { false, ShipRejectReason::kDoorLockedOrFlagged };
         }
-        if (probe.direction == ShipTransitionDirection::kDockedReturnCockpit && !probe.hasTargetFurnHandle) {
+        if (isReturnCockpit && !probe.hasTargetFurnHandle) {
             return { false, ShipRejectReason::kInvalidCellKind };
         }
         if (!probe.sourceCellValid || !probe.destCellValid ||
@@ -409,33 +413,17 @@ namespace OSF::Seamless
             return { false, ShipRejectReason::kInvalidCellKind };
         }
 
-        if (!probe.homeShipValid || probe.homeShipDisabledOrDeleted || !probe.homeShipHas3D) {
+        if (!LeadsToDockedShip(probe)) {
+            return { false, ShipRejectReason::kDockedPartnerMismatch };
+        }
+        if (probe.shipDisabledOrDeleted || !probe.shipHas3D) {
             return { false, ShipRejectReason::kShipInvalidOrDisabled };
         }
-        if (probe.homeShipLanded) {
+        if (probe.shipLanded) {
             return { false, ShipRejectReason::kShipLanded };
         }
-        if (!probe.homeShipInSpace) {
+        if (!probe.shipInSpace) {
             return { false, ShipRejectReason::kShipNotInSpace };
-        }
-        if (!probe.homeShipDocked) {
-            return { false, ShipRejectReason::kShipNotDocked };
-        }
-
-        if (isBoard) {
-            if (!probe.sourceIsHomeShip) {
-                return { false, ShipRejectReason::kNotOwnedHomeShip };
-            }
-            if (probe.destIsHomeShip || !probe.partnerShipValid || !probe.dockedPartnerMatches) {
-                return { false, ShipRejectReason::kDockedPartnerMismatch };
-            }
-        } else {
-            if (!probe.destIsHomeShip) {
-                return { false, ShipRejectReason::kNotOwnedHomeShip };
-            }
-            if (probe.sourceIsHomeShip || !probe.partnerShipValid || !probe.dockedPartnerMatches) {
-                return { false, ShipRejectReason::kDockedPartnerMismatch };
-            }
         }
 
         return { true, ShipRejectReason::kEligible };
