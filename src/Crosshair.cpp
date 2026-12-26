@@ -1,6 +1,7 @@
 #include "Crosshair.h"
 
 #include "EngineBindings.h"
+#include "HatchPolicy.h"
 #include "LadderHatch.h"
 #include "LandingRamp.h"
 
@@ -30,6 +31,14 @@ namespace OSF::Seamless::Crosshair
             return true;
         }
 
+        // Behind the opening of a hatch is the hull of its bay. Nobody can use that, but it gets the key press instead of the hatch.
+        [[nodiscard]] bool IsLadderBay(std::uint32_t handle)
+        {
+            const auto ref = Engine::ResolveLinkedDoor(handle);
+            const auto base = ref ? ref->GetBaseObject() : nullptr;
+            return base && FindBayHull(base->GetFormID());
+        }
+
         struct Pick
         {
             static void Modified(Engine::CrosshairPickView* pick, void* world, const RE::NiPoint3* viewPos, const RE::NiPoint3* viewDir,
@@ -46,7 +55,7 @@ namespace OSF::Seamless::Crosshair
                 if (const auto hatch = LadderHatch::LookAtOpenHatch(*player, *viewPos, *viewDir)) {
                     // The one on the other side can be seen through the opening, and cannot be used from here.
                     const bool isHatch = picked == hatch->handle || picked == hatch->otherSide;
-                    if (hatch->hasPrompt && (picked == 0u || isHatch)) {
+                    if (hatch->hasPrompt && (picked == 0u || isHatch || IsLadderBay(picked))) {
                         SetPicked(*pick, hatch->handle);
                         return;
                     }
