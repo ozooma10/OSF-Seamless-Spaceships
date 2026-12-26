@@ -66,6 +66,7 @@ namespace OSF::Seamless
         bool homeShipOnly{ false };
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
+        bool ladderHatchClimb{ true };
         bool keepBayOpenWhileNearShip{ true };
     };
 
@@ -583,6 +584,8 @@ namespace OSF::Seamless
         ShipWalkThroughRejectReason reason{ ShipWalkThroughRejectReason::kDisabledByConfig };
     };
 
+    // Whether a landed ship's door can be held open for the player to go through on foot. That is through the doorway of a
+    // walk-in bay or up and down the ladder of the others.
     [[nodiscard]] constexpr ShipWalkThroughEligibilityResult EvaluateShipWalkThroughEligibility(
         const ShipWalkThroughEligibilityInput& input,
         const ShipTransitionConfig&            cfg) noexcept
@@ -591,7 +594,8 @@ namespace OSF::Seamless
         if (!input.pluginEnabled || !IsLandedDoorDirection(input.direction)) {
             return { false, ShipWalkThroughRejectReason::kDisabledByConfig };
         }
-        if (!cfg.horizontalBayWalkThrough) {
+        const bool isLadder = IsLandingHatchPair(input.doorABaseFormId, input.doorBBaseFormId);
+        if (!(isLadder ? cfg.ladderHatchClimb : cfg.horizontalBayWalkThrough)) {
             return { false, ShipWalkThroughRejectReason::kDisabledByConfig };
         }
         if (!input.baseShipEligible) {
@@ -619,13 +623,13 @@ namespace OSF::Seamless
             }
         };
 
-        if (!IsOpenableHorizontalShipDoor(input.doorABaseFormId)) {
+        if (!isLadder && !IsOpenableHorizontalShipDoor(input.doorABaseFormId)) {
             return { false, rejectClass(clsA) };
         }
         if (input.doorBBaseFormId == 0u) {
             return { false, ShipWalkThroughRejectReason::kUnknownOrUnsupportedDoorGeometry };
         }
-        if (!IsOpenableHorizontalShipDoor(input.doorBBaseFormId)) {
+        if (!isLadder && !IsOpenableHorizontalShipDoor(input.doorBBaseFormId)) {
             return { false,
                 (clsB == ShipDoorGeometryClass::kVerticalLadderHatch ||
                  clsB == ShipDoorGeometryClass::kStaticPlugDockingDoor ||
@@ -656,8 +660,7 @@ namespace OSF::Seamless
         bool                        isLandedShipWalkThroughExit,
         std::uint32_t               shipHandle) noexcept
     {
-        return pluginEnabled && cfg.landedEnabled && cfg.horizontalBayWalkThrough &&
-               isLandedShipWalkThroughExit && shipHandle != 0u;
+        return pluginEnabled && cfg.landedEnabled && isLandedShipWalkThroughExit && shipHandle != 0u;
     }
 
     enum class ShipApproachPreMountKind : std::uint8_t

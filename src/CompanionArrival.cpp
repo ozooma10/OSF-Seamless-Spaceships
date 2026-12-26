@@ -1,6 +1,5 @@
 #include "CompanionArrival.h"
 
-#include "DoorwayMath.h"
 #include "EngineBindings.h"
 
 #include <algorithm>
@@ -81,7 +80,8 @@ namespace OSF::Seamless::CompanionArrival
             PlaceFollowers<MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall>, PlaceFollowers<PositionPlayer, kPosPlayerPlaceFollowersCall>>();
     }
 
-    Scope::Scope(bool walksThrough)
+    Scope::Scope(bool walksThrough, const std::optional<CompanionEntrance>& entrance) :
+        m_entrance(entrance)
     {
         g_walkingThrough = walksThrough;
         g_leftBehind = false;
@@ -93,7 +93,7 @@ namespace OSF::Seamless::CompanionArrival
         // Someone who comes straight back is with their companions again.
         const bool waiting = g_leftBehind && !g_waiting;
         if (const auto* const player = RE::PlayerCharacter::GetSingleton(); waiting && player) {
-            g_entrance = CompanionEntrance{ ToVec3(player->GetPosition()) };
+            g_entrance = m_entrance.value_or(CompanionEntrance{ ToVec3(player->GetPosition()) });
             g_lastFrameMs = Engine::NowMs();
         }
         g_waiting = waiting;

@@ -95,6 +95,8 @@ namespace OSF::Seamless
                 cfg.ship.dockedEnabled = ParseBool(val, cfg.ship.dockedEnabled);
             } else if (key == "bhorizontalbaywalkthrough") {
                 cfg.ship.horizontalBayWalkThrough = ParseBool(val, cfg.ship.horizontalBayWalkThrough);
+            } else if (key == "bladderhatchclimb") {
+                cfg.ship.ladderHatchClimb = ParseBool(val, cfg.ship.ladderHatchClimb);
             } else if (key == "bkeepbayopenwhilenearship") {
                 cfg.ship.keepBayOpenWhileNearShip = ParseBool(val, cfg.ship.keepBayOpenWhileNearShip);
             }
@@ -118,10 +120,10 @@ namespace OSF::Seamless
         }
 
         ParseConfigStream(in, m_config);
-        REX::INFO("[Config] Loaded '{}' (enabled={} travelAutosave={} blendLighting={} landed={} homeShipOnly={} docked={} walkThrough={} keepOpen={})",
+        REX::INFO("[Config] Loaded '{}' (enabled={} travelAutosave={} blendLighting={} landed={} homeShipOnly={} docked={} walkThrough={} ladderClimb={} keepOpen={})",
             iniPath.string(), m_config.enabled, m_config.preserveTravelAutosave, m_config.blendLighting,
             m_config.ship.landedEnabled, m_config.ship.homeShipOnly, m_config.ship.dockedEnabled,
-            m_config.ship.horizontalBayWalkThrough, m_config.ship.keepBayOpenWhileNearShip);
+            m_config.ship.horizontalBayWalkThrough, m_config.ship.ladderHatchClimb, m_config.ship.keepBayOpenWhileNearShip);
     }
 #endif
 }

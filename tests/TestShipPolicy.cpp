@@ -284,7 +284,7 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     res = EvaluateShipWalkThroughEligibility(in, cfg);
     CHECK(res.eligible);
 
-    // Ladder hatches, docking plugs, Starborn doors and docked airlocks stay instant
+    // A lone ladder hatch, docking plugs, Starborn doors and docked airlocks stay instant
     in.doorABaseFormId = 0x00144F85u;
     CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kVerticalLadderHatch);
     in.doorABaseFormId = 0x00169FABu;
@@ -295,22 +295,35 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     in.direction = ShipTransitionDirection::kDockedBoardDoor;
     CHECK(!EvaluateShipWalkThroughEligibility(in, cfg).eligible);
 
-    // A ladder bay stays instant in both directions
+    // The player climbs through a ladder bay in both directions, but not in a fight, and each kind of bay has its own setting
+    auto noWalkIn = cfg;
+    noWalkIn.horizontalBayWalkThrough = false;
+    CHECK(!EvaluateShipWalkThroughEligibility({ .direction = ShipTransitionDirection::kBoardDoor, .pluginEnabled = true, .baseShipEligible = true,
+               .doorABaseFormId = 0x001721E1u, .doorBBaseFormId = 0x001FCA00u, .availPhysMB = 8192u }, noWalkIn).eligible);
+    auto noLadder = cfg;
+    noLadder.ladderHatchClimb = false;
     in.direction = ShipTransitionDirection::kBoardDoor;
-    in.doorABaseFormId = 0x00144F86u;
-    in.doorBBaseFormId = 0x00144F85u;
-    CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kVerticalLadderHatch);
-    in.direction = ShipTransitionDirection::kExitDoor;
-    std::swap(in.doorABaseFormId, in.doorBBaseFormId);
-    CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kVerticalLadderHatch);
+    in.doorABaseFormId = kFormIdOutsideHatch;
+    in.doorBBaseFormId = kFormIdInsideHatch;
+    for (const auto direction : { ShipTransitionDirection::kBoardDoor, ShipTransitionDirection::kExitDoor }) {
+        in.direction = direction;
+        CHECK(EvaluateShipWalkThroughEligibility(in, cfg).eligible);
+        CHECK(EvaluateShipWalkThroughEligibility(in, noWalkIn).eligible);
+        CHECK(EvaluateShipWalkThroughEligibility(in, noLadder).reason == ShipWalkThroughRejectReason::kDisabledByConfig);
+        in.playerInCombat = true;
+        CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kPlayerInCombat);
+        in.playerInCombat = false;
+        std::swap(in.doorABaseFormId, in.doorBBaseFormId);
+    }
+    in.direction = ShipTransitionDirection::kBoardDoor;
+    in.shipSubSceneAlreadyMounted = false;
+    in.availPhysMB = 512u;
+    CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kLowMemoryForShipPreMount);
 
     // Deferred exit detach policy
     CHECK(ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0x1234u));
     CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, false, 0x1234u));
     CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0u));
-    auto noWalkIn = cfg;
-    noWalkIn.horizontalBayWalkThrough = false;
-    CHECK(!ShouldDeferShipDetachOnExitReturn(noWalkIn, true, true, 0x1234u));
 }
 
 void TestApproachPreMountAndHysteresis()

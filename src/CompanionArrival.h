@@ -1,5 +1,9 @@
 #pragma once
 
+#include "DoorwayMath.h"
+
+#include <optional>
+
 // When the player changes cells the game puts everyone who follows them right behind them. In a doorway there is no floor
 // behind the player, so a companion ends up in the same spot, and the next picture is taken from inside them. A loading
 // screen hides that. When the player walks through, companions stay behind instead and come in a moment later, once there
@@ -12,11 +16,15 @@ namespace OSF::Seamless::CompanionArrival
     class Scope
     {
     public:
-        explicit Scope(bool walksThrough);
+        // The entrance is that of a ladder hatch. In a bay it is where the player ends up.
+        explicit Scope(bool walksThrough, const std::optional<CompanionEntrance>& entrance = std::nullopt);
         ~Scope();
 
         Scope(const Scope&) = delete;
         Scope& operator=(const Scope&) = delete;
+
+    private:
+        std::optional<CompanionEntrance> m_entrance;
     };
 
     [[nodiscard]] bool IsWaiting() noexcept;

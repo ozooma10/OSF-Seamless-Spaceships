@@ -19,6 +19,7 @@ void TestConfigParsing()
         "bLandedHomeShipOnly = 1\n"
         "bDockedShipTransitions = 0\n"
         "bHorizontalBayWalkThrough = 0\n"
+        "bLadderHatchClimb = 0\n"
         "bKeepBayOpenWhileNearShip = 0\n"
     };
 
@@ -32,6 +33,7 @@ void TestConfigParsing()
     CHECK(cfg.ship.homeShipOnly);
     CHECK(!cfg.ship.dockedEnabled);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
+    CHECK(!cfg.ship.ladderHatchClimb);
     CHECK(!cfg.ship.keepBayOpenWhileNearShip);
 
     // Anything that is not a yes or no leaves the default
@@ -63,5 +65,6 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.homeShipOnly == defaults.ship.homeShipOnly);
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
+    CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
     CHECK(fromIni.ship.keepBayOpenWhileNearShip == defaults.ship.keepBayOpenWhileNearShip);
 }

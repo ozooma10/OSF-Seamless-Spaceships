@@ -27,6 +27,34 @@ namespace OSF::Seamless
         void ResetRuntimeState(const char* reason);
 
         [[nodiscard]] bool                 IsPositionPlayerInFlight() const noexcept { return m_positionPlayerInFlight.load(std::memory_order_acquire); }
+        [[nodiscard]] bool                 IsInMenuOrLoading() const;
+
+        // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B)
+        struct BayCrossing
+        {
+            bool                              isBoard{ false };  // into the ship, otherwise out of it
+            std::uint32_t                     doorAFormId{ 0 };
+            std::uint32_t                     doorBFormId{ 0 };
+            std::uint32_t                     hiddenDoorBFormId{ 0 };
+            std::uint32_t                     sourceWorldSpaceFormId{ 0 };
+            std::uint32_t                     destCellFormId{ 0 };
+            std::uint32_t                     shipHandle{ 0 };
+            std::uint32_t                     shipFormId{ 0 };
+            Vec3                              target{};
+            Vec3                              rotation{};
+            Vec3                              velocity{};      // as seen from the far side
+            std::optional<Vec3>               hatchLanding{};  // through a ladder hatch, which has no door B: the spot beside it there
+            DoorwayFrame                      frame{};
+            Engine::ThirdPersonCameraSnapshot camSnap{};
+            double                            requestedMs{ 0.0 };  // when the game last had the chance to make the move
+        };
+
+        // Where the player comes out and how they move and look there. The caller adds the doors and the ship.
+        [[nodiscard]] static BayCrossing StartCrossing(
+            const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame);
+
+        // False when the game does not make this move, or only with a loading screen. Otherwise LadderHatch hears of its end.
+        [[nodiscard]] bool GoThroughHatch(const BayCrossing& crossing, RE::TESObjectREFR& hatch, RE::PlayerCharacter& player);
 
         RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
         RE::BSEventNotifyControl ProcessEvent(const RE::SaveLoadEvent& event, RE::BSTEventSource<RE::SaveLoadEvent>*) override;
@@ -56,7 +84,6 @@ namespace OSF::Seamless
         void GiveUpStaleCrossing(double nowMs);
         void AbandonCrossing(const char* reason);
         void ServiceDeferredTravelAutosave(double nowMs);
-        [[nodiscard]] bool IsInMenuOrLoading() const;
         // The doorway of the bay that is held open, as seen from the player's side. Not valid if there is none.
         [[nodiscard]] DoorwayFrame GetOpenBayFrameLocked() const;
         // Before a save or a load. A save would keep the player under the floor if the door were closed on them, and a load
@@ -100,28 +127,9 @@ namespace OSF::Seamless
             double             elapsedActiveMs{ 0.0 };
         };
 
-        // Someone walking through a landing bay, from the door they leave by (A) to the one they come out of (B)
-        struct BayCrossing
-        {
-            bool                              isBoard{ false };  // into the ship, otherwise out of it
-            std::uint32_t                     doorAFormId{ 0 };
-            std::uint32_t                     doorBFormId{ 0 };
-            std::uint32_t                     hiddenDoorBFormId{ 0 };
-            std::uint32_t                     sourceWorldSpaceFormId{ 0 };
-            std::uint32_t                     destCellFormId{ 0 };
-            std::uint32_t                     shipHandle{ 0 };
-            std::uint32_t                     shipFormId{ 0 };
-            Vec3                              target{};
-            Vec3                              rotation{};
-            Vec3                              walkingVelocity{};  // as seen from the far side
-            DoorwayFrame                      frame{};
-            Engine::ThirdPersonCameraSnapshot camSnap{};
-            double                            requestedMs{ 0.0 };  // when the game last had the chance to make the move
-        };
-
-        // Where the player comes out and how they move and look there. The caller adds the doors and the ship.
-        [[nodiscard]] static BayCrossing StartCrossing(
-            const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame);
+        // Puts the player where they were meant to go once the game has moved them.
+        static void FinishBayCrossing(RE::PlayerCharacter& player, const BayCrossing& crossing, bool isDoorBOpen);
+        static void FinishHatchCrossing(RE::PlayerCharacter& player, const BayCrossing& crossing);
 
         // The crossing while the game moves the player
         struct ActiveCommitContext

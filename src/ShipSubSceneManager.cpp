@@ -520,12 +520,11 @@ namespace OSF::Seamless
                 auto        homeShip = Engine::GetPlayerHomeShipSafe(player);
                 const auto  doorBase = doorRef ? doorRef->GetBaseObject() : RE::NiPointer<RE::TESBoundObject>{};
 
-                const bool isWalkInBay =
-                    doorBase && cfg.ship.horizontalBayWalkThrough && IsOpenableHorizontalShipDoor(doorBase->GetFormID());
+                const auto approachKind = LandedApproachKindOf(doorBase ? doorBase->GetFormID() : 0u);
 
                 const bool shipAndDoorOk =
                     playerWs != nullptr &&
-                    isWalkInBay &&
+                    IsApproachEnabled(approachKind, cfg.ship) &&
                     doorRef != nullptr && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
                     homeShip && homeShip->GetFormID() == curShipId &&
                     !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
@@ -546,7 +545,7 @@ namespace OSF::Seamless
                                  m_managedMode == ManagedSubSceneMode::kRetainedForReturnBay)) {
                                 ClearDeferExitTrackingLocked();
                                 m_managedMode = ManagedSubSceneMode::kApproach;
-                                m_managedApproachKind = ShipApproachPreMountKind::kLandedHorizontalBay;
+                                m_managedApproachKind = approachKind;
                                 m_managedApproachDoorFormId = doorFormId;
                                 m_managedMountedMs = Engine::NowMs();
                                 demoted = true;
