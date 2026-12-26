@@ -119,6 +119,11 @@ namespace OSF::Seamless
         void SetStroudBayHullHidden(bool hidden);
         void RestoreStroudBayHull(const char* reason);
 
+        // The far door of a bay shuts the way the near one does. While they swing, the player still sees through both, so the
+        // Stroud shell is solid but not shown yet, and the travel autosave waits, as it would unload the ship.
+        void ShutFarSide(std::uint32_t farDoorFormId, bool instant, const char* reason);
+        void ServiceShuttingBay(double nowMs);
+
         // Core transition commit orchestrator
         bool HandlePositionPlayer(RE::PlayerCharacter* player, const REL::THook<bool(RE::PlayerCharacter*)>& original);
         // What the game does once a door has opened for the player, but without its loading screen where that is possible.
@@ -190,6 +195,7 @@ namespace OSF::Seamless
         DeferredTravelAutosaveState m_deferredAutosave{};
         std::uint32_t               m_suppressedStaleHandleOpenDoorId{ 0 };
         double                      m_suppressedStaleHandleOpenUntilMs{ 0.0 };
+        double                      m_bayIsShutAtMs{ 0.0 };  // 0 while no bay is swinging shut
 
         // Scoped HandleOpen -> SwapTeleportRequest flags (game thread only)
         bool          m_inScopedNoFadeActivation{ false };

@@ -252,12 +252,15 @@ namespace OSF::Seamless
             }
         }
 
-        // At once, because the player only sees it through the near door, which shuts in front of it.
-        void ShutFarDoor(std::uint32_t formId, const char* reason)
+        // The player sees it through the near door for as long as that one takes to shut, so both have to shut the same way.
+        void ShutFarDoor(std::uint32_t formId, bool instant, const char* reason)
         {
             RestoreHiddenRefById(formId, reason);
-            SnapCloseDoorRef(RE::TESForm::LookupByID<RE::TESObjectREFR>(formId), true, false);
+            SnapCloseDoorRef(RE::TESForm::LookupByID<RE::TESObjectREFR>(formId), instant, false);
         }
+
+        // How long bay doors swing. Their longest closing clip has 97 frames, at 30 a second.
+        constexpr double kBayShutsMs = 3500.0;
 
         // The most time that Papyrus gets to catch up after a load while the player crosses. The game's default is 500 ms.
         constexpr float kPostLoadUpdateMs = 2.0f;
@@ -420,6 +423,7 @@ namespace OSF::Seamless
             m_deferredAutosave = DeferredTravelAutosaveState{};
             m_suppressedStaleHandleOpenDoorId = 0u;
             m_suppressedStaleHandleOpenUntilMs = 0.0;
+            m_bayIsShutAtMs = 0.0;
         }
         m_openStroudBayHullFormId.store(0u, std::memory_order_release);
         OpenedDoors::Forget();
@@ -494,11 +498,38 @@ namespace OSF::Seamless
 
     void ShipTransitionController::RestoreStroudBayHull(const char* reason)
     {
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            m_bayIsShutAtMs = 0.0;
+        }
         const std::uint32_t id = m_openStroudBayHullFormId.exchange(0u, std::memory_order_acq_rel);
         if (id == 0u) {
             return;
         }
         RestoreHiddenRefById(id, reason);
+    }
+
+    void ShipTransitionController::ShutFarSide(std::uint32_t farDoorFormId, bool instant, const char* reason)
+    {
+        ShutFarDoor(farDoorFormId, instant, reason);
+        if (instant) {
+            RestoreStroudBayHull(reason);
+            return;
+        }
+        g_passableRefs.Remove(m_openStroudBayHullFormId.load(std::memory_order_acquire));
+        std::scoped_lock lock{ m_stateMutex };
+        m_bayIsShutAtMs = Engine::NowMs() + kBayShutsMs;
+    }
+
+    void ShipTransitionController::ServiceShuttingBay(double nowMs)
+    {
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            if (m_bayIsShutAtMs == 0.0 || nowMs < m_bayIsShutAtMs) {
+                return;
+            }
+        }
+        RestoreStroudBayHull("the bay has shut");
     }
 
     namespace
@@ -580,6 +611,7 @@ namespace OSF::Seamless
             }
         }
 
+        RestoreStroudBayHull("the bay opens again");
         FarDoor farDoor{};
         AdvanceFarDoor(linkedDoorId, farDoor, 0.0);
         OpenStroudBayHullNearDoor(
@@ -627,6 +659,7 @@ namespace OSF::Seamless
         VisualSnap::GetSingleton().OnFrame();
         ServiceWalkThrough(nowMs);
         ServiceArrivalDoor(nowMs);
+        ServiceShuttingBay(nowMs);
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
         OpenedDoors::OnFrame();
@@ -755,9 +788,9 @@ namespace OSF::Seamless
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
                     detachShipOnCancel = m_walkThrough.isBoard;
                     holdEnded = true;
+                    closeInstant = true;
                     if (!shipStillLanded) {
                         doorToClose = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_walkThrough.doorFormId);
-                        closeInstant = true;
                     }
                     m_walkThrough = WalkThroughSession{};
                 }
@@ -780,7 +813,7 @@ namespace OSF::Seamless
                     }
                 }
                 if (!stillHeld) {
-                    ShutFarDoor(snap.linkedDoorFormId, "bay hold ended");
+                    ShutFarDoor(snap.linkedDoorFormId, true, "bay hold ended");
                     return;
                 }
             }
@@ -857,8 +890,7 @@ namespace OSF::Seamless
         }
 
         if (holdEnded) {
-            ShutFarDoor(snap.linkedDoorFormId, "bay walk-through cancel");
-            RestoreStroudBayHull("bay walk-through cancel");
+            ShutFarSide(snap.linkedDoorFormId, closeInstant, "bay walk-through cancel");
         }
         if (detachShipOnCancel) {
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
@@ -938,7 +970,7 @@ namespace OSF::Seamless
             }
             return true;
         }
-        ShutFarDoor(crossing.doorBFormId, "arrival door stays shut");
+        ShutFarDoor(crossing.doorBFormId, true, "arrival door stays shut");
         SnapCloseDoorRef(doorA, true, false);
         return false;
     }
@@ -981,9 +1013,9 @@ namespace OSF::Seamless
         if (!playerOnThisSide || !shipStillLanded) {
             std::scoped_lock lock{ m_stateMutex };
             if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
+                closeInstant = true;
                 if (!shipStillLanded) {
                     doorToClose = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_arrivalDoor.doorFormId);
-                    closeInstant = true;
                 }
                 detachShipOnClose = m_arrivalDoor.detachShipSubSceneOnClose;
                 watchEnded = true;
@@ -1111,8 +1143,7 @@ namespace OSF::Seamless
         }
 
         if (watchEnded) {
-            ShutFarDoor(snap.partnerDoorFormId, "arrival Door B auto-close");
-            RestoreStroudBayHull("arrival Door B auto-close");
+            ShutFarSide(snap.partnerDoorFormId, closeInstant, "arrival Door B auto-close");
             OpenedDoors::Remove(snap.doorFormId);
             g_passableRefs.Remove(snap.doorFormId);
         }
@@ -1142,8 +1173,7 @@ namespace OSF::Seamless
             LadderHatch::OnCrossingAbandoned();
             return;
         }
-        ShutFarDoor(crossing->doorBFormId, reason);
-        RestoreStroudBayHull(reason);
+        ShutFarSide(crossing->doorBFormId, false, reason);
         if (crossing->isBoard) {
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(crossing->doorAFormId, reason, true);
         }
@@ -1207,7 +1237,7 @@ namespace OSF::Seamless
         bool flushNow = false;
         {
             std::scoped_lock lock{ m_stateMutex };
-            const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen;
+            const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || nowMs < m_bayIsShutAtMs;
             const bool playerInDoorway =
                 playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
             // A load or reset can have cancelled the request while we were sampling the engine.
@@ -1257,8 +1287,8 @@ namespace OSF::Seamless
             }
             m_deferredAutosave.flushingNow = false;
         }
-        ShutFarDoor(farDoorOfA, reason);
-        ShutFarDoor(farDoorOfB, reason);
+        ShutFarDoor(farDoorOfA, true, reason);
+        ShutFarDoor(farDoorOfB, true, reason);
         RestoreStroudBayHull(reason);
         SnapCloseDoorRef(doorA, true, false);
         SnapCloseDoorRef(doorB, true, false);
@@ -1355,8 +1385,7 @@ namespace OSF::Seamless
                     }
                     if (closedOpenBayDoor) {
                         const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
-                        ShutFarDoor(farDoorId, why);
-                        ctrl.RestoreStroudBayHull(why);
+                        ctrl.ShutFarSide(farDoorId, false, why);
                         if (detachShip) {
                             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
                         }
@@ -2103,8 +2132,8 @@ namespace OSF::Seamless
             m_pendingCrossing.reset();
         }
 
-        ShutFarDoor(staleFarDoorOfA, "PositionPlayer begin cleanup");
-        ShutFarDoor(staleFarDoorOfB, "PositionPlayer begin cleanup");
+        ShutFarDoor(staleFarDoorOfA, true, "PositionPlayer begin cleanup");
+        ShutFarDoor(staleFarDoorOfB, true, "PositionPlayer begin cleanup");
         if (staleBay) {
             RestoreStroudBayHull("PositionPlayer begin cleanup");
         }
