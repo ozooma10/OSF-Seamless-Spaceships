@@ -5,6 +5,7 @@ import struct
 import tempfile
 import unittest
 
+import history
 import score
 
 
@@ -31,7 +32,7 @@ class Scoring(unittest.TestCase):
         self.bench = dict(schema=2, mode="Release", route="Hatch", cpu="test", gpu=[], ram=1, prefs="abc", staged=loaded,
                           address="test", runtime="1.16.244.0", session=1, loaded=loaded, workload="test",
                           frequency=1000, ship=dict(cell=2, base=1, doorBase=1), rounds=1, seconds=4,
-                          build=dict(ini=hashlib.sha256(b"default").hexdigest().upper(), hashes=loaded))
+                          build=dict(ini=hashlib.sha256(b"default").hexdigest().upper(), hashes=loaded, revision="test"))
         for filename, key in (("ShipRoute.ps1", "workload"), ("Test-ShipPerformance.ps1", "runner")):
             (self.path / filename).write_bytes(b"scenario")
             self.bench[key] = hashlib.sha256(b"scenario").hexdigest().upper()
@@ -146,6 +147,20 @@ class Scoring(unittest.TestCase):
         new["bench"]["cpu"] = "other"
         with self.assertRaisesRegex(ValueError, "cpu"):
             score.comparison(new, old)
+
+    def test_history(self):
+        old, run = score.score(self.path), score.score(self.path)
+        old["id"] = "20261226-122200-123-Ship-Hatch-Release"
+        run["id"] = "20261226-125839-389-Ship-Hatch-Release"
+        run["windows"]["far.0"]["tickMs"]["p95"] = 12
+        run["problems"] = ["<diagnostic>"]
+        doc = history.history([run, old])
+        self.assertEqual(doc.count("<details>"), 2)
+        self.assertIn("Changes from first matching record 2026-12-26 12:22:00 UTC", doc)
+        self.assertIn("+20.0%", doc)
+        self.assertIn("&lt;diagnostic&gt;", doc)
+        run["bench"]["cpu"] = "other"
+        self.assertNotIn("Changes from first matching record", history.history([run, old]))
 
 
 if __name__ == "__main__":
