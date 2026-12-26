@@ -88,14 +88,18 @@ void TestLandedShipEligibility()
         CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kExitCockpit), disabledCfg).reason == ShipRejectReason::kDisabled);
     }
 
-    // Blocking UI, combat, locks, homeShipOnly, space/docked/landed, worldspace/grid checks
+    // Blocking UI, space combat, conversation, locks, homeShipOnly, space/docked/landed, worldspace/grid checks
     {
         auto p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
         p.spaceshipEditorOpen = true;
         CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kBlockingUiOpen);
 
         p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.playerInCombat = true;
+        p.playerInSpaceCombat = true;
+        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
+
+        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
+        p.playerInDialogue = true;
         CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
 
         p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
@@ -261,6 +265,14 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
 
     auto res = EvaluateShipWalkThroughEligibility(in, cfg);
     CHECK(res.eligible);
+
+    // No bay is held open in a fight, neither from outside nor from inside
+    in.playerInCombat = true;
+    CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kPlayerInCombat);
+    in.direction = ShipTransitionDirection::kExitDoor;
+    CHECK(EvaluateShipWalkThroughEligibility(in, cfg).reason == ShipWalkThroughRejectReason::kPlayerInCombat);
+    in.direction = ShipTransitionDirection::kBoardDoor;
+    in.playerInCombat = false;
 
     // Low RAM blocks cold pre-mount, but already-mounted succeeds
     in.availPhysMB = 512u;

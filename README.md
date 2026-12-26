@@ -13,7 +13,8 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 ## Limits
 
 - **Ladder bays are not walk-in.** Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4 bays take you aboard or out at once, without a climb. So do airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, and bay doors the mod does not know.
-- **Fights bring the loading screen back.** While you are in a fight, the doors of landed ships work as they do without the mod. During a space battle or a conversation, so do all ship doors and cockpit prompts.
+- **A shut bay is not walk-in during a fight.** Its door opens and takes you straight aboard or out, still without a loading screen. A bay that was already open stays open and walk-in. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.
+- **Space battles and conversations bring the loading screen back** for all ship doors and cockpit prompts.
 - **Doors inside a starstation keep their loading screen.** So do the airlocks of some quest ships and stations, such as the UC Vigilance, the Siren of the Stars and SY-920. The game unloads space when you enter those and loads it again when you leave.
 - **Walking in needs 1 GB of free memory** while the ship is not loaded yet. With less, a walk-in bay takes you aboard at once, still without a loading screen.
 - **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.

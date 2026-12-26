@@ -860,8 +860,8 @@ namespace OSF::Seamless
             }
 
             // 1. Bidirectional walk-through: walking back across an open arrival Door B commits seamlessly!
-            // In a fight it still has to commit, and GoThroughDoor then leaves the door to the game's own loading screen.
-            // Without that nothing takes the player, and there is no floor behind the doorway.
+            // In a conversation it still has to commit, and GoThroughDoor then leaves the door to the game's own loading
+            // screen. Without that nothing takes the player, and there is no floor behind the doorway.
             if (doorBRef && !doorBRef->IsDisabled() && !doorBRef->IsDeleted() &&
                 snap.flippedFrame.valid &&
                 cfg.enabled && cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough &&
@@ -2023,9 +2023,16 @@ namespace OSF::Seamless
 
             (void)Engine::ClearPlayerPendingTravelAutosaveBit(player);
 
-            // Clear orphaned DoorAnimInProgress on departing door
-            if (m_swappedDoorFormId != 0u) {
-                if (auto* depDoor = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_swappedDoorFormId); depDoor) {
+            if (auto* const depDoor =
+                    m_swappedDoorFormId != 0u ? RE::TESForm::LookupByID<RE::TESObjectREFR>(m_swappedDoorFormId) : nullptr) {
+                const auto depBase = depDoor->GetBaseObject();
+                if (IsLandedDoorDirection(direction) && !walksThroughBay &&
+                    depBase && IsOpenableHorizontalShipDoor(depBase->GetFormID())) {
+                    // A bay that took the player through at once is not held open. It would still stand open afterwards, with
+                    // nothing behind it to walk into.
+                    SnapCloseDoorRef(depDoor, true, false);
+                } else {
+                    // Clear orphaned DoorAnimInProgress on departing door
                     (void)Engine::ClearDoorAnimInProgress(depDoor);
                 }
             }

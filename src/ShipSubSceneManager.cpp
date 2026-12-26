@@ -139,7 +139,6 @@ namespace OSF::Seamless
 
         probe.playerInSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
         probe.playerDead = player ? player->IsDead() : true;
-        probe.playerInCombat = Engine::IsPlayerInCombat(player);
         probe.playerInDialogue = Engine::IsPlayerInDialogue();
 
         const auto* playerCell = player ? player->parentCell : nullptr;
@@ -402,6 +401,7 @@ namespace OSF::Seamless
         wtIn.direction = doorEval.direction;
         wtIn.pluginEnabled = cfg.enabled;
         wtIn.baseShipEligible = doorEval.eligible;
+        wtIn.playerInCombat = Engine::IsPlayerInCombat(player);
         wtIn.shipSubSceneAlreadyMounted = subMounted;
         wtIn.doorABaseFormId = info.baseFormId;
         wtIn.doorBBaseFormId = linkedDoorBaseFormId;

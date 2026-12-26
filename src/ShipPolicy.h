@@ -93,6 +93,12 @@ namespace OSF::Seamless
         kDockedReturnCockpit
     };
 
+    [[nodiscard]] constexpr bool IsLandedDoorDirection(ShipTransitionDirection dir) noexcept
+    {
+        return dir == ShipTransitionDirection::kBoardDoor ||
+               dir == ShipTransitionDirection::kExitDoor;
+    }
+
     [[nodiscard]] constexpr bool IsLandedExitDirection(ShipTransitionDirection dir) noexcept
     {
         return dir == ShipTransitionDirection::kExitDoor ||
@@ -204,7 +210,6 @@ namespace OSF::Seamless
 
         bool playerInSpaceCombat{ false };
         bool playerDead{ false };
-        bool playerInCombat{ false };
         bool playerInDialogue{ false };
 
         bool shipRefValid{ false };
@@ -242,9 +247,7 @@ namespace OSF::Seamless
         const bool isExit =
             probe.direction == ShipTransitionDirection::kExitDoor ||
             probe.direction == ShipTransitionDirection::kExitCockpit;
-        const bool isDoor =
-            probe.direction == ShipTransitionDirection::kBoardDoor ||
-            probe.direction == ShipTransitionDirection::kExitDoor;
+        const bool isDoor = IsLandedDoorDirection(probe.direction);
 
         if (!cfg.landedEnabled) {
             return { false, ShipRejectReason::kDisabled };
@@ -258,8 +261,7 @@ namespace OSF::Seamless
             return { false, ShipRejectReason::kBlockingUiOpen };
         }
 
-        if (probe.playerInSpaceCombat || probe.playerDead ||
-            (isDoor && (probe.playerInCombat || probe.playerInDialogue))) {
+        if (probe.playerInSpaceCombat || probe.playerDead || (isDoor && probe.playerInDialogue)) {
             return { false, ShipRejectReason::kPlayerBusyOrSpaceCombat };
         }
 
@@ -513,6 +515,7 @@ namespace OSF::Seamless
         kEligible = 0,
         kDisabledByConfig,
         kBaseShipTransitionIneligible,
+        kPlayerInCombat,
         kStaticPlugDockingDoor,
         kVerticalLadderHatch,
         kStarbornSpecialDoor,
@@ -530,6 +533,8 @@ namespace OSF::Seamless
             return "DisabledByConfig";
         case ShipWalkThroughRejectReason::kBaseShipTransitionIneligible:
             return "BaseShipTransitionIneligible";
+        case ShipWalkThroughRejectReason::kPlayerInCombat:
+            return "PlayerInCombat";
         case ShipWalkThroughRejectReason::kStaticPlugDockingDoor:
             return "StaticPlugDockingDoor";
         case ShipWalkThroughRejectReason::kVerticalLadderHatch:
@@ -551,6 +556,7 @@ namespace OSF::Seamless
         ShipTransitionDirection direction{ ShipTransitionDirection::kNone };
         bool                    pluginEnabled{ false };
         bool                    baseShipEligible{ false };
+        bool                    playerInCombat{ false };
         bool                    shipSubSceneAlreadyMounted{ false };
         std::uint32_t           doorABaseFormId{ 0 };
         std::uint32_t           doorBBaseFormId{ 0 };
@@ -568,11 +574,7 @@ namespace OSF::Seamless
         const ShipTransitionConfig&            cfg) noexcept
     {
         // Docked airlocks have no corridor that lines up with the other side, so they always stay instant.
-        const bool isLandedDoor =
-            input.direction == ShipTransitionDirection::kBoardDoor ||
-            input.direction == ShipTransitionDirection::kExitDoor;
-
-        if (!input.pluginEnabled || !isLandedDoor) {
+        if (!input.pluginEnabled || !IsLandedDoorDirection(input.direction)) {
             return { false, ShipWalkThroughRejectReason::kDisabledByConfig };
         }
         if (!cfg.horizontalBayWalkThrough) {
@@ -580,6 +582,11 @@ namespace OSF::Seamless
         }
         if (!input.baseShipEligible) {
             return { false, ShipWalkThroughRejectReason::kBaseShipTransitionIneligible };
+        }
+        // Shots and blows do not carry over to the other side, so nobody should fight across an open bay. The door takes the
+        // player through at once instead. A bay that is already open stays open, because this is only asked when a door opens.
+        if (input.playerInCombat) {
+            return { false, ShipWalkThroughRejectReason::kPlayerInCombat };
         }
 
         const auto clsA = ClassifyShipDoorGeometry(input.doorABaseFormId);
