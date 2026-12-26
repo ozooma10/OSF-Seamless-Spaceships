@@ -425,7 +425,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetDoorOpenAnim(RE::TESObjectREFR* doorRef, bool open, bool instant) noexcept;
     bool                                           ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept;
-    void                                           PlayDoorOpenSound(RE::TESObjectREFR* doorRef) noexcept;
+    // The sound comes from the emitter, which is the door itself if there is none. On the player it outlasts a change of cells.
+    void                                           PlayDoorOpenSound(RE::TESObjectREFR* doorRef, RE::TESObjectREFR* emitter = nullptr) noexcept;
     void                                           PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetRefVisualHidden(RE::TESObjectREFR* ref, bool hidden) noexcept;
     // Hides or shows what hangs directly below the root, one bit each, and returns what that changed. The root itself stays

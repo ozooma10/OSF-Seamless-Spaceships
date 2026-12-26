@@ -155,7 +155,8 @@ namespace OSF::Seamless::Engine
     namespace
     {
         // Plays one of the door form's own sounds the way its open and close handlers do.
-        void PlayDoorSound(RE::TESObjectREFR* doorRef, RE::BGSAudio::WwiseSoundHook RE::TESObjectDOOR::*which) noexcept
+        void PlayDoorSound(
+            RE::TESObjectREFR* doorRef, RE::BGSAudio::WwiseSoundHook RE::TESObjectDOOR::*which, RE::TESObjectREFR* emitter) noexcept
         {
             if (!doorRef) {
                 return;
@@ -196,7 +197,7 @@ namespace OSF::Seamless::Engine
             static REL::Relocation<releaseStr_t> releaseStr{ REL::ID(IDs::BSFixedStringRelease) };
 
             void* const paramsPtr = paramsCtor(playParams);
-            playSound(outHandle, &sound, doorRef, paramsPtr, callback);
+            playSound(outHandle, &sound, emitter ? emitter : doorRef, paramsPtr, callback);
 
             void* vec2 = nullptr;
             void* vec1 = nullptr;
@@ -213,14 +214,14 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    void PlayDoorOpenSound(RE::TESObjectREFR* doorRef) noexcept
+    void PlayDoorOpenSound(RE::TESObjectREFR* doorRef, RE::TESObjectREFR* emitter) noexcept
     {
-        PlayDoorSound(doorRef, &RE::TESObjectDOOR::openSound);
+        PlayDoorSound(doorRef, &RE::TESObjectDOOR::openSound, emitter);
     }
 
     void PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept
     {
-        PlayDoorSound(doorRef, &RE::TESObjectDOOR::closeSound);
+        PlayDoorSound(doorRef, &RE::TESObjectDOOR::closeSound, nullptr);
     }
 
     bool SetRefVisualHidden(RE::TESObjectREFR* ref, bool hidden) noexcept

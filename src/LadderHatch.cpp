@@ -211,7 +211,8 @@ namespace OSF::Seamless::LadderHatch
             nearLid.motion.Open();
             farLid.motion.Open(kSecondLidDelaySec);
             nearLid.isShown = farLid.isShown = false;
-            Engine::PlayDoorOpenSound(FindRef(g_hatch->HatchOn(isInside)));
+            // On the way down the cells change before the sound is over, and it would stay behind with the hatch.
+            Engine::PlayDoorOpenSound(FindRef(g_hatch->HatchOn(isInside)), isInside ? RE::PlayerCharacter::GetSingleton() : nullptr);
         }
 
         // The way through is shut from here on. What fills the shaft stays out of sight until the lids have shut.
