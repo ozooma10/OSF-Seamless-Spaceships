@@ -2,6 +2,9 @@
 #ifdef OSF_SEAMLESS_AIRLOCK_PROOF
 #    include "AirlockProof.h"
 #endif
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 namespace
 {
@@ -58,6 +61,11 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     // This also puts in the hooks. Each one is a static that has registered itself by now.
     SFSE::Init(sfse, { .trampoline = true });
+#ifdef OSF_SHIP_PROFILE
+    if (!Bench::Start(L"ShipProfile")) {
+        REX::ERROR("[Bench] Cannot create timing buffer");
+    }
+#endif
 
     REX::INFO("=== OSF Seamless Spaceships v{} loading ===", OSF_SEAMLESS_VERSION_STR);
 

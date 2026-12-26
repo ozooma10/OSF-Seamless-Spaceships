@@ -7,18 +7,31 @@
 
 namespace OSF::Seamless::Engine
 {
+    namespace
+    {
+        [[nodiscard]] RE::DoorTeleportData* TeleportOf(RE::TESObjectREFR& door)
+        {
+            const auto* const extra = door.extraDataList ? door.extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
+            return extra ? extra->teleportData : nullptr;
+        }
+    }
+
+    // During an open hold only the destination has to resolve. GoThroughDoor checks the
+    // lock, partner and all eligibility flags again at the actual crossing.
+    bool ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell)
+    {
+        const auto* const teleport = TeleportOf(door);
+        cell = teleport ? teleport->GetCell() : nullptr;
+        return cell || (teleport && teleport->GetWorldSpace());
+    }
+
     bool InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out)
     {
         out = DoorInfo{};
-        if (!doorRef || !doorRef->extraDataList) {
+        auto* const teleport = doorRef ? TeleportOf(*doorRef) : nullptr;
+        if (!teleport) {
             return false;
         }
-
-        const auto* const extraTel = doorRef->extraDataList->GetByType<RE::ExtraTeleport>();
-        if (!extraTel || !extraTel->teleportData) {
-            return false;
-        }
-        auto* const teleport = extraTel->teleportData;
 
         out.doorRef = doorRef;
         out.teleportData = teleport;

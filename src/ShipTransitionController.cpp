@@ -12,6 +12,9 @@
 #include "OSF/LocomotionAPI.h"
 #include "ShipSubSceneManager.h"
 #include "VisualSnap.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -372,6 +375,9 @@ namespace OSF::Seamless
         bool               viewedFromInside,
         const char*        reason)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hull{ Bench::Kind::kHull };
+#endif
         if (!ws) {
             return;
         }
@@ -462,14 +468,14 @@ namespace OSF::Seamless
         RE::PlayerCharacter*    player,
         double                  nowMs)
     {
-        if (!doorRef || !player || !player->parentCell || IsLandingHatch(info.baseFormId) || !Engine::HasDoorAnimGraph(doorRef)) {
+        if (!doorRef || !player || !player->parentCell ||
+            !IsOpenableHorizontalShipDoor(info.baseFormId) || !Engine::HasDoorAnimGraph(doorRef)) {
             return false;
         }
 
         const auto wtCtx = ShipSubSceneManager::GetSingleton().EvaluateWalkThroughForDoor(info, player);
         if (!wtCtx.eligible) {
-            if (wtCtx.rejectReason != ShipWalkThroughRejectReason::kDisabledByConfig &&
-                IsOpenableHorizontalShipDoor(info.baseFormId)) {
+            if (wtCtx.rejectReason != ShipWalkThroughRejectReason::kDisabledByConfig) {
                 LogBayHoldSkip(info, ToString(wtCtx.rejectReason));
             }
             return false;
@@ -544,6 +550,10 @@ namespace OSF::Seamless
 
     void ShipTransitionController::OnFrame()
     {
+#ifdef OSF_SHIP_PROFILE
+        { const Bench::Scope timer{ Bench::Kind::kTimer }; }
+        const Bench::Scope frameTime{ Bench::Kind::kFrame };
+#endif
         const double nowMs = Engine::NowMs();
 
         VisualSnap::GetSingleton().OnFrame();
@@ -615,6 +625,9 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceWalkThrough(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope walkTime{ Bench::Kind::kWalk };
+#endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         const auto& cfg = ConfigManager::GetSingleton().Get();
@@ -680,15 +693,13 @@ namespace OSF::Seamless
                 REX::INFO("[Ship] Bay FAR_DOOR_HIDDEN doorB=0x{:08X} afterMs={:.0f}", snap.hiddenDoorBFormId, nextElapsedMs);
             }
 
-            auto* const      doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
-            Engine::DoorInfo info{};
-            const bool       inspected =
-                (doorRef && doorRef == snap.doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
-                 Engine::InspectDoor(doorRef, info));
+            auto* const        doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
+            RE::TESObjectCELL* destination = nullptr;
+            const bool inspected = doorRef && doorRef == snap.doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
+                                   Engine::ResolveBayDestination(*doorRef, destination);
 
             const bool shipSubMounted =
-                snap.isBoard && inspected && info.destCell != nullptr &&
-                Engine::CellHasMountedSubScene(info.destCell);
+                snap.isBoard && inspected && destination && Engine::CellHasMountedSubScene(destination);
             const bool shipSubPending =
                 snap.isBoard && !shipSubMounted && nextElapsedMs < kShipLoadTimeoutMs &&
                 ShipSubSceneManager::GetSingleton().HasManagedSubSceneForCell(snap.destCellFormId);
@@ -823,6 +834,9 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceArrivalDoor(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope arrivalTime{ Bench::Kind::kArrival };
+#endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         const auto& cfg = ConfigManager::GetSingleton().Get();
@@ -887,12 +901,12 @@ namespace OSF::Seamless
                 snap.flippedFrame.valid &&
                 cfg.enabled && cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough &&
                 !player->IsDead()) {
-                Engine::DoorInfo revInfo{};
-                const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
-                const bool       destReady =
+                RE::TESObjectCELL* destination = nullptr;
+                const bool inspected = Engine::ResolveBayDestination(*doorBRef, destination);
+                const bool destReady =
                     inspected &&
                     (wayBackBoards
-                         ? (revInfo.destCell != nullptr && Engine::CellHasMountedSubScene(revInfo.destCell))
+                         ? (destination && Engine::CellHasMountedSubScene(destination))
                          : (snap.partnerWorldSpaceFormId != 0u));
 
                 const auto openState = Engine::GetDoorOpenState(doorBRef);
@@ -912,14 +926,14 @@ namespace OSF::Seamless
                         crossing.doorBFormId = snap.partnerDoorFormId;
                         crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
                         crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
-                        crossing.destCellFormId = wayBackBoards ? revInfo.destCellFormId : 0u;
+                        crossing.destCellFormId = wayBackBoards && destination ? destination->GetFormID() : 0u;
                         crossing.shipHandle = snap.shipHandle;
                         crossing.shipFormId = snap.shipFormId;
 
                         std::scoped_lock lock{ m_stateMutex };
                         if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                             m_pendingCrossing = crossing;
-                            wayBack = { openCloseSelf, doorBRef, wayBackBoards ? revInfo.destCell : nullptr };
+                            wayBack = { openCloseSelf, doorBRef, wayBackBoards ? destination : nullptr };
                             m_arrivalDoor = ArrivalDoorWatch{};
                         }
                     }
@@ -1041,6 +1055,9 @@ namespace OSF::Seamless
 
     bool ShipTransitionController::IsInMenuOrLoading() const
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope menuTime{ Bench::Kind::kMenu };
+#endif
         const auto* const main = RE::Main::GetSingleton();
         const auto* const ui = RE::UI::GetSingleton();
         return !main || main->quitGame || main->resetGame || main->isGameMenuPaused ||
@@ -1051,6 +1068,19 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceDeferredTravelAutosave(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope saveTime{ Bench::Kind::kAutosave };
+#endif
+        // Most updates have nothing to defer. Never hold the mutex across UI or player queries.
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            if (!m_deferredAutosave.pending) {
+#ifdef OSF_SHIP_PROFILE
+                Bench::Record({ Bench::Now(), 0, Bench::Kind::kSaveIdle });
+#endif
+                return;
+            }
+        }
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());
@@ -1061,29 +1091,11 @@ namespace OSF::Seamless
         bool flushNow = false;
         {
             std::scoped_lock lock{ m_stateMutex };
-            if (!m_deferredAutosave.pending) {
-                return;
-            }
             const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || DockedHatch::IsLidMoving();
             const bool playerInDoorway =
                 playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
-            if (doorwayActive) {
-                m_deferredAutosave.doorwayClearSinceMs = 0.0;
-            } else if (m_deferredAutosave.doorwayClearSinceMs <= 0.0) {
-                m_deferredAutosave.doorwayClearSinceMs = nowMs;
-            }
-            const double msSinceClear =
-                (!doorwayActive && m_deferredAutosave.doorwayClearSinceMs > 0.0)
-                    ? (nowMs - m_deferredAutosave.doorwayClearSinceMs)
-                    : 0.0;
-            const double totalElapsed = nowMs - m_deferredAutosave.armedAtMs;
-            if (EvaluateDeferredTravelAutosave(
-                    doorwayActive, playerInDoorway, msSinceClear, totalElapsed,
-                    inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow) {
-                m_deferredAutosave.pending = false;
-                m_deferredAutosave.flushingNow = true;
-                flushNow = true;
-            }
+            // A load or reset can have cancelled the request while we were sampling the engine.
+            flushNow = m_deferredAutosave.TryBeginFlush(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead);
         }
 
         if (flushNow) {
@@ -1634,6 +1646,9 @@ namespace OSF::Seamless
         {
             static void Modified(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag)
             {
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope switchTime{ Bench::Kind::kSwitchInterior };
+#endif
                 auto& ctrl = GetSingleton();
 
                 // Temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
@@ -1854,6 +1869,9 @@ namespace OSF::Seamless
     void ShipTransitionController::GoThroughDoor(
         void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope openTime{ Bench::Kind::kOpen };
+#endif
         Engine::DoorInfo info{};
         if (!Engine::InspectDoor(doorRef, info) || !info.teleportData) {
             Hooks::DoorHandleOpen::Original(self, doorRef, player);
@@ -1932,6 +1950,9 @@ namespace OSF::Seamless
         RE::PlayerCharacter*                          player,
         const REL::THook<bool(RE::PlayerCharacter*)>& original)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hookTime{ Bench::Kind::kPositionHook };
+#endif
         const double startMs = Engine::NowMs();
 
         const auto direction = ShipSubSceneManager::GetSingleton().TakeArmedTransition();
@@ -2025,6 +2046,9 @@ namespace OSF::Seamless
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay, hatchEntrance };
             g_walksThrough = walksThroughBay;
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope engineTime{ Bench::Kind::kPositionEngine };
+#endif
             result = original(player);
             g_walksThrough = false;
         }
@@ -2069,6 +2093,9 @@ namespace OSF::Seamless
             }
 
             if (!m_endLoadingScreenRan && (m_forceLoadBypassed || !isLandedExit)) {
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope finalizeTime{ Bench::Kind::kFinalize };
+#endif
                 bool wentThrough = false;
                 {
                     std::scoped_lock lock{ m_stateMutex };
@@ -2113,10 +2140,7 @@ namespace OSF::Seamless
             if ((!hadAutosaveBefore || wasFlushingAutosave) && Engine::IsSaveLoadManagerAutosavePending()) {
                 if (Engine::ClearSaveLoadManagerPendingAutosave()) {
                     std::scoped_lock lock{ m_stateMutex };
-                    m_deferredAutosave.pending = true;
-                    m_deferredAutosave.flushingNow = false;
-                    m_deferredAutosave.armedAtMs = endMs;
-                    m_deferredAutosave.doorwayClearSinceMs = 0.0;
+                    m_deferredAutosave.Arm(endMs);
                 }
             }
 

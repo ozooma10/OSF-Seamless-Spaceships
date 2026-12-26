@@ -1,0 +1,241 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param(
+    [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
+    [ValidateSet('Hatch','Bay','Dock','Ladder')][string]$Route = 'Hatch',
+    [ValidateRange(1,12)][int]$Rounds = 4,
+    [ValidateRange(4,60)][int]$Seconds = 10,
+    [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
+    [string]$PinnedBuild,
+    [switch]$Interactive,
+    [switch]$SkipBuild
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$project = Split-Path $PSScriptRoot -Parent
+$bin = Join-Path $project 'build\windows\x64\releasedbg'
+$modName = 'OSF Seamless Spaceships'
+$asset = Join-Path $project "assets\$modName.ini"
+if ($PinnedBuild) {
+    if (!$SkipBuild) { throw 'An archived build requires -SkipBuild.' }
+    $bin = [IO.Path]::GetFullPath($PinnedBuild,$project)
+    $asset = Join-Path $bin "assets\$modName.ini"
+}
+$manifest = Join-Path $bin 'benchmark.json'
+$targets = @('ShipObserver','ShipProfile',$modName)
+if ($Mode -eq 'Control' -and $Route -ne 'Hatch') { throw 'Only Hatch has a mod-absent control.' }
+if ($Interactive.IsPresent -ne ($Route -eq 'Ladder') -or ($Interactive -and $Mode -eq 'Build')) {
+    throw 'Only the live Ladder route requires and accepts -Interactive.'
+}
+if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
+
+function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File).Hash }
+
+function Get-ModelHashes([string]$Root) {
+    $models = @{}
+    foreach ($file in Get-ChildItem "$Root\Meshes","$Root\Geometries" -Recurse -File) {
+        $models[[IO.Path]::GetRelativePath($Root,$file.FullName)] = Get-Digest $file.FullName
+    }
+    return $models
+}
+
+if (!$SkipBuild) {
+    # Keep the build step private even if the developer has automatic deployment enabled.
+    $previousMods = $env:XSE_SF_MODS_PATH
+    Push-Location $project
+    try {
+        $env:XSE_SF_MODS_PATH = Join-Path $project 'build\benchmark-stage'
+        xmake f -m releasedbg -y
+        if ($LASTEXITCODE) { throw 'Cannot configure releasedbg.' }
+        $build = @{ schema=2; revision = git rev-parse HEAD; hashes = @{}; pins = @(git submodule status --recursive) }
+        foreach ($target in $targets) {
+            xmake build -y $target
+            if ($LASTEXITCODE) { throw "Build failed for $target" }
+            $build.hashes[$target] = Get-Digest "$bin\$target.dll"
+        }
+        $build.ini = Get-Digest $asset
+        $build.models = Get-ModelHashes (Split-Path $asset)
+        $build | ConvertTo-Json | Set-Content -LiteralPath $manifest
+    } finally {
+        $env:XSE_SF_MODS_PATH = $previousMods
+        Pop-Location
+    }
+}
+$build = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+if ($build.schema -ne 2) { throw 'Rebuild with the game-drain sampler.' }
+foreach ($target in $targets) {
+    if ((Get-Digest "$bin\$target.dll") -ne $build.hashes[$target]) { throw "Unpinned $target.dll" }
+}
+if ((Get-Digest $asset) -ne $build.ini) { throw 'Unpinned INI' }
+if ($Route -eq 'Ladder' -and !$build.ContainsKey('models')) { throw 'This build predates ladder climbing.' }
+if ($Mode -eq 'Build') { return }
+
+$HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
+. "$HarnessRoot\scripts\Common.ps1"
+. "$HarnessRoot\scripts\Environment.ps1"
+. "$HarnessRoot\scripts\Reports.ps1"
+. "$PSScriptRoot\profiling\ShipRoute.ps1"
+
+$script:Config.TestProfile = 'OSF Ship Benchmark'
+$script:HarnessModName = 'OSF Ship Benchmark - Payload'
+$script:AutoLoadModName = 'OSF Ship Benchmark - Auto Load'
+$outputMod = 'OSF Ship Benchmark - Output'
+$script:StateRoot = Join-Path $HarnessRoot 'state\ship-benchmark'
+$script:ArtifactRoot = Join-Path $project 'artifacts\game-tests'
+$script:ProfileRoot = Join-Path $script:Config.MO2 "profiles\$($script:Config.TestProfile)"
+$required = @($HarnessModName,$AutoLoadModName,$outputMod)
+$enabled = @('ShipObserver')
+if ($Mode -eq 'Profile') { $enabled += 'ShipProfile' }
+if ($Mode -eq 'Release') { $enabled += $modName }
+$maps = @{}
+
+function Initialize-ShipBenchmark {
+    $source = Join-Path $Config.MO2 "profiles\$($Config.SourceProfile)"
+    $library = @(foreach ($line in Get-Content "$source\modlist.txt") {
+        if ($line.StartsWith('+') -and (Test-Path "$ModRoot\$($line.Substring(1))\SFSE\Plugins\versionlib-1-16-244-0.bin")) {
+            $line.Substring(1)
+        }
+    })
+    if ($library.Count -ne 1) { throw 'Need one enabled Address Library for 1.16.244.' }
+    New-TemporaryMO2Directory profiles $ProfileRoot
+    foreach ($name in $required) { New-TemporaryMO2Directory mods "$ModRoot\$name" }
+    foreach ($file in Get-ChildItem $source -File | Where-Object Extension -In '.ini','.txt','.ccc') {
+        Copy-Item -LiteralPath $file.FullName -Destination $ProfileRoot
+    }
+    Write-JsonFile "$ProfileRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
+    $required + $library | ForEach-Object { "+$_" } | Set-Content "$ProfileRoot\modlist.txt"
+    $script:SaveRoot = Assert-ChildPath "$GameDocuments\OSFTestingFixture" "$GameDocuments\OSFTestingFixture\$($Run.id)"
+    $Run.saveDirectory = $SaveRoot
+    Write-JsonFile "$SaveRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
+    Set-IniValue "$ProfileRoot\settings.ini" General LocalSaves false
+    Set-IniValue "$ProfileRoot\settings.ini" General LocalSettings true
+    Set-IniValue "$ProfileRoot\settings.ini" custom_overwrites ($Config.Executable.Replace(' ','%20')) $outputMod
+    foreach ($file in 'Starfield.ini','StarfieldCustom.ini') {
+        Set-IniValue "$ProfileRoot\$file" General sLocalSavePath "OSFTestingFixture\$($Run.id)\"
+    }
+    foreach ($key in 'bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest') {
+        Set-IniValue "$ProfileRoot\StarfieldPrefs.ini" GamePlay $key 0
+    }
+    $plugins = "$ModRoot\$HarnessModName\SFSE\Plugins"
+    $loader = "$ModRoot\$AutoLoadModName\SFSE\Plugins"
+    $null = New-Item -ItemType Directory -Path $plugins,$loader
+    Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
+    Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
+    foreach ($name in $enabled) { Copy-Item -LiteralPath "$bin\$name.dll" $plugins }
+    $Run.bench.staged = @{}
+    foreach ($file in Get-ChildItem $plugins,$loader -Filter '*.dll') {
+        $Run.bench.staged[$file.BaseName] = Get-Digest $file.FullName
+    }
+    if ($Mode -ne 'Control') {
+        Copy-Item -LiteralPath $asset $plugins
+        if ((Get-Digest "$plugins\$modName.ini") -ne $build.ini) { throw 'Wrong INI.' }
+        if ($build.ContainsKey('models')) {
+            $root = Split-Path $asset
+            foreach ($tree in 'Meshes','Geometries') { Copy-Tree "$root\$tree" "$ModRoot\$HarnessModName\$tree" }
+            $models = Get-ModelHashes "$ModRoot\$HarnessModName"
+            if ($models.Count -ne $build.models.Count) { throw 'Wrong number of staged models.' }
+            foreach ($key in $models.Keys) {
+                if ($models[$key] -ne $build.models[$key]) { throw "Wrong model $key" }
+            }
+            $Run.bench.models = $models
+            Set-IniValue "$ProfileRoot\StarfieldCustom.ini" Archive bInvalidateOlderFiles 1
+            Set-IniValue "$ProfileRoot\StarfieldCustom.ini" Archive sResourceDataDirsFinal ''
+            if ($Route -eq 'Hatch') {
+                # Keep the direct-transfer workload identical across the ladder feature boundary.
+                Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchClimb 0
+            }
+        }
+        $Run.bench.effectiveIni = Get-Digest "$plugins\$modName.ini"
+        Copy-Item -LiteralPath "$plugins\$modName.ini" -Destination $Run.path
+    } else {
+        Copy-Item -LiteralPath $asset -Destination $Run.path
+    }
+    $Run.bench.address = Get-Digest "$ModRoot\$library\SFSE\Plugins\versionlib-1-16-244-0.bin"
+    $Run.bench.prefs = Get-Digest "$ProfileRoot\StarfieldPrefs.ini"
+    $Run.bench.display = @(Get-Content "$ProfileRoot\StarfieldPrefs.ini" | Where-Object {
+        $_ -match '^(iSize |bDynamicResolution|uiFrameGeneration|bEnableVsync|fRenderResolution|uiUpscal|uGlobalRendererQuality)'
+    })
+}
+
+function Connect-ShipBenchmark {
+    $game = Get-OwnedGame
+    if (!$game -or $game.SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Unexpected game session.' }
+    $Run.bench.runtime = $game.MainModule.FileVersionInfo.FileVersion
+    $Run.bench.loaded = @{}
+    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions'))) {
+        $module = @($game.Modules | Where-Object ModuleName -EQ "$name.dll")
+        if ($name -notin $enabled -and $name -notin 'OSFTestHarness','AutoStartSFSE') {
+            if ($module.Count) { throw "Unexpected module $name" }
+            continue
+        }
+        if ($module.Count -ne 1) { throw "Missing $name" }
+        $digest = Get-Digest $module[0].FileName
+        $Run.bench.loaded[$name] = $digest
+        if ($digest -ne $Run.bench.staged[$name]) { throw "Unexpected payload for $name" }
+        if ($name -in $enabled -and $digest -ne $build.hashes[$name]) { throw "Wrong loaded $name" }
+    }
+    foreach ($name in $enabled | Where-Object { $_ -ne $modName }) {
+        $map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting("Local\$name-$($game.Id)")
+        $maps[$name] = $map.CreateViewAccessor()
+        $map.Dispose()
+    }
+    $Run.bench.session = $game.Id
+    Write-JsonFile "$($Run.path)\result.json" $Run
+}
+
+function Save-ShipTraces {
+    foreach ($name in $maps.Keys) {
+        $view = $maps[$name]
+        try {
+            $size = 64 + 16 * $view.ReadInt32(0)
+            if ($size -le 64 -or $size -gt $view.Capacity) { throw "Empty or overflowed $name" }
+            $bytes = [byte[]]::new($size)
+            if ($view.ReadArray(0,$bytes,0,$size) -ne $size) { throw "Short read for $name" }
+            [IO.File]::WriteAllBytes("$($Run.path)\$name.bin",$bytes)
+        } finally { $view.Dispose() }
+    }
+}
+
+$lock = $null
+$outcome = 'blocked'
+$message = 'Incomplete'
+try {
+    $lock = [IO.File]::Open("$HarnessRoot\state\runner.lock",'OpenOrCreate','ReadWrite','None')
+    if (@(Get-GameProcess).Count -or (Get-Process sfse_loader -ErrorAction Ignore)) { throw 'Another session is active.' }
+    $dir = Start-RunArtifacts "Ship-$Route-$Mode"
+    Write-Host "Benchmark $dir"
+    $Run.bench = @{
+        schema=2; build=$build; mode=$Mode; route=$Route; seconds=$Seconds; rounds=$Rounds
+        frequency=[Diagnostics.Stopwatch]::Frequency; runner=Get-Digest $PSCommandPath
+        workload=Get-Digest "$PSScriptRoot\profiling\ShipRoute.ps1"
+        cpu=(Get-CimInstance Win32_Processor).Name
+        gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
+        ram=[long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+    }
+    Initialize-ShipBenchmark
+    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1" -Destination $dir
+    $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
+    Connect-ShipBenchmark
+    Invoke-ShipRoute
+    Start-Sleep -Milliseconds 500
+    $outcome = 'passed'
+    $message = 'Capture complete. Score the trace separately.'
+} catch {
+    $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
+    Write-Warning $message
+    if ($Session) {
+        try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }
+    }
+} finally {
+    try {
+        try { if ($Session) { Stop-TestGame } }
+        catch { $outcome = 'blocked'; $message += " Stop failed. $_" }
+        try { Save-ShipTraces }
+        catch { $outcome = 'blocked'; $message += " Capture failed. $_" }
+        if ($Run) {
+            Finish-RunArtifacts $outcome $message
+            if (!$Run.ContainsKey('temporaryCleanup') -or $Run.temporaryCleanup.status -ne 'removed') { $outcome = 'blocked' }
+        }
+    } finally { if ($lock) { $lock.Dispose() } }
+}
+if ($outcome -ne 'passed') { exit 2 }

@@ -370,6 +370,7 @@ namespace OSF::Seamless::Engine
     void                           ComputeExteriorGridCoords(RE::TESWorldSpace* ws, const RE::NiPoint3& pos, std::int32_t& outGx, std::int32_t& outGy) noexcept;
     // The outdoor cells attached around the player, or none when they are in another world.
     [[nodiscard]] std::vector<RE::TESObjectCELL*> CollectAttachedGridCells(RE::TESWorldSpace* ws);
+    [[nodiscard]] bool IsGridCellAttached(RE::TESWorldSpace* ws, std::int32_t x, std::int32_t y) noexcept;
     // Attached, with nothing of its own still loading.
     [[nodiscard]] bool IsCellFullyLoaded(const RE::TESObjectCELL* cell) noexcept;
     // The same for every outdoor cell within 50 m of a position. The world's persistent cell is not one of them.
@@ -419,6 +420,7 @@ namespace OSF::Seamless::Engine
 
     // Door inspection, animation, lock, audio, and visual hiding (EngineDoorHelpers.cpp)
     [[nodiscard]] bool                             InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out);
+    [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;

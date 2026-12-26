@@ -2,6 +2,9 @@
 
 #include "EngineBindings.h"
 #include "ShipPolicy.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -49,15 +52,26 @@ namespace OSF::Seamless::ArrivalWaits
 
             const auto begin = Clock::now() - g_arrival->ownWait;  // one limit for all waits of an exit
             const auto evaluate = [begin] {
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope readyTime{ Bench::Kind::kExitReady };
+#endif
                 const auto* const worldCell = g_arrival->worldSpace->GetPersistentCell(false);
                 return EvaluateExitWait(IsArrivalPlaceLoaded(), worldCell && worldCell->IsAttached(),
                     Engine::IsCellFullyLoaded(worldCell), ToMs(Clock::now() - begin));
             };
             auto action = evaluate();
             while (action == ExitWaitAction::kWait) {
-                attachFinishedLoads(loader);
+                {
+#ifdef OSF_SHIP_PROFILE
+                    const Bench::Scope attachTime{ Bench::Kind::kAttachLoads };
+#endif
+                    attachFinishedLoads(loader);
+                }
                 action = evaluate();
                 if (action == ExitWaitAction::kWait) {
+#ifdef OSF_SHIP_PROFILE
+                    const Bench::Scope sleepTime{ Bench::Kind::kExitSleep };
+#endif
                     std::this_thread::sleep_for(1ms);
                 }
             }
@@ -87,6 +101,9 @@ namespace OSF::Seamless::ArrivalWaits
             {
                 // A ship that was not loaded ahead only starts loading after the first of these waits.
                 if (!CanLeaveOutWait([&] { return g_arrival->worldSpace ? FinishLoadingOutside(loader) : IsArrivalPlaceLoaded(); })) {
+#ifdef OSF_SHIP_PROFILE
+                    const Bench::Scope waitTime{ Bench::Kind::kGameWait };
+#endif
                     Original(loader, priority);
                 }
             }

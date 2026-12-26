@@ -134,29 +134,50 @@ namespace OSF::Seamless::Engine
         }
     }
 
+    namespace
+    {
+        // Visitors run under the grid read lock. Only read cell fields here. Callers that
+        // traverse references still take a snapshot before acquiring any cell locks.
+        template <class Visit>
+        void VisitAttachedGridCells(RE::TESWorldSpace* ws, Visit visit)
+        {
+            const auto* const tes = RE::TES::GetSingleton();
+            if (!tes || !ws || tes->worldSpace != ws) {
+                return;
+            }
+            const RE::BSAutoReadLock locker{ tes->gridLock };
+            if (!tes->gridCells || tes->gridCellCount > 1024u) {
+                return;
+            }
+            for (const auto* entry : std::span{ tes->gridCells, tes->gridCellCount }) {
+                if (!entry || !ProbeReadable(reinterpret_cast<std::uintptr_t>(entry), sizeof(RE::TES::GridCellEntry)) ||
+                    (((entry->state & 0x70000000u) + 0xD0000000u) & 0xEFFFFFFFu) != 0u) {
+                    continue;
+                }
+                auto* const cell = entry->cell;
+                if (cell && ProbeReadable(reinterpret_cast<std::uintptr_t>(cell), sizeof(RE::TESObjectCELL)) &&
+                    !cell->IsInterior() && cell->cellWorldspace == ws && cell->IsAttached()) {
+                    visit(*cell);
+                }
+            }
+        }
+    }
+
     std::vector<RE::TESObjectCELL*> CollectAttachedGridCells(RE::TESWorldSpace* ws)
     {
         std::vector<RE::TESObjectCELL*> cells;
-        const auto* const               tes = RE::TES::GetSingleton();
-        if (!tes || !ws || tes->worldSpace != ws) {
-            return cells;
-        }
-        const RE::BSAutoReadLock locker{ tes->gridLock };
-        if (!tes->gridCells || tes->gridCellCount > 1024u) {
-            return cells;
-        }
-        for (const auto* entry : std::span{ tes->gridCells, tes->gridCellCount }) {
-            if (!entry || !ProbeReadable(reinterpret_cast<std::uintptr_t>(entry), sizeof(RE::TES::GridCellEntry)) ||
-                (((entry->state & 0x70000000u) + 0xD0000000u) & 0xEFFFFFFFu) != 0u) {
-                continue;
-            }
-            auto* const cell = entry->cell;
-            if (cell && ProbeReadable(reinterpret_cast<std::uintptr_t>(cell), sizeof(RE::TESObjectCELL)) &&
-                !cell->IsInterior() && cell->cellWorldspace == ws && cell->IsAttached()) {
-                cells.push_back(cell);
-            }
-        }
+        VisitAttachedGridCells(ws, [&](auto& cell) { cells.push_back(&cell); });
         return cells;
+    }
+
+    bool IsGridCellAttached(RE::TESWorldSpace* ws, std::int32_t x, std::int32_t y) noexcept
+    {
+        bool found = false;
+        VisitAttachedGridCells(ws, [&](const auto& cell) {
+            const auto* const at = cell.cellData.exterior;
+            found = found || (at && at->cellX == x && at->cellY == y);
+        });
+        return found;
     }
 
     bool IsCellFullyLoaded(const RE::TESObjectCELL* cell) noexcept
@@ -185,9 +206,12 @@ namespace OSF::Seamless::Engine
         std::int32_t    minX = 0, minY = 0, maxX = 0, maxY = 0;
         ComputeExteriorGridCoords(ws, { pos.x - kRadius, pos.y - kRadius, pos.z }, minX, minY);
         ComputeExteriorGridCoords(ws, { pos.x + kRadius, pos.y + kRadius, pos.z }, maxX, maxY);
-        const auto loaded = std::ranges::count_if(CollectAttachedGridCells(ws), [&](const auto* cell) {
-            const auto* const at = cell->cellData.exterior;
-            return at && at->cellX >= minX && at->cellX <= maxX && at->cellY >= minY && at->cellY <= maxY && IsCellFullyLoaded(cell);
+        std::int32_t loaded = 0;
+        VisitAttachedGridCells(ws, [&](const auto& cell) {
+            const auto* const at = cell.cellData.exterior;
+            if (at && at->cellX >= minX && at->cellX <= maxX && at->cellY >= minY && at->cellY <= maxY && IsCellFullyLoaded(&cell)) {
+                ++loaded;
+            }
         });
         return loaded == (maxX - minX + 1) * (maxY - minY + 1);
     }
