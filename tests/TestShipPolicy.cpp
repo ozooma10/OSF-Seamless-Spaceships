@@ -301,6 +301,17 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     in.direction = ShipTransitionDirection::kDockedBoardDoor;
     CHECK(!EvaluateShipWalkThroughEligibility(in, cfg).eligible);
 
+    // Both docking hatches transfer immediately in either direction, even with landing bay ladders enabled.
+    in.doorABaseFormId = kFormIdDockingHatchCeiling;
+    in.doorBBaseFormId = kFormIdDockingHatchFloor;
+    for (const auto direction : { ShipTransitionDirection::kDockedBoardDoor, ShipTransitionDirection::kDockedReturnDoor }) {
+        in.direction = direction;
+        CHECK(EvaluateDockedShipEligibility(MakeValidDockedProbe(direction), cfg).eligible);
+        CHECK(!EvaluateShipWalkThroughEligibility(in, cfg).eligible);
+        CHECK(!IsOpenableHorizontalShipDoor(in.doorABaseFormId));
+        std::swap(in.doorABaseFormId, in.doorBBaseFormId);
+    }
+
     // The player climbs through a ladder bay in both directions, but not in a fight, and each kind of bay has its own setting
     auto noWalkIn = cfg;
     noWalkIn.horizontalBayWalkThrough = false;

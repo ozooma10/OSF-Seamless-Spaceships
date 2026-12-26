@@ -151,26 +151,15 @@ namespace OSF::Seamless
 
     bool IsClearOfLadder(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept
     {
-        const auto& hatch = shaft.End(isInside);
-        return IsClearOfLadder(hatch.pos, hatch.yaw, pos);
-    }
-
-    bool IsClearOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept
-    {
         constexpr float kPlayerMeters = 0.40f;  // the player's radius and a little more
-        const Vec2      ahead = YawToForward2D(hatchYaw);
-        const Vec2      offset{ pos.x - hatchPos.x, pos.y - hatchPos.y };
+        const auto&     hatch = shaft.End(isInside);
+        const Vec2      ahead = YawToForward2D(hatch.yaw);
+        const Vec2      offset{ pos.x - hatch.pos.x, pos.y - hatch.pos.y };
         const float     metersAside = Dot(offset, { ahead.y, -ahead.x });
         const float     metersAhead = Dot(offset, ahead);
         const float     awayX = std::max(std::fabs(metersAside) - kLadderHalfWidthMeters, 0.0f);
         const float     awayY = std::max({ kLadderNearestMeters - metersAhead, metersAhead - kLadderFarthestMeters, 0.0f });
         return std::hypot(awayX, awayY) >= kPlayerMeters;
-    }
-
-    bool IsInFrontOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept
-    {
-        constexpr float kPlayerMeters = 0.35f;
-        return Dot({ pos.x - hatchPos.x, pos.y - hatchPos.y }, YawToForward2D(hatchYaw)) <= kHatchToLadderMeters - kPlayerMeters;
     }
 
     bool IsLookingAtLadder(const HatchShaft& shaft, Vec3 pos, bool isInside, Vec3 viewPos, Vec3 viewDir) noexcept

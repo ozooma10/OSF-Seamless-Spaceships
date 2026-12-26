@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 
 namespace OSF::Seamless
 {
@@ -25,20 +24,6 @@ namespace OSF::Seamless
         constexpr float kLatchBackStartSec = 0.73f;
         constexpr float kLatchBackSec = 0.30f;
 
-        // A hinged lid ends up on end.
-        constexpr float kSwingRad = 1.5708f;
-
-        // At a docking hatch the game's clip turns the latch, and takes longer over it.
-        constexpr float kBehindClipSec = 0.10f;
-        // By now the lid has all but stopped. Waiting for the rest would only feel slow.
-        constexpr float kOutOfTheWayMeters = 1.45f;
-        constexpr float kGiveUpSec = 3.0f;
-
-        [[nodiscard]] float Dot(const Vec3& a, const Vec3& b) noexcept
-        {
-            return a.x * b.x + a.y * b.y + a.z * b.z;
-        }
-
         // From 0 to 1 with no jolt at either end.
         [[nodiscard]] float Ease(float x) noexcept
         {
@@ -55,42 +40,15 @@ namespace OSF::Seamless
         }
     }
 
-    LidPlace PlaceLidPiece(
-        const LidPlace& node, const HatchLidPose& pose, const std::optional<Vec3>& hinge, bool isLatch) noexcept
+    LidPlace PlaceLidPiece(const HatchLidPose& pose, bool isLatch) noexcept
     {
-        // Seen from above the latch turns clockwise.
-        const float latchRad = isLatch ? pose.latchRad : 0.0f;
-        const float latchCos = std::cos(latchRad);
-        const float latchSin = std::sin(latchRad);
-        const std::array<Vec3, 3> turned{ { { latchCos, -latchSin, 0.0f }, { latchSin, latchCos, 0.0f }, { 0.0f, 0.0f, 1.0f } } };
-
-        // The ladder is at +Y. A sliding lid goes away from it. A hinged one hangs from that side, and its other end goes up.
-        const float swingRad = hinge ? kSwingRad * pose.slideMeters / kLidTravelMeters : 0.0f;
-        const float swingCos = std::cos(swingRad);
-        const float swingSin = std::sin(swingRad);
-        const auto  swing = [&](const Vec3& v) noexcept {
-            return Vec3{ v.x, v.y * swingCos + v.z * swingSin, v.z * swingCos - v.y * swingSin };
-        };
-        Vec3 moved{ 0.0f, -pose.slideMeters, 0.0f };
-        if (hinge) {
-            const Vec3 fromHinge{ node.pos.x - hinge->x, node.pos.y - hinge->y, node.pos.z - hinge->z };
-            const Vec3 swung = swing(fromHinge);
-            moved = { swung.x - fromHinge.x, swung.y - fromHinge.y, swung.z - fromHinge.z };
-        }
-
-        const auto& [nodeX, nodeY, nodeZ] = node.axes;
-        const auto toHatch = [&](const Vec3& v) noexcept {
-            return Vec3{
-                v.x * nodeX.x + v.y * nodeY.x + v.z * nodeZ.x,
-                v.x * nodeX.y + v.y * nodeY.y + v.z * nodeZ.y,
-                v.x * nodeX.z + v.y * nodeY.z + v.z * nodeZ.z
-            };
-        };
-        const auto toNode = [&](const Vec3& v) noexcept { return Vec3{ Dot(v, nodeX), Dot(v, nodeY), Dot(v, nodeZ) }; };
-
-        LidPlace piece{ .pos = toNode(moved) };
-        for (std::size_t i = 0; i < turned.size(); ++i) {
-            piece.axes[i] = toNode(swing(toHatch(turned[i])));
+        // The lid slides away from the ladder at +Y. Only the latch turns clockwise as seen from above.
+        LidPlace piece{ .pos = { 0.0f, -pose.slideMeters, 0.0f } };
+        if (isLatch) {
+            const float c = std::cos(pose.latchRad);
+            const float s = std::sin(pose.latchRad);
+            piece.axes[0] = { c, -s, 0.0f };
+            piece.axes[1] = { s, c, 0.0f };
         }
         return piece;
     }
@@ -163,27 +121,5 @@ namespace OSF::Seamless
                            (kLidTravelMeters - kSealMeters) * Ease((sec - kSlideStartSec) / kSlideSec),
             .latchRad = latchRad
         };
-    }
-
-    HatchDeparture::HatchDeparture(const HatchLidMotion& lid) noexcept :
-        m_lid(lid)
-    {
-        m_lid.Open(kBehindClipSec);
-    }
-
-    HatchDeparture::Step HatchDeparture::Advance(float dtSec) noexcept
-    {
-        m_lid.Advance(dtSec);
-        if (m_isClimbing) {
-            m_waitedSec = 0.0f;
-            return Step::kWait;
-        }
-        m_waitedSec += dtSec;
-        if (!m_isSwitching && m_isGameReady && m_lid.WillBeOpenBy(kOutOfTheWayMeters, 0.0f)) {
-            m_isSwitching = true;
-            m_waitedSec = 0.0f;
-            return Step::kSwitch;
-        }
-        return m_waitedSec > kGiveUpSec ? Step::kGiveUp : Step::kWait;
     }
 }

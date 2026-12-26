@@ -158,20 +158,16 @@ namespace OSF::Seamless::LadderClimb
             double                      firstTryMs{ 0.0 };   // at the top, where it may take more than one
             double                      nextTryMs{ 0.0 };
             std::optional<RE::NiPoint3> footBelow{};  // while the player waits at the top, with nothing under them
-            WayAroundLadder             wayAround{};  // both at the foot, one after the other
             LadderApproach              approach{};
-            bool                        isInFront{ false };
             bool                        isWalking{ false };
         };
 
         struct ActiveClimb
         {
-            double               startedMs;
-            RE::NiPoint3         foot;
-            LadderShape          ladder;
-            LadderClimbTrack     track;
-            std::optional<float> wantedHeading;  // of the view, until it is there
-            ViewTurn             viewTurn{};
+            double           startedMs;
+            RE::NiPoint3     foot;
+            LadderShape      ladder;
+            LadderClimbTrack track;
         };
 
         // For the game's check of a climb and the camera's update, which run on other threads as well.
@@ -429,7 +425,6 @@ namespace OSF::Seamless::LadderClimb
             }
         }
 
-        // The game walks the player there too.
         [[nodiscard]] std::optional<float> ReadViewHeading()
         {
             const auto* const camera = RE::PlayerCamera::GetSingleton();
@@ -440,70 +435,18 @@ namespace OSF::Seamless::LadderClimb
             return std::atan2(ahead[0], ahead[1]);
         }
 
-        // As the game does when the player looks around. In first person, and with a weapon drawn in third, that turns the player
-        // as well, which must not happen on a ladder.
-        void TurnView(RE::PlayerCharacter& player, float radians)
-        {
-            static const REL::Relocation<void(RE::Actor*, float)> setHeading{ REL::ID(IDs::Actor_SetHeading) };
-            const bool  isClimbing = player.unk10A8 != 0u;
-            auto* const camera = RE::PlayerCamera::GetSingleton();
-            auto* const state = camera && camera->IsInThirdPerson() ? static_cast<RE::ThirdPersonState*>(camera->currentState) : nullptr;
-            if (state && state->freeRotationEnabled && (state->freeRotationIsAbsolute || isClimbing)) {
-                // Outside of climbs the game and OSF Locomotion can each set the first again from the second before the next picture.
-                state->freeRotation.x += radians;
-                state->currentYaw += radians;
-            } else if (!isClimbing) {
-                setHeading(&player, player.GetAngleZ() + radians);
-            }
-        }
-
-        void SetWalking(WaitingClimb& waiting, bool shouldWalk)
-        {
-            if (shouldWalk || waiting.isWalking) {
-                Engine::SetPlayerAutoMove(shouldWalk);
-            }
-            waiting.isWalking = shouldWalk;
-        }
-
-        // Walks the player towards the ladder while they are too far from it.
+        // Walks the player towards the ladder while they are too far from it. The game walks them where they look.
         [[nodiscard]] bool IsWalkingCloser(WaitingClimb& waiting, const RE::NiPoint3& pos, const RE::NiPoint3& foot, double nowMs)
         {
             const auto heading = ReadViewHeading();
             const auto offset = foot - pos;
-            SetWalking(waiting, heading && waiting.approach.ShouldWalk(std::hypot(offset.x, offset.y),
-                                               WrapAnglePi(std::atan2(offset.x, offset.y) - *heading), nowMs));
-            return waiting.isWalking;
-        }
-
-        // Walks a player who is behind the ladder to its front.
-        [[nodiscard]] WayAroundLadder::State WalkAround(
-            WaitingClimb& waiting, RE::PlayerCharacter& player, const RE::TESObjectREFR& hatch, double nowMs)
-        {
-            const auto heading = ReadViewHeading();
-            const auto step = heading ? waiting.wayAround.Advance(
-                                            ToVec3(hatch.GetPosition()), hatch.GetAngleZ(), ToVec3(player.GetPosition()), *heading, nowMs) :
-                                        WayAroundLadder::Step{ .state = WayAroundLadder::State::kBlocked };
-            if (step.state == WayAroundLadder::State::kUnderWay) {
-                TurnView(player, step.turnRadians);
+            const bool shouldWalk = heading && waiting.approach.ShouldWalk(
+                std::hypot(offset.x, offset.y), WrapAnglePi(std::atan2(offset.x, offset.y) - *heading), nowMs);
+            if (shouldWalk || waiting.isWalking) {
+                Engine::SetPlayerAutoMove(shouldWalk);
             }
-            SetWalking(waiting, step.shouldWalk);
-            return step.state;
-        }
-
-        // Somebody who has come round the ladder looks away from it. This goes on turning their view while they climb.
-        void TurnViewToLadder(ActiveClimb& climb, RE::PlayerCharacter& player, double nowMs)
-        {
-            constexpr double kLongestMs = 2000.0;
-            constexpr float  kThereRadians = 0.03f;
-            const auto       heading = climb.wantedHeading ? ReadViewHeading() : std::nullopt;
-            if (!heading) {
-                return;
-            }
-            const float off = WrapAnglePi(*climb.wantedHeading - *heading);
-            TurnView(player, climb.viewTurn.Advance(off, nowMs));
-            if (std::fabs(off) < kThereRadians || nowMs - climb.startedMs > kLongestMs) {
-                climb.wantedHeading.reset();
-            }
+            waiting.isWalking = shouldWalk;
+            return shouldWalk;
         }
 
         // The game ends a climb half a second after the player has stepped off, when the animation is over. Until then the climb
@@ -779,25 +722,11 @@ namespace OSF::Seamless::LadderClimb
             const auto  foot = hatch ? hatch->GetPosition() : pos;
             const float up = pos.z - foot.z;
             const bool  isAtTop = up > waiting.ladder.height / 2.0f;
-            waiting.isInFront = waiting.isInFront || isAtTop || !hatch || !waiting.ladder.standsFree ||
-                                IsInFrontOfLadder(ToVec3(foot), hatch->GetAngleZ(), ToVec3(pos));
-            // On the way around the ladder the camera stays where the game has it.
-            const auto place = waiting.isInFront ? ComputeCameraPlace(up, waiting.ladder) : CameraPlace{};
+            const auto  place = ComputeCameraPlace(up, waiting.ladder);
             HoldCamera(player, place, nowMs);
             waiting.footBelow = isAtTop ? std::optional{ foot } : std::nullopt;
-            if (nowMs < waiting.nextTryMs) {
-                return Progress::kWaiting;
-            }
-
-            if (!waiting.isInFront) {
-                // In third person already, or the view would turn in the first and then change to the third.
-                const bool canSetOut = IsViewReady(waiting, player, place, nowMs);
-                if (canSetOut && WalkAround(waiting, player, *hatch, nowMs) == WayAroundLadder::State::kBlocked) {
-                    return GiveUpWaiting(pos - foot, "there is no way around the ladder");
-                }
-                return Progress::kWaiting;
-            }
-            if ((!isAtTop && IsWalkingCloser(waiting, pos, foot, nowMs)) || !IsViewReady(waiting, player, place, nowMs)) {
+            if (nowMs < waiting.nextTryMs || (!isAtTop && IsWalkingCloser(waiting, pos, foot, nowMs)) ||
+                !IsViewReady(waiting, player, place, nowMs)) {
                 return Progress::kWaiting;
             }
 
@@ -808,8 +737,7 @@ namespace OSF::Seamless::LadderClimb
             g_climb = ActiveClimb{ .startedMs = nowMs,
                 .foot = foot,
                 .ladder = waiting.ladder,
-                .track = LadderClimbTrack{ waiting.ladder.height },
-                .wantedHeading = waiting.wayAround.FindClimbHeading(hatch->GetAngleZ()) };
+                .track = LadderClimbTrack{ waiting.ladder.height } };
             g_waiting.reset();
             return Progress::kUnderWay;
         }
@@ -871,18 +799,14 @@ namespace OSF::Seamless::LadderClimb
         const Vec3 fromFoot = ToVec3(player.GetPosition() - g_climb->foot);
         const bool isClimbing = player.unk10A8 != 0u;
         const bool hasSteppedOff = g_climb->track.HasSteppedOffAtTop(fromFoot);
-        const bool hasReachedEnd = fromFoot.z >= g_climb->ladder.leaveMeters;
-        if (isClimbing && !hasSteppedOff && !hasReachedEnd) {
+        if (isClimbing && !hasSteppedOff) {
             HoldCamera(player, ComputeCameraPlace(fromFoot.z, g_climb->ladder), nowMs);
-            TurnViewToLadder(*g_climb, player, nowMs);
             return Progress::kUnderWay;
         }
         REX::INFO("[Ladder] Climb ended after {:.1f} s, steppedOff={} up={:.2f} highest={:.2f} aside={:.2f}",
             (nowMs - g_climb->startedMs) / 1000.0, hasSteppedOff, fromFoot.z, g_climb->track.GetHighest(), std::hypot(fromFoot.x, fromFoot.y));
-        if (isClimbing && hasSteppedOff) {
+        if (isClimbing) {
             EndClimb(player);
-        } else if (isClimbing) {
-            EndClimbOnRungs(player);
         }
         RemoveRoutes();
         g_climb.reset();

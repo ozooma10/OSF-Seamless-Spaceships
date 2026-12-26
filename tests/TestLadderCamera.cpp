@@ -1,4 +1,3 @@
-#include "HatchPolicy.h"
 #include "LadderCamera.h"
 #include "TestHarness.h"
 
@@ -109,22 +108,6 @@ void TestLadderCamera()
 {
     CheckWholeClimb(BuildBayLadder(3.50f));
     CheckWholeClimb(BuildBayLadder(4.05f));
-
-    // At a docking hatch the climb is over while the camera is still below the plate behind the lid, 2.65 m up. By then it is
-    // close behind the shoulder, and it has come in without a jump.
-    {
-        const auto& ladder = *kDockingCeilingHatchParts.ladder;
-        auto        before = ComputeCameraPlace(0.0f, ladder);
-        CHECK(before.amount < 0.35f);  // mostly where the game has it
-        for (float climbed = kStepMeters; climbed <= ladder.leaveMeters; climbed += kStepMeters) {
-            const auto place = ComputeCameraPlace(climbed, ladder);
-            CHECK(place.amount >= before.amount && place.amount - before.amount < 0.02f);
-            CHECK(Near(place.meters, 0.58f));
-            before = place;
-        }
-        CHECK(before.amount == 1.0f);
-        CHECK(ladder.leaveMeters + kNeckMeters < 2.65f);
-    }
 
     // Measured on the ladder with the zoom all the way in: 1.966 m left of the way, and 0.429 m that always stay.
     constexpr Vec3 kClimber{ -923.560f, 1617.780f, -156.730f };

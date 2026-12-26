@@ -4,7 +4,6 @@
 #include "CompanionArrival.h"
 #include "Config.h"
 #include "Crosshair.h"
-#include "DockedHatch.h"
 #include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "LadderHatch.h"
@@ -428,7 +427,6 @@ namespace OSF::Seamless
         VisualSnap::GetSingleton().RestoreNow(reason ? reason : "reset");
         LightingBlend::Stop();
         CompanionArrival::Forget();
-        DockedHatch::Forget();
         LadderHatch::Forget();
         ShipSubSceneManager::GetSingleton().OnWorldTeardown(nowMs, reason ? reason : "reset");
     }
@@ -631,12 +629,6 @@ namespace OSF::Seamless
         ServiceArrivalDoor(nowMs);
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
-        const auto dockingHatch = DockedHatch::OnFrame(nowMs);
-        if (auto* const hatch = dockingHatch.goThrough) {
-            GoThroughDoor(Engine::GetDoorOpenCloseForm(hatch), hatch, RE::PlayerCharacter::GetSingleton(), false);
-        } else if (dockingHatch.shut) {
-            ShutHeldDoor(dockingHatch.shut, false, true);
-        }
         OpenedDoors::OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
@@ -665,7 +657,7 @@ namespace OSF::Seamless
         if (chosen.enabled != current.enabled || chosen.ship.horizontalBayWalkThrough != current.ship.horizontalBayWalkThrough ||
             chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
             bool isCrossing = false;
-            bool isOpen = LadderHatch::IsOpen() || DockedHatch::IsLidMoving();
+            bool isOpen = LadderHatch::IsOpen();
             {
                 std::scoped_lock lock{ m_stateMutex };
                 isCrossing = m_pendingCrossing.has_value();
@@ -1215,7 +1207,7 @@ namespace OSF::Seamless
         bool flushNow = false;
         {
             std::scoped_lock lock{ m_stateMutex };
-            const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || DockedHatch::IsLidMoving();
+            const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen;
             const bool playerInDoorway =
                 playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
             // A load or reset can have cancelled the request while we were sampling the engine.
@@ -1270,9 +1262,6 @@ namespace OSF::Seamless
         RestoreStroudBayHull(reason);
         SnapCloseDoorRef(doorA, true, false);
         SnapCloseDoorRef(doorB, true, false);
-        if (auto* const dockingHatch = DockedHatch::SnapShut(reason)) {
-            ShutHeldDoor(dockingHatch, true, false);
-        }
         LadderHatch::SnapShut(reason);
     }
 
@@ -1336,13 +1325,11 @@ namespace OSF::Seamless
                     }
                 }
 
-                if (doorRef && player && activator == player &&
-                    (LadderHatch::TryUse(*doorRef, *player) || DockedHatch::IsOpening(doorRef->GetFormID()))) {
-                    return true;
-                }
-
-                // 2. Player re-activating an already-open bay Door A or arrival Door B closes it cleanly.
+                // 2. Handle ladder bays and let the player close an open bay door from either side.
                 if (doorRef && player && activator == player) {
+                    if (LadderHatch::TryUse(*doorRef, *player)) {
+                        return true;
+                    }
                     const std::uint32_t doorId = doorRef->GetFormID();
                     bool                closedOpenBayDoor = false;
                     bool                wasDoorA = false;
@@ -1384,8 +1371,7 @@ namespace OSF::Seamless
 
                 const bool activated = Original(doorBase, params);
 
-                // 3. Early OPEN_HOLD on horizontal landing bay doors when Activate has them start to open. Docking hatches open
-                // their lid.
+                // 3. Hold walk-in bay doors as soon as Activate starts opening them.
                 if (activated && doorRef && player && activator == player &&
                     Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
                     bool busy = false;
@@ -1395,9 +1381,8 @@ namespace OSF::Seamless
                     }
                     if (!busy) {
                         Engine::DoorInfo info{};
-                        if (Engine::InspectDoor(doorRef, info) &&
-                            !ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs())) {
-                            DockedHatch::Open(info, *player);
+                        if (Engine::InspectDoor(doorRef, info)) {
+                            (void)ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs());
                         }
                     }
                 }
@@ -2010,9 +1995,6 @@ namespace OSF::Seamless
             Hooks::DoorHandleOpen::Original(self, doorRef, player);
             return;
         }
-        if (eval.isDocked && DockedHatch::HoldSwitch(info)) {
-            return;
-        }
 
         ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
@@ -2305,10 +2287,6 @@ namespace OSF::Seamless
         } else {
             std::scoped_lock lock{ m_stateMutex };
             m_activeCommit = ActiveCommitContext{};
-        }
-
-        if (player && result) {
-            DockedHatch::OnPlayerMoved(*player, isSeamlessShip);
         }
 
         // Hand off managed shipSubScene ownership to engine if player arrived inside it

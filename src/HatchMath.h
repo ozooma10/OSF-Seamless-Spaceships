@@ -79,10 +79,6 @@ namespace OSF::Seamless
 
     // Whether the player stands far enough from the ladder for it to turn solid.
     [[nodiscard]] bool IsClearOfLadder(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
-    [[nodiscard]] bool IsClearOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept;
-
-    // Whether the player is on the side of the rungs, for a ladder that stands free.
-    [[nodiscard]] bool IsInFrontOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept;
 
     // Whether the player stands at the open hatch and looks at its ladder or its opening.
     [[nodiscard]] bool IsLookingAtLadder(const HatchShaft& shaft, Vec3 pos, bool isInside, Vec3 viewPos, Vec3 viewDir) noexcept;

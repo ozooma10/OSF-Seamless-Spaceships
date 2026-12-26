@@ -4,11 +4,10 @@
 
 #include <cstdint>
 
-// The game's own ladder climb, on the rungs of the hatch in a landing bay or of a docking hatch in a ship's ceiling. For as
-// long as a climb takes, this makes the game treat that hatch as one of its ladders. The game takes only routes with a
-// walkable floor at both ends, and there is none at the top, so the check for that is answered here. The whole climb is on
-// the lower side: on the way up the cells change as soon as the player has got off the ladder, and on the way down they
-// change first. Nothing of this is ever in a save.
+// The game's own ladder climb, on the rungs of the hatch in a landing bay. For as long as a climb takes, this makes the game
+// treat that hatch as one of its ladders. The game takes only routes with a walkable floor at both ends, and there is none
+// at the top, so the check for that is answered here. The whole climb is outside: on the way up the cells change as soon as
+// the player has got off the ladder, and on the way down they change first. Nothing of this is ever in a save.
 //
 // Everything here except the hooks is for the game thread only.
 namespace OSF::Seamless::LadderClimb

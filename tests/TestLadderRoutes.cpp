@@ -56,7 +56,7 @@ void TestLadderRoutes()
     CHECK(Near(ComputeLadderHeight(3.55f), 3.5f));
     CHECK(Near(ComputeLadderHeight(4.05f), 4.0f));
     CHECK(Near(BuildBayLadder(3.55f).height, 3.5f));
-    CHECK(!(BuildBayLadder(4.05f).height >= BuildBayLadder(4.05f).leaveMeters));  // climbed to the end
+    CHECK(Near(BuildBayLadder(4.05f).height, 4.0f));
     const auto higher = BuildLadderRoutes(kLadderPos, kLadderYaw, 4.0f);
     CHECK(Near(higher[0].start.z, 9.05f) && Near(higher[0].end.y, 121.8f) && Near(higher[0].end.z, 13.05f));
     CHECK(Near(higher[1].start.z, 13.05f) && Near(higher[1].end.z, 9.05f));

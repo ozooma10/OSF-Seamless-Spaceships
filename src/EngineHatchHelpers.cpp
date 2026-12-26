@@ -88,43 +88,6 @@ namespace OSF::Seamless::Engine
         {
             return std::fabs(offset.x) + std::fabs(offset.y) + std::fabs(offset.z);
         }
-
-        // The mesh pieces of a hatch's lid, each with the model's root and whether it belongs to the latch.
-        template <class Fn>
-        void ForEachLidPiece(RE::TESObjectREFR* hatch, const HatchParts& parts, Fn&& visit)
-        {
-            const auto root = hatch ? hatch->Get3D(false) : nullptr;
-            if (!root) {
-                return;
-            }
-            const RE::BSFixedString lidName{ parts.lid };
-            const RE::BSFixedString latchName{ parts.latch };
-
-            // The walk has left a node once it is no deeper than that.
-            constexpr int kOutside = kMaxSceneWalkDepth + 1;
-            int           lidDepth = kOutside;
-            int           latchDepth = kOutside;
-            WalkSceneGraphBounded(root.get(), [&](RE::NiAVObject& obj, int depth) {
-                lidDepth = depth <= lidDepth ? kOutside : lidDepth;
-                latchDepth = depth <= latchDepth ? kOutside : latchDepth;
-                if (obj.GetAsNiNode()) {
-                    lidDepth = obj.name == lidName ? depth : lidDepth;
-                    latchDepth = !parts.latch.empty() && obj.name == latchName ? depth : latchDepth;
-                } else if (lidDepth != kOutside && obj.GetAsBSGeometry()) {
-                    visit(*root, obj, latchDepth != kOutside);
-                }
-            });
-        }
-
-        [[nodiscard]] LidPlace PlaceWithin(const RE::NiAVObject& hatch, const RE::NiAVObject& node) noexcept
-        {
-            const auto axes = node.world.rotate * hatch.world.rotate.Transpose();
-            LidPlace   place{ .pos = ToVec3(hatch.world.rotate * (node.world.translate - hatch.world.translate)) };
-            for (std::size_t i = 0; i < place.axes.size(); ++i) {
-                place.axes[i] = { axes[i].x, axes[i].y, axes[i].z };
-            }
-            return place;
-        }
     }
 
     std::optional<HatchPair> InspectHatchPair(const DoorInfo& hatch, const RE::TESObjectREFR& ship)
@@ -258,32 +221,37 @@ namespace OSF::Seamless::Engine
         return setTransform(found->collision, body.data());
     }
 
-    bool IsHatchLidAtRest(RE::TESObjectREFR* hatch, const HatchParts& parts)
-    {
-        constexpr float kTolerance = 1.0e-4f;
-        bool            isFound = false;
-        bool            isAtRest = true;
-        ForEachLidPiece(hatch, parts, [&](const RE::NiAVObject&, const RE::NiAVObject& piece, bool isLatch) {
-            const auto& rotate = piece.local.rotate;
-            isFound = isFound || !isLatch;
-            isAtRest = isAtRest && Reach(piece.local.translate) < kTolerance &&
-                       rotate[0].x + rotate[1].y + rotate[2].z > 3.0f - kTolerance;
-        });
-        return isFound && isAtRest;
-    }
-
     bool SetHatchLidPose(RE::TESObjectREFR* hatch, const HatchParts& parts, const HatchLidPose& pose)
     {
-        bool isFound = false;
-        ForEachLidPiece(hatch, parts, [&](const RE::NiAVObject& root, RE::NiAVObject& piece, bool isLatch) {
-            const auto node = parts.hasClip && piece.parent ? PlaceWithin(root, *piece.parent) : LidPlace{};
-            const auto [axes, pos] = PlaceLidPiece(node, pose, parts.hinge, isLatch);
-            for (std::size_t i = 0; i < axes.size(); ++i) {
-                piece.local.rotate[i] = { axes[i].x, axes[i].y, axes[i].z, 0.0f };
+        const auto root = hatch ? hatch->Get3D(false) : nullptr;
+        if (!root) {
+            return false;
+        }
+        const RE::BSFixedString lidName{ parts.lid };
+        const RE::BSFixedString latchName{ parts.latch };
+        const auto              lid = PlaceLidPiece(pose, false);
+        const auto              latch = PlaceLidPiece(pose, true);
+
+        // The walk has left a node once it is no deeper than that.
+        constexpr int kOutside = kMaxSceneWalkDepth + 1;
+        int           lidDepth = kOutside;
+        int           latchDepth = kOutside;
+        bool          isFound = false;
+        WalkSceneGraphBounded(root.get(), [&](RE::NiAVObject& obj, int depth) {
+            lidDepth = depth <= lidDepth ? kOutside : lidDepth;
+            latchDepth = depth <= latchDepth ? kOutside : latchDepth;
+            if (obj.GetAsNiNode()) {
+                lidDepth = obj.name == lidName ? depth : lidDepth;
+                latchDepth = obj.name == latchName ? depth : latchDepth;
+            } else if (lidDepth != kOutside && obj.GetAsBSGeometry()) {
+                const auto& [axes, pos] = latchDepth != kOutside ? latch : lid;
+                for (std::size_t i = 0; i < axes.size(); ++i) {
+                    obj.local.rotate[i] = { axes[i].x, axes[i].y, axes[i].z, 0.0f };
+                }
+                obj.local.translate = ToNiPoint3(pos);
+                ShowPiece(obj);
+                isFound = true;
             }
-            piece.local.translate = ToNiPoint3(pos);
-            ShowPiece(piece);
-            isFound = true;
         });
         return isFound;
     }

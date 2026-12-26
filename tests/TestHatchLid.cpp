@@ -1,9 +1,9 @@
 #include "HatchLid.h"
-#include "HatchPolicy.h"
 #include "TestHarness.h"
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 using namespace OSF::Seamless;
 using OSF::Seamless::Tests::Near;
@@ -38,29 +38,6 @@ namespace
             speed = now;
         }
         return run;
-    }
-
-    // Where a point of a piece ends up in the hatch, by the way of a place within it.
-    Vec3 Through(const LidPlace& place, const Vec3& v)
-    {
-        const auto& [x, y, z] = place.axes;
-        return {
-            v.x * x.x + v.y * y.x + v.z * z.x + place.pos.x,
-            v.x * x.y + v.y * y.y + v.z * z.y + place.pos.y,
-            v.x * x.z + v.y * y.z + v.z * z.z + place.pos.z
-        };
-    }
-
-    float Distance(const Vec3& a, const Vec3& b)
-    {
-        return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-    }
-
-    LidPlace TurnedAboutZ(float rad, const Vec3& pos)
-    {
-        const float c = std::cos(rad);
-        const float s = std::sin(rad);
-        return { .axes = { { { c, -s, 0.0f }, { s, c, 0.0f }, { 0.0f, 0.0f, 1.0f } } }, .pos = pos };
     }
 }
 
@@ -184,7 +161,7 @@ void TestHatchLidPlacement()
 {
     // Shut means exactly where the model has it.
     for (const bool isLatch : { false, true }) {
-        const auto shut = PlaceLidPiece(LidPlace{}, HatchLidPose{}, std::nullopt, isLatch);
+        const auto shut = PlaceLidPiece({}, isLatch);
         CHECK(shut.pos.x == 0.0f && shut.pos.y == 0.0f && shut.pos.z == 0.0f);
         CHECK(shut.axes[0].x == 1.0f && shut.axes[1].y == 1.0f && shut.axes[2].z == 1.0f);
         CHECK(shut.axes[0].y == 0.0f && shut.axes[1].x == 0.0f);
@@ -193,142 +170,11 @@ void TestHatchLidPlacement()
     // A sliding lid goes straight away from the ladder, and only its latch turns.
     {
         const HatchLidPose pose{ .slideMeters = 0.8f, .latchRad = 1.0f };
-        const auto         lid = PlaceLidPiece(LidPlace{}, pose, std::nullopt, false);
+        const auto         lid = PlaceLidPiece(pose, false);
         CHECK(lid.pos.x == 0.0f && lid.pos.y == -0.8f && lid.pos.z == 0.0f);
         CHECK(lid.axes[0].x == 1.0f && lid.axes[1].y == 1.0f);
-        const auto latch = PlaceLidPiece(LidPlace{}, pose, std::nullopt, true);
+        const auto latch = PlaceLidPiece(pose, true);
         CHECK(latch.pos.y == -0.8f);
         CHECK(Near(latch.axes[0].x, std::cos(1.0f)) && Near(latch.axes[0].y, -std::sin(1.0f)));  // clockwise from above
-    }
-
-    // The game's clip has turned the latch by now. It still slides along with the lid and not off to one side.
-    {
-        const auto node = TurnedAboutZ(1.2f, { -0.2f, -0.07f, -0.08f });
-        const auto piece = PlaceLidPiece(node, { .slideMeters = 1.1f }, std::nullopt, true);
-        const Vec3 handle{ -0.03f, 0.05f, 0.01f };
-        const Vec3 before = Through(node, handle);
-        const Vec3 after = Through(node, Through(piece, handle));
-        CHECK(Distance(after, { before.x, before.y - 1.1f, before.z }) < 1.0e-5f);
-    }
-
-    // The hinged lid swings up as one piece, whichever way the clip has turned the node a piece hangs from.
-    const Vec3 hinge = *kDockingCeilingHatchParts.hinge;
-    const auto lidNode = LidPlace{ .pos = { 0.0f, 0.0f, 2.461f } };
-    const auto handleNode = TurnedAboutZ(0.28f, { -0.54f, -0.54f, 2.42f });
-    const auto swing = [&](const LidPlace& node, const Vec3& inHatch, float slideMeters) {
-        const Vec3 off{ inHatch.x - node.pos.x, inHatch.y - node.pos.y, inHatch.z - node.pos.z };
-        const auto& [x, y, z] = node.axes;
-        const Vec3 local{
-            off.x * x.x + off.y * x.y + off.z * x.z,
-            off.x * y.x + off.y * y.y + off.z * y.z,
-            off.x * z.x + off.y * z.y + off.z * z.z
-        };
-        return Through(node, Through(PlaceLidPiece(node, { .slideMeters = slideMeters }, hinge, false), local));
-    };
-    const Vec3 freeEnd{ 0.3f, -0.78f, 2.35f };
-    float      height = freeEnd.z;
-    for (float slide = 0.0f; slide <= 1.57f; slide += 0.05f) {
-        CHECK(Distance(swing(lidNode, { 0.5f, hinge.y, hinge.z }, slide), { 0.5f, hinge.y, hinge.z }) < 1.0e-5f);
-        const Vec3 now = swing(lidNode, freeEnd, slide);
-        CHECK(now.x == freeEnd.x);
-        CHECK(now.z >= height);  // never down into the room
-        height = now.z;
-        CHECK(Distance(now, swing(handleNode, freeEnd, slide)) < 1.0e-5f);
-        CHECK(swing(lidNode, { 0.0f, 0.5f, 2.35f }, slide).z >= 2.35f);
-    }
-    CHECK(height > 3.9f);
-    // Open, it stands beside the hole and not in it.
-    CHECK(swing(lidNode, freeEnd, 1.57f).y > 0.6f);
-    CHECK(swing(lidNode, { 0.0f, 0.0f, 2.35f }, 1.57f).y > 0.6f);
-}
-
-void TestHatchDeparture()
-{
-    using Step = HatchDeparture::Step;
-    struct Trip
-    {
-        float switchedSec{ -1.0f };
-        float gaveUpSec{ -1.0f };
-        float slidMeters{ 0.0f };  // at the switch
-    };
-    const auto travel = [](HatchDeparture& hatch, float gameReadySec, float forSec = 10.0f) {
-        Trip trip;
-        for (float sec = 0.0f; sec < forSec; sec += kFrameSec) {
-            if (sec >= gameReadySec) {
-                hatch.SetGameReady();
-            }
-            const auto step = hatch.Advance(kFrameSec);
-            if (step == Step::kSwitch) {
-                CHECK(trip.switchedSec < 0.0f);  // once only
-                trip.switchedSec = sec;
-                trip.slidMeters = hatch.Lid().Pose().slideMeters;
-            } else if (step == Step::kGiveUp) {
-                trip.gaveUpSec = sec;
-                break;
-            }
-        }
-        return trip;
-    };
-
-    // The game is ready after about half a second, and the lid is out of the way half a second later.
-    {
-        HatchDeparture hatch{ HatchLidMotion{} };
-        CHECK(!hatch.IsSwitching());
-        const auto trip = travel(hatch, 0.5f, 2.0f);
-        CHECK(Near(trip.switchedSec, 0.98f, 0.06f));
-        CHECK(trip.slidMeters >= 1.45f);
-        CHECK(hatch.IsSwitching());
-        CHECK(trip.gaveUpSec < 0.0f);
-    }
-
-    // However late the game is, the lid stays open for it.
-    {
-        HatchDeparture hatch{ HatchLidMotion{} };
-        const auto     trip = travel(hatch, 2.0f, 2.5f);
-        CHECK(Near(trip.switchedSec, 2.0f, 0.03f));
-        CHECK(hatch.Lid().IsOpen());
-    }
-
-    // Neither a game that never comes back nor a switch that never happens leaves the hatch open for good.
-    {
-        HatchDeparture hatch{ HatchLidMotion{} };
-        const auto     trip = travel(hatch, 100.0f);
-        CHECK(trip.switchedSec < 0.0f);
-        CHECK(Near(trip.gaveUpSec, 3.0f, 0.05f));
-        HatchDeparture stuck{ HatchLidMotion{} };
-        const auto     stuckTrip = travel(stuck, 0.5f);
-        CHECK(stuckTrip.switchedSec > 0.0f);
-        CHECK(Near(stuckTrip.gaveUpSec - stuckTrip.switchedSec, 3.0f, 0.05f));
-    }
-
-    // Somebody on the ladder has all the time they want. The switch comes as soon as they are up, or after they were refused.
-    {
-        HatchDeparture hatch{ HatchLidMotion{} };
-        hatch.SetClimbing(true);
-        const auto climbing = travel(hatch, 0.5f);
-        CHECK(climbing.switchedSec < 0.0f && climbing.gaveUpSec < 0.0f);
-        CHECK(hatch.Lid().IsOpen());
-        hatch.SetClimbing(false);
-        CHECK(hatch.Advance(kFrameSec) == Step::kSwitch);
-
-        HatchDeparture refused{ HatchLidMotion{} };
-        refused.SetClimbing(true);
-        (void)travel(refused, 0.0f, 0.5f);
-        refused.SetClimbing(false);
-        CHECK(Near(travel(refused, 0.0f, 2.0f).switchedSec, 0.48f, 0.06f));  // once the lid is out of the way
-    }
-
-    // Back through a hatch that is still closing: the lid turns around where it is.
-    {
-        HatchLidMotion closing;
-        closing.Open();
-        (void)Play(closing);
-        closing.Close();
-        (void)Play(closing, 0.4f);
-        const float    slid = closing.Pose().slideMeters;
-        HatchDeparture hatch{ closing };
-        CHECK(slid > 0.3f && hatch.Lid().Pose().slideMeters == slid);
-        CHECK(hatch.Lid().IsOpening());
-        CHECK(travel(hatch, 0.5f, 2.0f).switchedSec < 0.9f);
     }
 }

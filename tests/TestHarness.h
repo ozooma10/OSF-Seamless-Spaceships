@@ -45,7 +45,6 @@ void TestOpenHatch();
 void TestHatchPartsAndHulls();
 void TestHatchLidMotion();
 void TestHatchLidPlacement();
-void TestHatchDeparture();
 void TestLadderRoutes();
 void TestLadderApproach();
 void TestLadderCamera();

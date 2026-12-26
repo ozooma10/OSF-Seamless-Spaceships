@@ -26,7 +26,6 @@ int main()
     TestHatchPartsAndHulls();
     TestHatchLidMotion();
     TestHatchLidPlacement();
-    TestHatchDeparture();
     TestLadderRoutes();
     TestLadderApproach();
     TestLadderCamera();

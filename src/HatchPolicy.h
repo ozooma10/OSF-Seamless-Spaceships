@@ -1,6 +1,5 @@
 #pragma once
 
-#include "LadderRoutes.h"
 #include "ShipPolicy.h"
 
 #include <array>
@@ -8,19 +7,16 @@
 #include <optional>
 #include <string_view>
 
-// What is in the way of the ladder hatches of a landing bay and the lids of the hatches between docked ships, by the names in
-// the game's models. The game keeps one copy of a name whatever its case, so compare them without case. Engine-free.
+// What is in the way of the ladder hatches of a landing bay, by the names in the game's models. The game keeps one copy of a
+// name whatever its case, so compare them without case. Engine-free.
 namespace OSF::Seamless
 {
     struct HatchParts
     {
         std::string_view                lid{};
-        std::string_view                latch{};      // below the lid. Without a name only the game's clip moves it
+        std::string_view                latch{};
         std::string_view                collision{};  // of lid and ladder. Without a name it is that of the model's root
         std::array<std::string_view, 2> plates{};     // black ones that fill the hole behind the lid
-        std::optional<Vec3>             hinge{};      // of a lid that swings up, within the hatch. The others slide
-        bool                            hasClip{};    // the game moves the nodes as well, with a clip of its own
-        std::optional<LadderShape>      ladder{};     // below a docking hatch, which the player climbs on the way out
     };
 
     inline constexpr HatchParts kOutsideHatchParts{
@@ -41,43 +37,10 @@ namespace OSF::Seamless
         return isInside ? kInsideHatchParts : kOutsideHatchParts;
     }
 
-    inline constexpr HatchParts kDockingCeilingHatchParts{
-        .lid = "Hatch",
-        // The far end of the arm that holds the lid. It stays put while the game's clip lifts the rest.
-        .hinge = Vec3{ 0.0f, 0.78f, 2.47f },
-        .hasClip = true,
-        // Three rungs up, their head is through the opening and their hands are at the last rung. Any higher, the camera
-        // would come up through the black plate behind the lid.
-        .ladder = LadderShape{ .height = 2.25f, .undersideMeters = 2.25f, .leaveMeters = 0.75f, .standsFree = true }
-    };
-    inline constexpr HatchParts kDockingFloorHatchParts{
-        .lid = "Hatch001",
-        .latch = "Point002",
-        .hasClip = true
-    };
-
-    // Null for every other door. Docking doors in walls have solid wall right behind them, so those stay as they are.
-    [[nodiscard]] constexpr const HatchParts* FindDockingHatchParts(std::uint32_t baseFormId) noexcept
-    {
-        switch (baseFormId) {
-        case kFormIdDockingHatchCeiling:
-            return &kDockingCeilingHatchParts;
-        case kFormIdDockingHatchFloor:
-            return &kDockingFloorHatchParts;
-        default:
-            return nullptr;
-        }
-    }
-
-    // Whether the player climbs a ladder at that door, unless something speaks against it at the time.
     [[nodiscard]] constexpr bool HasHatchClimb(
         std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg) noexcept
     {
-        if (!isPluginEnabled || !cfg.ladderHatchClimb) {
-            return false;
-        }
-        const auto* const docking = FindDockingHatchParts(baseFormId);
-        return docking ? cfg.dockedEnabled && docking->ladder.has_value() : cfg.landedEnabled && IsLandingHatch(baseFormId);
+        return isPluginEnabled && cfg.landedEnabled && cfg.ladderHatchClimb && IsLandingHatch(baseFormId);
     }
 
     // The plugs below a ship's rooms (SMOD_Plug_*_Bottom). The game leaves the one above the bay's opening in place.

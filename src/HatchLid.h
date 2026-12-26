@@ -3,14 +3,11 @@
 #include "DoorwayMath.h"
 
 #include <array>
-#include <cstdint>
-#include <optional>
 
 // Engine-free.
 namespace OSF::Seamless
 {
-    // Where a hatch's lid is: how far it has slid out of the way, and how far its latch is turned. A lid on a hinge has swung
-    // up by the same share of its way.
+    // How far the lid has slid and how far its latch has turned.
     struct HatchLidPose
     {
         float slideMeters{ 0.0f };
@@ -24,10 +21,8 @@ namespace OSF::Seamless
         Vec3                pos{};
     };
 
-    // Where a mesh piece goes below its node so that the lid moves as one. The node is where the game's own clip has it within
-    // the hatch, and so is the hinge of a lid that swings up instead of sliding.
-    [[nodiscard]] LidPlace PlaceLidPiece(
-        const LidPlace& node, const HatchLidPose& pose, const std::optional<Vec3>& hinge, bool isLatch) noexcept;
+    // Where a mesh piece goes below its node so that the lid moves as one.
+    [[nodiscard]] LidPlace PlaceLidPiece(const HatchLidPose& pose, bool isLatch) noexcept;
 
     // One lid on its way open or shut. The game's own clips only start this slide and stop after 16 cm of it.
     class HatchLidMotion
@@ -59,35 +54,5 @@ namespace OSF::Seamless
         float        m_fromSpeed{ 0.0f };
         float        m_sec{ 1.0e6f };  // since this motion started; it has not yet while negative
         bool         m_isOpening{ false };
-    };
-
-    // A docking hatch between E and the switch to the other side. The game is ready as soon as its own clip has unlatched the
-    // lid. The switch then waits until the lid is out of the way, and until the player is up the ladder if there is one.
-    class HatchDeparture
-    {
-    public:
-        enum class Step : std::uint8_t
-        {
-            kWait = 0,
-            kSwitch,
-            kGiveUp  // the game never came back to it, or never moved the player
-        };
-
-        // The lid may still be closing from an earlier trip.
-        explicit HatchDeparture(const HatchLidMotion& lid) noexcept;
-
-        void                                SetGameReady() noexcept { m_isGameReady = true; }
-        // They may take as long as they like.
-        void                                SetClimbing(bool isClimbing) noexcept { m_isClimbing = isClimbing; }
-        [[nodiscard]] Step                  Advance(float dtSec) noexcept;
-        [[nodiscard]] bool                  IsSwitching() const noexcept { return m_isSwitching; }
-        [[nodiscard]] const HatchLidMotion& Lid() const noexcept { return m_lid; }
-
-    private:
-        HatchLidMotion m_lid;
-        float          m_waitedSec{ 0.0f };
-        bool           m_isGameReady{ false };
-        bool           m_isClimbing{ false };
-        bool           m_isSwitching{ false };
     };
 }

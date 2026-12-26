@@ -27,7 +27,7 @@
         "key": "ladderClimb",
         "type": "bool",
         "label": "Climb ladders",
-        "hint": "Climb the ladder of a landing bay hatch, or the one up to a docking hatch in the ceiling. Turn this off to have the hatch take you there at once, still without a loading screen.",
+        "hint": "Climb the ladder of a landing bay hatch. Turn this off to have the hatch take you there at once, still without a loading screen.",
         "default": true,
         "enabledWhen": { "enabled": true },
         "disabledHint": "Turn on Seamless Spaceships to change this."

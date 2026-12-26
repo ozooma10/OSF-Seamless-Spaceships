@@ -124,7 +124,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t NavMeshInfoMapsPtr = 937521;                 // RVA 0x5FD8180 (+0x78)
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
-        inline constexpr std::uint64_t Actor_SetHeading = 100828;                   // RVA 0x1914120
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
         inline constexpr std::uint64_t ThirdPersonPlaceCamera = 113493;             // RVA 0x1E964B0
 
@@ -512,8 +511,6 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] std::uint32_t                GetActorCollisionFilter(const RE::Actor& actor);
     // Takes the lid out of the hole and leaves the ladder, which is the same body, where it is.
     [[nodiscard]] bool                         SetHatchLidAside(RE::TESObjectREFR* hatch, std::string_view collisionName, bool aside);
-    // False for a model that lacks the lid, or that places its pieces itself. Other mods can replace the game's.
-    [[nodiscard]] bool                         IsHatchLidAtRest(RE::TESObjectREFR* hatch, const HatchParts& parts);
     // The game places the nodes of the lid from its own animation buffer, so this moves the pieces below them.
     [[nodiscard]] bool                         SetHatchLidPose(RE::TESObjectREFR* hatch, const HatchParts& parts, const HatchLidPose& pose);
     [[nodiscard]] bool                         SetHullOffset(RE::TESObjectREFR* hull, const RE::NiPoint3& offset);
