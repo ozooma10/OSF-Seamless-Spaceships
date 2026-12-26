@@ -1,12 +1,12 @@
 #include "OpenedDoors.h"
 
 #include "EngineBindings.h"
+#include "EngineSceneWalk.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <mutex>
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -14,19 +14,21 @@ namespace OSF::Seamless::OpenedDoors
 {
     namespace
     {
-        // Where each piece of a door is within it. The game draws a door from this alone.
+        // Where each piece of a door is on the one that it hangs from. The game's animation writes these for everything but
+        // people, who have a rig for it.
         using Look = std::vector<RE::NiTransform>;
 
         struct Door
         {
-            std::uint32_t           formId{ 0 };
-            Look                    openLook{};        // empty while it is not known
-            const RE::BGSModelNode* model{ nullptr };  // set while it is held in that look, and only to tell it from others
-            int                     heldFrames{ 0 };
-            int                     putBack{ 0 };      // how often the game wanted to draw something else
-            int                     calmUpdates{ 0 };  // since then
-            std::uint64_t           hiddenParts{ 0 };
-            int                     hiddenFramesLeft{ 0 };
+            std::uint32_t         formId{ 0 };
+            Look                  openLook{};        // empty while it is not known
+            const RE::NiAVObject* model{ nullptr };  // set while it is held in that look, and only to tell it from others
+            int                   heldFrames{ 0 };
+            int                   updates{ 0 };
+            int                   putBack{ 0 };      // how often the game wanted to draw something else
+            int                   calmFrames{ 0 };   // since then
+            std::uint64_t         hiddenParts{ 0 };
+            int                   hiddenFramesLeft{ 0 };
         };
         // Models are updated on several threads, and a world can be torn down on another one. Never call the game while
         // holding the lock, because opening a door can update its model right there.
@@ -34,24 +36,31 @@ namespace OSF::Seamless::OpenedDoors
         std::vector<Door> g_doors;
         std::atomic<int>  g_heldCount{ 0 };  // spares all other models the lock
 
-        [[nodiscard]] RE::BGSModelNode* GetModel(RE::TESObjectREFR& door)
+        // The model itself is left out, because that is where the door stands in the world.
+        template <class Fn>
+        void ForEachPiece(RE::NiAVObject& model, Fn&& visit)
         {
-            const auto  root = door.Get3D(false);
-            auto* const fadeNode = root ? root->GetAsFadeNode() : nullptr;
-            return fadeNode ? fadeNode->bgsModelNode.get() : nullptr;
+            Engine::WalkSceneGraphBounded(&model, [&](RE::NiAVObject& piece, int depth) {
+                if (depth != 0) {
+                    visit(piece);
+                }
+            });
         }
 
-        [[nodiscard]] std::span<RE::NiTransform> GetPieces(const RE::BGSModelNode& model)
+        [[nodiscard]] Look ReadLook(RE::NiAVObject* model)
         {
-            const auto* const local = model.rig ? model.rig->local : nullptr;
-            return local && local->data ? std::span{ local->data, model.rigBoneCount } : std::span<RE::NiTransform>{};
+            Look look{};
+            if (model && model->GetAsFadeNode()) {  // the only kind that ModelUpdate sees
+                ForEachPiece(*model, [&](const RE::NiAVObject& piece) { look.push_back(piece.local); });
+            }
+            return look;
         }
 
         [[nodiscard]] bool IsSamePlace(const RE::NiTransform& a, const RE::NiTransform& b)
         {
-            constexpr float kTolerance = 0.005f;  // meters, and for the axes
+            constexpr float kTolerance = 0.005f;  // meters, and for the axes and the size
 
-            if (a.translate.GetDistance(b.translate) > kTolerance) {
+            if (a.translate.GetDistance(b.translate) > kTolerance || std::fabs(a.scale - b.scale) > kTolerance) {
                 return false;
             }
             for (std::size_t row = 0; row < 3; ++row) {
@@ -64,38 +73,40 @@ namespace OSF::Seamless::OpenedDoors
             return true;
         }
 
-        void PutBack(const RE::BGSModelNode& model)
+        void PutBack(RE::NiAVObject& model)
         {
             std::scoped_lock lock{ g_mutex };
             const auto       door = std::ranges::find(g_doors, &model, &Door::model);
             if (door == g_doors.end()) {
                 return;
             }
-            const auto pieces = GetPieces(model);
-            if (pieces.size() != door->openLook.size()) {
+            const auto look = ReadLook(&model);
+            if (look.size() != door->openLook.size()) {
                 return;
             }
-            if (std::ranges::equal(pieces, door->openLook, IsSamePlace)) {
-                ++door->calmUpdates;
+            ++door->updates;
+            if (std::ranges::equal(look, door->openLook, IsSamePlace)) {
                 return;
             }
-            std::ranges::copy(door->openLook, pieces.begin());
+            ForEachPiece(model, [openPiece = door->openLook.begin()](RE::NiAVObject& piece) mutable { piece.local = *openPiece++; });
             ++door->putBack;
-            door->calmUpdates = 0;
+            door->calmFrames = 0;
         }
 
-        // The last step before a model is drawn: it works out where its pieces are in the world.
+        // The last step before a model is drawn: it works out where its pieces are in the world. Which of the three it is
+        // depends on what has moved.
+        template <std::size_t Slot>
         struct ModelUpdate
         {
-            static bool Modified(RE::BGSModelNode* model, void* parent, RE::NiUpdateData* data, RE::NiTransform* moved)
+            static void* Modified(RE::BSFadeNode* model, RE::NiUpdateData* data)
             {
                 if (g_heldCount.load(std::memory_order_relaxed) != 0) {
                     PutBack(*model);
                 }
-                return Original(model, parent, data, moved);
+                return Original(model, data);
             }
 
-            static inline REL::THookVFT Original{ RE::VTABLE::BGSModelNode[0], Engine::Offsets::kModelNodeUpdateVtableSlot, Modified };
+            static inline REL::THookVFT Original{ RE::VTABLE::BSFadeNode[0], Slot, Modified };
         };
 
         [[nodiscard]] Door& GetDoorLocked(std::uint32_t formId)
@@ -113,24 +124,24 @@ namespace OSF::Seamless::OpenedDoors
         // Returns false when its open look is not known, or belongs to another model.
         [[nodiscard]] bool Hold(RE::TESObjectREFR& ref)
         {
-            const auto* const model = GetModel(ref);
-            const std::size_t pieceCount = model ? GetPieces(*model).size() : 0;
+            const auto model = ref.Get3D(false);
+            const auto pieceCount = ReadLook(model.get()).size();
 
             std::scoped_lock lock{ g_mutex };
             auto&            door = GetDoorLocked(ref.GetFormID());
-            door.model = pieceCount != 0 && pieceCount == door.openLook.size() ? model : nullptr;
-            door.heldFrames = door.putBack = door.calmUpdates = 0;
+            door.model = pieceCount != 0 && pieceCount == door.openLook.size() ? model.get() : nullptr;
+            door.heldFrames = door.updates = door.putBack = door.calmFrames = 0;
             CountHeldLocked();
             return door.model != nullptr;
         }
 
         void Service(std::uint32_t formId)
         {
-            constexpr int kCalmUpdates = 10;
+            constexpr int kCalmFrames = 10;
             constexpr int kMostHeldFrames = 60;
 
             auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(formId);
-            const bool  isThere = ref && !ref->IsDisabled() && !ref->IsDeleted() && ref->Get3D(false);
+            const auto  model = ref && !ref->IsDisabled() && !ref->IsDeleted() ? ref->Get3D(false) : nullptr;
 
             Door          released{};
             std::uint64_t partsToShow = 0;
@@ -140,28 +151,32 @@ namespace OSF::Seamless::OpenedDoors
                 if (door == g_doors.end()) {
                     return;
                 }
-                if (door->hiddenFramesLeft != 0 && (!isThere || --door->hiddenFramesLeft == 0)) {
+                if (door->hiddenFramesLeft != 0 && (!model || --door->hiddenFramesLeft == 0)) {
                     door->hiddenFramesLeft = 0;
                     partsToShow = std::exchange(door->hiddenParts, 0);
                 }
-                if (door->model && (!isThere || door->calmUpdates >= kCalmUpdates || ++door->heldFrames == kMostHeldFrames)) {
-                    released = *door;
-                    door->model = nullptr;
-                    CountHeldLocked();
+                if (door->model) {
+                    // Counted from its first update on. The game may stop updating a door that has settled.
+                    door->calmFrames += door->updates != 0 ? 1 : 0;
+                    if (model.get() != door->model || door->calmFrames == kCalmFrames || ++door->heldFrames == kMostHeldFrames) {
+                        released = *door;
+                        door->model = nullptr;
+                        CountHeldLocked();
+                    }
                 }
             }
-            if (!isThere) {
+            if (!model) {
                 return;
             }
             if (partsToShow != 0) {
                 (void)Engine::SetRefPartsHidden(ref, false, partsToShow);
             }
             if (released.model) {
-                if (released.putBack != 0 && released.calmUpdates < kCalmUpdates) {
+                if (released.putBack != 0 && released.calmFrames < kCalmFrames) {
                     REX::WARN("[Ship] Bay door 0x{:08X} looks shut although the way through it is open", formId);
                 } else {
-                    REX::INFO("[Ship] Bay door 0x{:08X} kept its open look, put back {} times in {} frames",
-                        formId, released.putBack, released.heldFrames);
+                    REX::INFO("[Ship] Bay door 0x{:08X} kept its open look, put back in {} of {} updates",
+                        formId, released.putBack, released.updates);
                 }
             }
         }
@@ -169,7 +184,9 @@ namespace OSF::Seamless::OpenedDoors
 
     bool AreHooksInstalled()
     {
-        return Engine::AreInstalled<ModelUpdate>();
+        using namespace Engine::Offsets;
+        return Engine::AreInstalled<ModelUpdate<kFadeNodeUpdateVtableSlot>, ModelUpdate<kFadeNodeUpdateMovingVtableSlot>,
+            ModelUpdate<kFadeNodeUpdateRigidVtableSlot>>();
     }
 
     bool Open(RE::TESObjectREFR& ref)
@@ -191,18 +208,17 @@ namespace OSF::Seamless::OpenedDoors
             auto&            door = GetDoorLocked(ref.GetFormID());
             door.hiddenParts |= hiddenParts;
             door.hiddenFramesLeft = kHiddenFrames;
+            REX::INFO("[Ship] Bay door 0x{:08X} is hidden for {} frames, as its open look is not known", ref.GetFormID(), kHiddenFrames);
         }
         return true;
     }
 
     void RememberLook(RE::TESObjectREFR& ref)
     {
-        const auto* const model = GetModel(ref);
-        const auto        pieces = model ? GetPieces(*model) : std::span<RE::NiTransform>{};
-
+        auto             look = ReadLook(ref.Get3D(false).get());
         std::scoped_lock lock{ g_mutex };
         if (auto& door = GetDoorLocked(ref.GetFormID()); door.openLook.empty()) {
-            door.openLook.assign(pieces.begin(), pieces.end());
+            door.openLook = std::move(look);
         }
     }
 
