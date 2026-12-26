@@ -424,6 +424,20 @@ namespace OSF::Seamless
         kStarbornSpecial
     };
 
+    // The two ends of the ladder shaft of a landing bay: ShipExtDoor_ShipCeilingLoadHatch and ShipFloorLoadHatch
+    inline constexpr std::uint32_t kFormIdOutsideHatch = 0x00144F86u;
+    inline constexpr std::uint32_t kFormIdInsideHatch = 0x00144F85u;
+
+    [[nodiscard]] constexpr bool IsLandingHatch(std::uint32_t baseFormId) noexcept
+    {
+        return baseFormId == kFormIdOutsideHatch || baseFormId == kFormIdInsideHatch;
+    }
+
+    [[nodiscard]] constexpr bool IsLandingHatchPair(std::uint32_t baseFormIdA, std::uint32_t baseFormIdB) noexcept
+    {
+        return IsLandingHatch(baseFormIdA) && IsLandingHatch(baseFormIdB) && baseFormIdA != baseFormIdB;
+    }
+
     struct ShipDoorType
     {
         std::uint32_t         baseFormId{ 0 };
@@ -463,13 +477,13 @@ namespace OSF::Seamless
         { 0x0003E236u, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // UC01_ExLg_DockingDoor01_Load
 
         // Vertical floor/ceiling ladder hatches (Nova NG-6, Deimos 120LD, Hope 4, top/bottom dockers)
-        { 0x00144F85u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipFloorLoadHatch
-        { 0x00144F86u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipExtDoor_ShipCeilingLoadHatch
-        { 0x00009CF4u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipDockingHatchCeiling01
-        { 0x00205AA6u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipDockingHatchFloor
-        { 0x00051CE8u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipLDDoorFloor01
-        { 0x0000B7D3u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipLDMidSock1
-        { 0x00010064u, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipRotoLiftDoor
+        { kFormIdInsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },   // ShipFloorLoadHatch
+        { kFormIdOutsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipExtDoor_ShipCeilingLoadHatch
+        { 0x00009CF4u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipDockingHatchCeiling01
+        { 0x00205AA6u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipDockingHatchFloor
+        { 0x00051CE8u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipLDDoorFloor01
+        { 0x0000B7D3u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipLDMidSock1
+        { 0x00010064u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipRotoLiftDoor
 
         // Starborn invisible / special portals
         { 0x00010825u, ShipDoorGeometryClass::kStarbornSpecial },  // StarbornShipExt_InvisibleDoor01_Load01

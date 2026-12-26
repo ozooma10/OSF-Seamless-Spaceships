@@ -1,5 +1,7 @@
 #include "DoorwayMath.h"
 
+#include "HatchMath.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -457,6 +459,17 @@ namespace OSF::Seamless
         return m_spot && std::hypot(player.x - m_spot->x, player.y - m_spot->y) >= kRoomForBothMeters;
     }
 
+    // Which way leads off the way through. Whoever has climbed down stands right at the ladder, on the side of its rungs, so
+    // where they are says nothing about that.
+    Vec2 CompanionEntrance::FindWayOff(Vec3 player) const noexcept
+    {
+        const Vec2 toPlayer{ player.x - m_crossing.x, player.y - m_crossing.y };
+        if (m_besideHatch && !IsBesideHatch(std::hypot(toPlayer.x, toPlayer.y))) {
+            return { m_besideHatch->x - m_crossing.x, m_besideHatch->y - m_crossing.y };
+        }
+        return toPlayer;
+    }
+
     bool CompanionEntrance::Advance(double elapsedMs, Vec3 player, Vec3 camera, Vec3 viewDir) noexcept
     {
         constexpr float  kClearMeters = 2.5f;
@@ -483,7 +496,8 @@ namespace OSF::Seamless
             const Vec2 toPlayer{ player.x - m_spot->x, player.y - m_spot->y };
             return { .position = *m_spot, .yaw = Forward2DToYaw(toPlayer), .metersFromPlayer = std::hypot(toPlayer.x, toPlayer.y) };
         }
-        return { .position = player, .yaw = Forward2DToYaw({ m_crossing.x - player.x, m_crossing.y - player.y }) };
+        const Vec2 wayOff = FindWayOff(player);
+        return { .position = player, .yaw = Forward2DToYaw({ -wayOff.x, -wayOff.y }) };
     }
 
     Vec3 RotateVelocityXY(Vec3 vel, float deltaYawRad) noexcept

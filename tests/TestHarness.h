@@ -39,5 +39,12 @@ void TestArrivalDoorAutoCloseAndCameraTransform();
 void TestCompanionEntrance();
 void TestShipDoorAnimGraphRedirect();
 
+void TestHatchShaft();
+void TestOpenHatch();
+void TestHatchPartsAndHulls();
+void TestHatchLidMotion();
+void TestLadderRoutes();
+void TestLadderCamera();
+
 void TestConfigParsing();
 void TestShippedIniDefaultParity();

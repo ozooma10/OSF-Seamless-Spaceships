@@ -1,0 +1,112 @@
+#include "HatchLid.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace OSF::Seamless
+{
+    namespace
+    {
+        // The lid is 1.55 m wide, so this takes it just past the edge of the hole.
+        constexpr float kLidTravelMeters = 1.57f;
+        constexpr float kLatchTurnRad = 1.396f;
+
+        // Opening: the latch turns, the seal cracks, and then the lid slides away.
+        constexpr float kLatchTurnSec = 0.36f;
+        constexpr float kSealMeters = 0.05f;
+        constexpr float kSealStartSec = 0.10f;
+        constexpr float kSealSec = 0.28f;
+        constexpr float kSlideStartSec = 0.30f;
+        constexpr float kSlideSec = 0.80f;
+
+        // Closing: the lid slides back, and the latch turns as it comes home.
+        constexpr float kSlideBackSec = 0.85f;
+        constexpr float kLatchBackStartSec = 0.73f;
+        constexpr float kLatchBackSec = 0.30f;
+
+        // From 0 to 1 with no jolt at either end.
+        [[nodiscard]] float Ease(float x) noexcept
+        {
+            x = std::clamp(x, 0.0f, 1.0f);
+            return x * x * x * (10.0f - 15.0f * x + 6.0f * x * x);
+        }
+
+        // The same between two places, for a lid that already has some speed.
+        [[nodiscard]] float EaseFrom(float from, float speed, float to, float sec, float durationSec) noexcept
+        {
+            const float x = std::clamp(sec / durationSec, 0.0f, 1.0f);
+            const float carried = speed * durationSec * x * (1.0f - x * x * (6.0f - 8.0f * x + 3.0f * x * x));
+            return std::clamp(from + (to - from) * Ease(x) + carried, 0.0f, kLidTravelMeters);
+        }
+    }
+
+    void HatchLidMotion::Open(float delaySec) noexcept
+    {
+        Start(true, delaySec);
+    }
+
+    void HatchLidMotion::Close(float delaySec) noexcept
+    {
+        Start(false, delaySec);
+    }
+
+    void HatchLidMotion::Start(bool opening, float delaySec) noexcept
+    {
+        if (opening == m_isOpening) {
+            return;
+        }
+        const bool wasMoving = IsMoving() && m_sec > 0.0f;
+        m_from = m_pose;
+        m_fromSpeed = wasMoving ? m_slideSpeed : 0.0f;
+        m_sec = wasMoving ? 0.0f : -delaySec;
+        m_isOpening = opening;
+    }
+
+    void HatchLidMotion::Advance(float dtSec) noexcept
+    {
+        if (!IsMoving() || !(dtSec > 0.0f)) {
+            return;
+        }
+        m_sec += dtSec;
+        const auto next = PoseAt(m_sec);
+        m_slideSpeed = (next.slideMeters - m_pose.slideMeters) / dtSec;
+        m_pose = next;
+    }
+
+    float HatchLidMotion::OpenShare() const noexcept
+    {
+        return m_pose.slideMeters / kLidTravelMeters;
+    }
+
+    bool HatchLidMotion::WillBeOpenBy(float slideMeters, float inSec) const noexcept
+    {
+        return m_isOpening && PoseAt(m_sec + inSec).slideMeters >= slideMeters;
+    }
+
+    float HatchLidMotion::DurationSec() const noexcept
+    {
+        if (!m_isOpening) {
+            return kLatchBackStartSec + kLatchBackSec;
+        }
+        return m_from.slideMeters > 0.0f ? kSlideSec : kSlideStartSec + kSlideSec;
+    }
+
+    HatchLidPose HatchLidMotion::PoseAt(float sec) const noexcept
+    {
+        if (!m_isOpening) {
+            return {
+                .slideMeters = EaseFrom(m_from.slideMeters, m_fromSpeed, 0.0f, sec, kSlideBackSec),
+                .latchRad = m_from.latchRad * (1.0f - Ease((sec - kLatchBackStartSec) / kLatchBackSec))
+            };
+        }
+        const float latchRad = std::lerp(m_from.latchRad, kLatchTurnRad, Ease(sec / kLatchTurnSec));
+        if (m_from.slideMeters > 0.0f) {
+            return { .slideMeters = EaseFrom(m_from.slideMeters, m_fromSpeed, kLidTravelMeters, sec, kSlideSec), .latchRad = latchRad };
+        }
+        return {
+            .slideMeters = kSealMeters * Ease((sec - kSealStartSec) / kSealSec) +
+                           (kLidTravelMeters - kSealMeters) * Ease((sec - kSlideStartSec) / kSlideSec),
+            .latchRad = latchRad
+        };
+    }
+}

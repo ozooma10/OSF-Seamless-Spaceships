@@ -230,6 +230,12 @@ namespace OSF::Seamless
             : m_crossing(crossing)
         {
         }
+        // A ladder hatch, and the spot beside it where the game puts whoever comes through.
+        CompanionEntrance(Vec3 hatch, Vec3 besideHatch) noexcept
+            : m_crossing(hatch),
+              m_besideHatch(besideHatch)
+        {
+        }
 
         // For every frame the player is on foot. True once it is time, which is after ten seconds at the latest.
         [[nodiscard]] bool Advance(double elapsedMs, Vec3 player, Vec3 camera, Vec3 viewDir) noexcept;
@@ -239,8 +245,10 @@ namespace OSF::Seamless
 
     private:
         [[nodiscard]] bool HasRoomFor(Vec3 player) const noexcept;
+        [[nodiscard]] Vec2 FindWayOff(Vec3 player) const noexcept;
 
         Vec3                m_crossing{};
+        std::optional<Vec3> m_besideHatch{};
         std::optional<Vec3> m_spot{};
         double              m_waitedMs{ 0.0 };
     };

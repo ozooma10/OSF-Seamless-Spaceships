@@ -20,6 +20,13 @@ int main()
     TestCompanionEntrance();
     TestShipDoorAnimGraphRedirect();
 
+    TestHatchShaft();
+    TestOpenHatch();
+    TestHatchPartsAndHulls();
+    TestHatchLidMotion();
+    TestLadderRoutes();
+    TestLadderCamera();
+
     TestConfigParsing();
     TestShippedIniDefaultParity();
 

@@ -432,6 +432,25 @@ void TestCompanionEntrance()
     CompanionEntrance cameBack{ kCrossing };
     CHECK(!cameBack.Advance(kFrameMs, metersIn(3.0f), eyes(metersIn(3.0f), 0.0f), kNorth));
     CHECK(cameBack.Place(metersIn(2.5f)).metersFromPlayer == 0.0f);
+
+    // Beside a ladder hatch they come in away from the hole, also at a player who has not moved since the climb. The game
+    // changes cells right there, so that spot alone gives no direction.
+    constexpr Vec3 kHatch{ -0.53f, -8.45f, -0.62f };
+    constexpr Vec3 kBesideHatch{ -0.87f, -9.34f, -0.55f };
+    constexpr Vec3 kSteppedOff{ -0.53f, -7.45f, -0.62f };
+    const auto     behind = [](const CompanionEntrance::Placement& place) {
+        const Vec2 facing = YawToForward2D(place.yaw);
+        return Vec2{ -facing.x, -facing.y };
+    };
+    CHECK(Near(behind(CompanionEntrance{ kHatch, kBesideHatch }.Place(kSteppedOff)).y, 1.0f));
+
+    // At the foot the player stands between the middle of the hatch and the rungs. They come in where the game would put them.
+    constexpr Vec3 kFootHatch{ -923.56f, 1617.78f, -159.23f };
+    constexpr Vec3 kBesideFoot{ -921.97f, 1617.77f, -159.23f };
+    for (const float metersToRungs : { 0.0f, 0.22f }) {
+        const Vec3 atFoot{ kFootHatch.x, kFootHatch.y - metersToRungs, kFootHatch.z };
+        CHECK(behind(CompanionEntrance{ kFootHatch, kBesideFoot }.Place(atFoot)).x > 0.99f);
+    }
 }
 
 void TestShipDoorAnimGraphRedirect()
