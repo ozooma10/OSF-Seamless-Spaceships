@@ -1,5 +1,26 @@
 # OSF Seamless Spaceships performance baseline
 
+## Optimization follow-up · 26 December 2026
+
+The rerun paused after seven complete captures. The original eleven baseline records below remain unchanged. These comparisons use 57deeef and 29c32f0 with matching ladder models, settings and 1920 × 1049 client bounds. Both fresh baseline profiles and all five optimized captures are in the [archive](performance/).
+
+Route | Before | After | Change in mean plugin update time
+---|---:|---:|---:
+Dock | [17.28 µs](performance/20261226-145342-865-Ship-Dock-Profile.json) | [6.45 µs](performance/20261226-150217-458-Ship-Dock-Profile.json) | −62.7%
+Walk-in bay | [21.63 µs](performance/20261226-145751-578-Ship-Bay-Profile.json) | [12.79 µs](performance/20261226-150826-120-Ship-Bay-Profile.json) | −40.9%
+
+These private measurements include setup between windows. The idle save check fell from 12.34–12.80 µs to 0.08–0.10 µs. The optimized traces recorded 19,725 early returns with automatic saves disabled. Bay update p95 barely changed, from 36.6 to 36.5 µs. The open bay still slowed game-thread updates. On the profiled exit, sleeps took 14.76 ms, processing loads took 0.39 ms and readiness checks took 0.015 ms. Returning from The Eye averaged 26.34 ms inside the original call and nested hooks, including 10.53 ms switching interiors. The dock eligibility check averaged 0.021 ms on returns.
+
+Normal DLL route | Median movement total in ms, before → after | Median peak gap in ms, before → after
+---|---|---
+[Hatch](performance/20261226-151656-477-Ship-Hatch-Release.json), four trips | Board 14.18 → 16.95, exit 22.60 → 20.72 | Board 18.85 → 24.02, exit 33.86 → 32.74
+[Dock](performance/20261226-151418-688-Ship-Dock-Release.json), three trips | Station 12.52 → 10.93, return 25.63 → 28.66 | Station 16.72 → 15.52, return 29.33 → 32.81
+[Bay](performance/20261226-151122-811-Ship-Bay-Release.json), one trip | Board 22.84 → 25.42, exit 38.47 → 28.92 | Board 37.56 → 42.91, exit 59.48 → 43.42
+
+All 24 optimized transfers completed without a logged loading menu or fade. No optimized window exceeded 50 ms. The direct hatch boarding peak increased 27.4%, crossing the comparison warning threshold. The normal DLL results are mixed and do not establish a transfer or FPS improvement. Reverse-order repeats, a new control and the ladder comparison were incomplete. The ladder run lost foreground before sending input. Live saves with the new code remain unverified. Do not count interrupted captures as passes.
+
+## Original baseline
+
 26 December 2026 · Starfield 1.16.244.0 · 11 complete captures · 85,358 game-thread intervals · 46 modded transfers and 16 control transfers
 
 **The slowest transfer was a 38.47 ms walk-in bay exit.** Returning to the docked ship averaged 25.83 ms, more than twice the cost of going to the station. The most severe individual hitch was a 135 ms settling interval on the earlier build. It did not reproduce. The strongest steady-state signal was slower updates while the walk-in bay was held open.
