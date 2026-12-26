@@ -363,6 +363,7 @@ namespace OSF::Seamless::Engine
     void                           ComputeExteriorGridCoords(RE::TESWorldSpace* ws, const RE::NiPoint3& pos, std::int32_t& outGx, std::int32_t& outGy) noexcept;
     // The outdoor cells attached around the player, or none when they are in another world.
     [[nodiscard]] std::vector<RE::TESObjectCELL*> CollectAttachedGridCells(RE::TESWorldSpace* ws);
+    [[nodiscard]] bool IsGridCellAttached(RE::TESWorldSpace* ws, std::int32_t x, std::int32_t y) noexcept;
     // Attached, with nothing of its own still loading.
     [[nodiscard]] bool IsCellFullyLoaded(const RE::TESObjectCELL* cell) noexcept;
     // The same for every outdoor cell within 50 m of a position. The world's persistent cell is not one of them.

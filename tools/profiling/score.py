@@ -12,7 +12,8 @@ import struct
 import sys
 
 KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull open timer autosave "
-         "menu hatch use_hatch clear_way clear_bay save_idle").split()
+         "menu hatch use_hatch clear_way clear_bay save_idle position_hook position_engine "
+         "switch_interior finalize docked_probe exit_ready attach_loads exit_sleep game_wait").split()
 STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked"}
 MOD = "OSF Seamless Spaceships"
 EVENT = struct.Struct("<qII")

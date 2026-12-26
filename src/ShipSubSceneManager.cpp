@@ -62,10 +62,7 @@ namespace OSF::Seamless
                  std::abs(refCenterX - gx) <= 1 && std::abs(refCenterY - gy) <= 1 &&
                  std::abs(gridCenterX - gx) <= 1 && std::abs(gridCenterY - gy) <= 1);
 
-            outDestGridAttached = std::ranges::any_of(Engine::CollectAttachedGridCells(targetWs), [&](const auto* cell) {
-                const auto* const at = cell->cellData.exterior;
-                return at && at->cellX == gx && at->cellY == gy;
-            });
+            outDestGridAttached = Engine::IsGridCellAttached(targetWs, gx, gy);
         }
 
         [[nodiscard]] std::string ManagedModeName(
@@ -225,6 +222,9 @@ namespace OSF::Seamless
         const Engine::TeleportRequestView* directReq) const
     {
         LiveDockedProbeContext ctx{};
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope dockedTime{ Bench::Kind::kDockedProbe };
+#endif
         const auto&            cfg = ConfigManager::GetSingleton().Get();
 
         DockedShipProbe probe{};

@@ -1636,6 +1636,9 @@ namespace OSF::Seamless
         {
             static void Modified(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag)
             {
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope switchTime{ Bench::Kind::kSwitchInterior };
+#endif
                 auto& ctrl = GetSingleton();
 
                 // Temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
@@ -1937,6 +1940,9 @@ namespace OSF::Seamless
         RE::PlayerCharacter*                          player,
         const REL::THook<bool(RE::PlayerCharacter*)>& original)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope hookTime{ Bench::Kind::kPositionHook };
+#endif
         const double startMs = Engine::NowMs();
 
         const auto direction = ShipSubSceneManager::GetSingleton().TakeArmedTransition();
@@ -2030,6 +2036,9 @@ namespace OSF::Seamless
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay, hatchEntrance };
             g_walksThrough = walksThroughBay;
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope engineTime{ Bench::Kind::kPositionEngine };
+#endif
             result = original(player);
             g_walksThrough = false;
         }
@@ -2074,6 +2083,9 @@ namespace OSF::Seamless
             }
 
             if (!m_endLoadingScreenRan && (m_forceLoadBypassed || !isLandedExit)) {
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope finalizeTime{ Bench::Kind::kFinalize };
+#endif
                 bool wentThrough = false;
                 {
                     std::scoped_lock lock{ m_stateMutex };
