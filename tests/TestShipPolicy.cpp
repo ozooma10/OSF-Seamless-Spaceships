@@ -359,6 +359,11 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(EvaluateDeferredTravelAutosave(true, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
 
+    // A move the game was asked for but has not made
+    CHECK(!IsMoveRequestStale(500.0));
+    CHECK(!IsMoveRequestStale(kMaxMoveRequestAgeMs));
+    CHECK(IsMoveRequestStale(kMaxMoveRequestAgeMs + 1.0));
+
     // Leaving a ship while the world outside is still loading
     CHECK(EvaluateExitWait(true, true, true, 0.0) == ExitWaitAction::kArrive);
     CHECK(EvaluateExitWait(true, true, false, 0.0) == ExitWaitAction::kWait);

@@ -503,6 +503,7 @@ namespace OSF::Seamless
         VisualSnap::GetSingleton().OnFrame();
         ServiceWalkThrough(nowMs);
         ServiceArrivalDoor(nowMs);
+        GiveUpStaleCrossing(nowMs);
         ShowArrivalDoorOnceOpen();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading()) {
@@ -531,6 +532,7 @@ namespace OSF::Seamless
             .walkingVelocity = RotateVelocityXY(ReadWalkingVelocity(&player), frame.deltaYawRad),
             .frame = frame,
             .camSnap = Engine::CaptureThirdPersonCameraSnapshot(),
+            .requestedMs = Engine::NowMs(),
         };
     }
 
@@ -897,21 +899,7 @@ namespace OSF::Seamless
                 GoThroughDoor(wayBack.openCloseSelf, wayBack.doorRef, player, true);
             }
             if (!readyToFire || !m_swappedSkipLoading) {
-                std::uint32_t leftoverHidden = 0u;
-                {
-                    std::scoped_lock lock{ m_stateMutex };
-                    if (m_pendingCrossing) {
-                        leftoverHidden = m_pendingCrossing->hiddenDoorBFormId;
-                        m_pendingCrossing.reset();
-                    }
-                }
-                RestoreHiddenRefById(leftoverHidden, "reverse arrival commit rejected");
-                RestoreStroudBayHull("reverse arrival commit rejected");
-                if (wayBackBoards) {
-                    (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
-                        snap.doorFormId, "reverse arrival commit rejected", true);
-                }
-                SnapCloseDoorRef(wayBack.doorRef, false, true);
+                AbandonCrossing("reverse arrival commit rejected");
             }
             return;
         }
@@ -933,6 +921,41 @@ namespace OSF::Seamless
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
                 snap.doorFormId, "return bay Door B auto-close", allowDemoteOnClose);
         }
+    }
+
+    void ShipTransitionController::AbandonCrossing(const char* reason)
+    {
+        std::optional<BayCrossing> crossing;
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            crossing = std::exchange(m_pendingCrossing, std::nullopt);
+        }
+        if (!crossing) {
+            return;
+        }
+        RestoreHiddenRefById(crossing->hiddenDoorBFormId, reason);
+        RestoreStroudBayHull(reason);
+        if (crossing->isBoard) {
+            (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(crossing->doorAFormId, reason, true);
+        }
+        SnapCloseDoorRef(RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing->doorAFormId), false, true);
+    }
+
+    void ShipTransitionController::GiveUpStaleCrossing(double nowMs)
+    {
+        DoorwayFrame frame{};
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            if (!m_pendingCrossing || !IsMoveRequestStale(nowMs - m_pendingCrossing->requestedMs)) {
+                return;
+            }
+            frame = m_pendingCrossing->frame;
+        }
+        REX::WARN("[Ship] Bay CROSSING_GIVEN_UP, the game never moved the player");
+        if (auto* const player = RE::PlayerCharacter::GetSingleton()) {
+            MoveOutOfDoorway(*player, frame);
+        }
+        AbandonCrossing("the game never moved the player");
     }
 
     bool ShipTransitionController::IsInMenuOrLoading() const
@@ -1822,7 +1845,8 @@ namespace OSF::Seamless
             }
 
             m_activeCommit = ActiveCommitContext{};
-            if (isSeamlessShip && m_pendingCrossing) {
+            if (m_pendingCrossing &&
+                direction == (m_pendingCrossing->isBoard ? ShipTransitionDirection::kBoardDoor : ShipTransitionDirection::kExitDoor)) {
                 walksThroughBay = true;
                 m_activeCommit.active = true;
                 m_activeCommit.crossing = *m_pendingCrossing;
@@ -1878,6 +1902,21 @@ namespace OSF::Seamless
 
         const double endMs = Engine::NowMs();
         const double totalMs = endMs - startMs;
+
+        // The game has not moved the player. While a message box is open it refuses and asks again every frame, so all of this
+        // has to be ready for the next time. If it does not ask again, both run out.
+        if (isSeamlessShip && !result) {
+            {
+                std::scoped_lock lock{ m_stateMutex };
+                if (m_activeCommit.active) {
+                    m_pendingCrossing = m_activeCommit.crossing;
+                    m_pendingCrossing->requestedMs = endMs;
+                }
+                m_activeCommit = ActiveCommitContext{};
+            }
+            ShipSubSceneManager::GetSingleton().ArmTransition(direction, endMs);
+            return false;
+        }
 
         // Post-transition flag hygiene
         if (m_raisedSkipInForceLoad && Engine::ReadGlobalSkipLoadingScreen() != 0u) {

@@ -49,6 +49,9 @@ namespace OSF::Seamless
         // So its parts stay hidden until its animation has caught up.
         [[nodiscard]] bool OpenArrivalDoor(RE::TESObjectREFR* door);
         void               ShowArrivalDoorOnceOpen();
+        // The game can refuse the move that a crossing waits for.
+        void GiveUpStaleCrossing(double nowMs);
+        void AbandonCrossing(const char* reason);
         void ServiceDeferredTravelAutosave(double nowMs);
         [[nodiscard]] bool IsInMenuOrLoading() const;
         // Before a save, which would keep the player under the floor if the door were closed on them
@@ -105,6 +108,7 @@ namespace OSF::Seamless
             Vec3                              walkingVelocity{};  // as seen from the far side
             DoorwayFrame                      frame{};
             Engine::ThirdPersonCameraSnapshot camSnap{};
+            double                            requestedMs{ 0.0 };  // when the game last had the chance to make the move
         };
 
         // Where the player comes out and how they move and look there. The caller adds the doors and the ship.

@@ -840,6 +840,14 @@ namespace OSF::Seamless
         return !mounted && msSinceMountRequest < kMaxMountWaitMs;
     }
 
+    // The game moves the player within a few frames of being asked to, unless it refuses.
+    inline constexpr double kMaxMoveRequestAgeMs = 2500.0;
+
+    [[nodiscard]] constexpr bool IsMoveRequestStale(double msSinceRequest) noexcept
+    {
+        return msSinceRequest > kMaxMoveRequestAgeMs;
+    }
+
     // Pure policy for deferring bSaveOnTravel autosaves until an open bay doorway has cleared.
     enum class DeferredTravelAutosaveAction : std::uint8_t
     {

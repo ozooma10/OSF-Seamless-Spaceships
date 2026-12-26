@@ -848,6 +848,14 @@ namespace OSF::Seamless
         return direction;
     }
 
+    void ShipSubSceneManager::DisarmTransition() noexcept
+    {
+        if (TakeArmedTransition() != ShipTransitionDirection::kNone &&
+            Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() != 0u) {
+            Engine::WriteGlobalSkipLoadingScreen(0u);
+        }
+    }
+
     void ShipSubSceneManager::ArmCockpitTransition(
         Engine::TeleportRequestView& request,
         ShipTransitionDirection      direction,
@@ -929,7 +937,7 @@ namespace OSF::Seamless
     void ShipSubSceneManager::OnWorldTeardown(double nowMs, const char* reason)
     {
         m_lastWorldTeardownMs = nowMs;
-        (void)TakeArmedTransition();
+        DisarmTransition();
         m_cachedLandedDoorFormId = 0u;
         m_cachedDockedDoorFormId = 0u;
 
@@ -958,19 +966,14 @@ namespace OSF::Seamless
             }
         }
 
-        // Expire stale armed transition (> 2.5 s without PositionPlayer)
-        if (m_armedDirection.load(std::memory_order_acquire) != ShipTransitionDirection::kNone) {
-            const double armedAt = m_armedMs.load(std::memory_order_relaxed);
-            if (armedAt > 0.0 && (nowMs - armedAt) > 2500.0) {
-                (void)TakeArmedTransition();
-                if (Engine::ReadGlobalLoadingScreenActive() == 0u && Engine::ReadGlobalSkipLoadingScreen() != 0u) {
-                    Engine::WriteGlobalSkipLoadingScreen(0u);
-                }
-            }
+        bool armed = m_armedDirection.load(std::memory_order_acquire) != ShipTransitionDirection::kNone;
+        if (armed && IsMoveRequestStale(nowMs - m_armedMs.load(std::memory_order_relaxed))) {
+            DisarmTransition();
+            armed = false;
         }
 
-        // Expire stale deferred exit detach (> 4 s)
-        {
+        // Expire stale deferred exit detach (> 4 s). The exit itself may still be waiting for a message box to close.
+        if (!armed) {
             std::scoped_lock lock{ m_managedMutex };
             if (m_deferExitDetachActive && (nowMs - m_deferExitDetachArmedMs) > 4000.0) {
                 ClearDeferExitTrackingLocked();

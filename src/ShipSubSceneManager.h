@@ -74,6 +74,7 @@ namespace OSF::Seamless
         // kNone means that it was not.
         void                                  ArmTransition(ShipTransitionDirection direction, double nowMs) noexcept;
         [[nodiscard]] ShipTransitionDirection TakeArmedTransition() noexcept;
+        void                                  DisarmTransition() noexcept;
         [[nodiscard]] bool                    IsScopedDockedCockpitActive(std::uint32_t& outDoorId, bool& outPreserveAutosave) const noexcept;
         void                                  OnPositionPlayerCompleted(
             double nowMs,
