@@ -5,13 +5,21 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 ## What it does
 
 - **Landed ships:** board and leave with no fade and no loading screen, whether the ship is yours or not. The same goes for the ways straight to and from the cockpit.
-- **Walk-in landing bays:** the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
+- **Walk-in landing bays** (Taiyo Ship Bed 200 and Stroud-Eklund Stability Pro): the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
 - **Docked ships and starstations:** go through the airlock, or from cockpit to cockpit, with no loading screen.
 - Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at ladder hatches and airlocks. Loading them earlier would start their boarding encounter before you are aboard.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
+## Limits
+
+- **Ladder bays are not walk-in.** Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4 bays take you aboard or out at once, without a climb. So do airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, and bay doors the mod does not know.
+- **Fights bring the loading screen back.** While you are in a fight, the doors of landed ships work as they do without the mod. During a space battle or a conversation, so do all ship doors and cockpit prompts.
+- **Walking in needs 1 GB of free memory** while the ship is not loaded yet. With less, a walk-in bay takes you aboard at once, still without a loading screen. The setting is `uPreMountMinFreeMB`.
+- **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.
+
 ## Requirements
 
+- Starfield 1.16.244
 - [SFSE](https://www.nexusmods.com/starfield/mods/106)
 - Address Library for SFSE Plugins with `versionlib-1-16-244-0.bin`
 
