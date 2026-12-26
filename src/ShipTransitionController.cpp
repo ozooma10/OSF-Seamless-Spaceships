@@ -1710,12 +1710,9 @@ namespace OSF::Seamless
                     if (inShaft) {
                         // There is no floor to put them on in the middle of an open hatch.
                         *pos = ToNiPoint3(*inShaft);
-                    } else if (activeWt) {
-                        const float dz = pos->z - targetZ;
-                        if (dz > 0.005f && dz <= 0.55f) {
-                            pos->z = targetZ;
-                            return;
-                        }
+                    } else if (activeWt && pos->z > targetZ && pos->z - targetZ <= 0.55f) {
+                        // The game aims a little higher, for the player to fall onto the floor. They are walking on it.
+                        pos->z = targetZ;
                     }
                 }
                 Original(actor, pos, flag);
@@ -1763,8 +1760,7 @@ namespace OSF::Seamless
                     if (Engine::SyncThirdPersonCameraForSeamlessArrival(
                             player,
                             useContinuous ? &snapCopy.crossing.camSnap : nullptr,
-                            useContinuous ? snapCopy.crossing.frame.deltaYawRad : 0.0f,
-                            useContinuous ? &snapCopy.crossing.frame : nullptr) &&
+                            useContinuous ? snapCopy.crossing.frame.deltaYawRad : 0.0f) &&
                         useContinuous) {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         ctrl.m_activeCommit.camSynced = true;
@@ -1788,7 +1784,7 @@ namespace OSF::Seamless
                         snapCopy = ctrl.m_activeCommit;
                     }
                     if (snapCopy.active && snapCopy.camSynced) {
-                        (void)Engine::RestoreThirdPersonCameraYawAfterMoveInt(
+                        (void)Engine::RestoreThirdPersonCameraAfterMoveInt(
                             snapCopy.crossing.camSnap, snapCopy.crossing.frame.deltaYawRad);
                         return;
                     }

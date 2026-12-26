@@ -316,15 +316,13 @@ namespace OSF::Seamless::Engine
     struct ThirdPersonCameraSnapshot
     {
         bool         valid{ false };
-        bool         hasWorldVectors{ false };
         float        currentYaw{ 0.0f };
         float        targetYaw{ 0.0f };
         float        freeYaw{ 0.0f };
         float        collisionBoomScale{ 1.0f };
+        float        collisionBoomSpeed{ 0.0f };
         bool         freeRotationEnabled{ false };
         bool         freeRotationIsAbsolute{ false };
-        RE::NiPoint3 cameraPosition{};
-        RE::NiPoint3 cameraPositionBeforeCollision{};
         RE::NiPoint3 collisionOffset{};
         RE::NiPoint3 targetCollisionOffset{};
     };
@@ -410,9 +408,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                      SyncThirdPersonCameraForSeamlessArrival(
         RE::PlayerCharacter*             player,
         const ThirdPersonCameraSnapshot* continuousSnap = nullptr,
-        float                            deltaYawRad = 0.0f,
-        const DoorwayFrame*              frame = nullptr) noexcept;
-    [[nodiscard]] bool                      RestoreThirdPersonCameraYawAfterMoveInt(
+        float                            deltaYawRad = 0.0f) noexcept;
+    [[nodiscard]] bool                      RestoreThirdPersonCameraAfterMoveInt(
         const ThirdPersonCameraSnapshot& snap,
         float                            deltaYawRad) noexcept;
 

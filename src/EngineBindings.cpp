@@ -47,6 +47,23 @@ namespace OSF::Seamless::Engine
             return stateId >= RE::CameraState::kThirdPerson ? static_cast<RE::ThirdPersonState*>(state) : nullptr;
         }
 
+        // What the camera remembers from one picture to the next, as it was before the doorway and turned with it.
+        void CarryCameraOver(RE::ThirdPersonState& state, const ThirdPersonCameraSnapshot& snap, float deltaYawRad) noexcept
+        {
+            const auto turn = [c = std::cos(deltaYawRad), s = std::sin(deltaYawRad)](const RE::NiPoint3& offset) {
+                return RE::NiPoint3{ offset.x * c + offset.y * s, -offset.x * s + offset.y * c, offset.z };
+            };
+            state.currentYaw = WrapAngle2Pi(snap.currentYaw + deltaYawRad);
+            state.targetYaw = WrapAngle2Pi(snap.targetYaw + deltaYawRad);
+            if (snap.freeRotationEnabled && snap.freeRotationIsAbsolute) {
+                state.freeRotation.x = WrapAngle2Pi(snap.freeYaw + deltaYawRad);
+            }
+            state.collisionBoomScale = snap.collisionBoomScale;
+            state.collisionBoomSpeed = snap.collisionBoomSpeed;
+            state.collisionOffset = turn(snap.collisionOffset);
+            state.targetCollisionOffset = turn(snap.targetCollisionOffset);
+        }
+
         [[nodiscard]] bool IsFinite(const RE::NiPoint3& point) noexcept
         {
             return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
@@ -443,35 +460,29 @@ namespace OSF::Seamless::Engine
     {
         const auto* const state = ResolveActiveThirdPersonState();
         if (!state || !std::isfinite(state->currentYaw) || !std::isfinite(state->targetYaw) ||
-            !std::isfinite(state->collisionBoomScale)) {
+            !std::isfinite(state->collisionBoomScale) || !std::isfinite(state->collisionBoomSpeed) ||
+            !IsFinite(state->collisionOffset) || !IsFinite(state->targetCollisionOffset)) {
             return {};
         }
 
-        ThirdPersonCameraSnapshot snap{
+        return {
             .valid = true,
             .currentYaw = state->currentYaw,
             .targetYaw = state->targetYaw,
             .freeYaw = std::isfinite(state->freeRotation.x) ? state->freeRotation.x : 0.0f,
             .collisionBoomScale = std::clamp(state->collisionBoomScale, 0.0f, 1.0f),
+            .collisionBoomSpeed = state->collisionBoomSpeed,
             .freeRotationEnabled = state->freeRotationEnabled,
             .freeRotationIsAbsolute = state->freeRotationIsAbsolute,
+            .collisionOffset = state->collisionOffset,
+            .targetCollisionOffset = state->targetCollisionOffset,
         };
-        if (IsFinite(state->cameraPosition) && IsFinite(state->cameraPositionBeforeCollision) &&
-            IsFinite(state->collisionOffset) && IsFinite(state->targetCollisionOffset)) {
-            snap.hasWorldVectors = true;
-            snap.cameraPosition = state->cameraPosition;
-            snap.cameraPositionBeforeCollision = state->cameraPositionBeforeCollision;
-            snap.collisionOffset = state->collisionOffset;
-            snap.targetCollisionOffset = state->targetCollisionOffset;
-        }
-        return snap;
     }
 
     bool SyncThirdPersonCameraForSeamlessArrival(
         RE::PlayerCharacter*             player,
         const ThirdPersonCameraSnapshot* continuousSnap,
-        float                            deltaYawRad,
-        const DoorwayFrame*              frame) noexcept
+        float                            deltaYawRad) noexcept
     {
         if (!player) {
             return false;
@@ -497,50 +508,17 @@ namespace OSF::Seamless::Engine
             }
         }
 
-        float newYaw = 0.0f;
-        if (useContinuous) {
-            newYaw = WrapAngle2Pi(continuousSnap->currentYaw + deltaYawRad);
-        } else {
-            float headingOffset = 0.0f;
-            std::memcpy(&headingOffset, reinterpret_cast<const std::byte*>(player) + 0xE2Cu, sizeof(headingOffset));
-            newYaw = WrapAngle2Pi(headingOffset + player->GetAngleZ());
-        }
-        if (!std::isfinite(newYaw)) {
-            return false;
-        }
-
         if (useContinuous) {
             // The engine clears this count when the state begins. CommonLibSF has no name for it.
             std::memset(reinterpret_cast<std::byte*>(state) + 0x284u, 0, sizeof(std::int32_t));
-            state->collisionBoomScale = continuousSnap->collisionBoomScale;
-            state->collisionBoomSpeed = 0.0f;
-
-            const bool turns = std::fabs(deltaYawRad) > 1e-4f;
-            if (frame && frame->valid && continuousSnap->hasWorldVectors) {
-                const auto position = TransformPointAcrossDoorway(*frame, ToVec3(continuousSnap->cameraPosition));
-                const auto beforeCollision =
-                    TransformPointAcrossDoorway(*frame, ToVec3(continuousSnap->cameraPositionBeforeCollision));
-                if (position.valid && beforeCollision.valid) {
-                    state->cameraPosition = ToNiPoint3(position.posB);
-                    state->cameraPositionBeforeCollision = ToNiPoint3(beforeCollision.posB);
-                }
-                if (turns) {
-                    const auto turn = [c = std::cos(deltaYawRad), s = std::sin(deltaYawRad)](const RE::NiPoint3& offset) {
-                        return RE::NiPoint3{ offset.x * c + offset.y * s, -offset.x * s + offset.y * c, offset.z };
-                    };
-                    state->collisionOffset = turn(continuousSnap->collisionOffset);
-                    state->targetCollisionOffset = turn(continuousSnap->targetCollisionOffset);
-                }
-            }
-
-            if (turns) {
-                state->currentYaw = newYaw;
-                state->targetYaw = WrapAngle2Pi(continuousSnap->targetYaw + deltaYawRad);
-                if (continuousSnap->freeRotationEnabled && continuousSnap->freeRotationIsAbsolute) {
-                    state->freeRotation.x = WrapAngle2Pi(continuousSnap->freeYaw + deltaYawRad);
-                }
-            }
+            CarryCameraOver(*state, *continuousSnap, deltaYawRad);
         } else {
+            float headingOffset = 0.0f;
+            std::memcpy(&headingOffset, reinterpret_cast<const std::byte*>(player) + 0xE2Cu, sizeof(headingOffset));
+            const float newYaw = WrapAngle2Pi(headingOffset + player->GetAngleZ());
+            if (!std::isfinite(newYaw)) {
+                return false;
+            }
             state->currentYaw = newYaw;
             state->targetYaw = newYaw;
             if (state->freeRotationEnabled) {
@@ -555,7 +533,7 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool RestoreThirdPersonCameraYawAfterMoveInt(
+    bool RestoreThirdPersonCameraAfterMoveInt(
         const ThirdPersonCameraSnapshot& snap,
         float                            deltaYawRad) noexcept
     {
@@ -566,17 +544,7 @@ namespace OSF::Seamless::Engine
         if (!state) {
             return false;
         }
-        const float restoredCurrentYaw = WrapAngle2Pi(snap.currentYaw + deltaYawRad);
-        if (!std::isfinite(restoredCurrentYaw)) {
-            return false;
-        }
-        state->currentYaw = restoredCurrentYaw;
-        if (std::fabs(deltaYawRad) > 1e-4f) {
-            const float restoredTargetYaw = WrapAngle2Pi(snap.targetYaw + deltaYawRad);
-            if (std::isfinite(restoredTargetYaw)) {
-                state->targetYaw = restoredTargetYaw;
-            }
-        }
+        CarryCameraOver(*state, snap, deltaYawRad);
         return true;
     }
 
