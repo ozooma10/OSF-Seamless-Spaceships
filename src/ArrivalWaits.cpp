@@ -1,6 +1,7 @@
 #include "ArrivalWaits.h"
 
 #include "EngineBindings.h"
+#include "ShipPolicy.h"
 
 #include <atomic>
 #include <chrono>
@@ -23,6 +24,11 @@ namespace OSF::Seamless::ArrivalWaits
             std::uint32_t            gameWaits{ 0 };
         };
 
+        [[nodiscard]] double ToMs(Clock::duration duration)
+        {
+            return std::chrono::duration<double, std::milli>(duration).count();
+        }
+
         std::optional<Arrival> g_arrival;  // set during a seamless ship transition
 
         // The ship the player last arrived in this way, until the game moves them again. Only compared, never read.
@@ -35,27 +41,28 @@ namespace OSF::Seamless::ArrivalWaits
                                      Engine::AreCellsAroundFullyLoaded(g_arrival->worldSpace, g_arrival->position);
         }
 
-        // The game drops the world's persistent cell, which holds doors, on boarding and loads it again during the exit.
-        // Its own wait covers everything else that is loading too, and sleeps for 50 ms at a time.
+        // The world's persistent cell stays attached while the player is aboard a landed ship, but at every exit it is still
+        // loading something. The game's own wait covers everything else that is loading too, and sleeps for 50 ms at a time.
         [[nodiscard]] bool FinishLoadingOutside(void* loader)
         {
-            constexpr auto                             kLongestWait = 250ms;
             static const REL::Relocation<bool(void*)> attachFinishedLoads{ REL::ID(Engine::IDs::AttachFinishedLoads) };
 
-            const auto begin = Clock::now();
-            const auto isLoaded = [] {
-                return IsArrivalPlaceLoaded() && Engine::IsCellFullyLoaded(g_arrival->worldSpace->GetPersistentCell(false));
+            const auto begin = Clock::now() - g_arrival->ownWait;  // one limit for all waits of an exit
+            const auto evaluate = [begin] {
+                const auto* const worldCell = g_arrival->worldSpace->GetPersistentCell(false);
+                return EvaluateExitWait(IsArrivalPlaceLoaded(), worldCell && worldCell->IsAttached(),
+                    Engine::IsCellFullyLoaded(worldCell), ToMs(Clock::now() - begin));
             };
-            bool loaded = isLoaded();
-            while (!loaded && Clock::now() - begin < kLongestWait) {
+            auto action = evaluate();
+            while (action == ExitWaitAction::kWait) {
                 attachFinishedLoads(loader);
-                loaded = isLoaded();
-                if (!loaded) {
+                action = evaluate();
+                if (action == ExitWaitAction::kWait) {
                     std::this_thread::sleep_for(1ms);
                 }
             }
-            g_arrival->ownWait += Clock::now() - begin;
-            return loaded;
+            g_arrival->ownWait = Clock::now() - begin;
+            return action == ExitWaitAction::kArrive;
         }
 
         // Whether the player can arrive now, so that waiting would only be for things elsewhere.
@@ -149,7 +156,7 @@ namespace OSF::Seamless::ArrivalWaits
         }
         if (g_arrival && (g_arrival->gameWaits != 0 || g_arrival->ownWait >= 1ms)) {
             REX::INFO("[Arrival] The destination was still loading: waited {:.0f} ms for it, and for everything in {} of the game's waits",
-                std::chrono::duration<double, std::milli>(g_arrival->ownWait).count(), g_arrival->gameWaits);
+                ToMs(g_arrival->ownWait), g_arrival->gameWaits);
         }
         g_arrival.reset();
     }

@@ -359,6 +359,16 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(EvaluateDeferredTravelAutosave(true, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
 
+    // Leaving a ship while the world outside is still loading
+    CHECK(EvaluateExitWait(true, true, true, 0.0) == ExitWaitAction::kArrive);
+    CHECK(EvaluateExitWait(true, true, false, 0.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(true, true, false, 19.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(true, true, false, 20.0) == ExitWaitAction::kArrive);
+    CHECK(EvaluateExitWait(false, true, true, 20.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(true, false, false, 20.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(false, true, true, 250.0) == ExitWaitAction::kUseGameWait);
+    CHECK(EvaluateExitWait(true, false, false, 250.0) == ExitWaitAction::kUseGameWait);
+
     // Others at a bay that is held open: ahead of the player, or behind them
     constexpr OpenBayDoors ahead{ .ahead = 0x100u, .aheadFarSide = 0x200u };
     constexpr OpenBayDoors behind{ .behind = 0x300u, .behindFarSide = 0x400u };

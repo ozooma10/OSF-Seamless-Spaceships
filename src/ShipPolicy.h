@@ -873,6 +873,28 @@ namespace OSF::Seamless
         return DeferredTravelAutosaveAction::kWait;
     }
 
+    // What an exit does while the world outside is still loading.
+    enum class ExitWaitAction : std::uint8_t
+    {
+        kArrive = 0,
+        kWait,
+        kUseGameWait
+    };
+
+    inline constexpr double kExitWaitForGroundMs = 250.0;
+    inline constexpr double kExitWaitForWorldCellMs = 20.0;
+
+    // The player needs the ground nearby, and the world's persistent cell to be attached. What else that cell is loading can
+    // be anywhere in the world, so it only gets a moment. The rest comes in after the player arrived, as it does while walking.
+    [[nodiscard]] constexpr ExitWaitAction EvaluateExitWait(
+        bool groundLoaded, bool worldCellAttached, bool worldCellLoaded, double waitedMs) noexcept
+    {
+        if (!groundLoaded || !worldCellAttached) {
+            return waitedMs < kExitWaitForGroundMs ? ExitWaitAction::kWait : ExitWaitAction::kUseGameWait;
+        }
+        return worldCellLoaded || waitedMs >= kExitWaitForWorldCellMs ? ExitWaitAction::kArrive : ExitWaitAction::kWait;
+    }
+
     // Both sides of a landing bay that the plugin holds open, 0 where there is none.
     struct OpenBayDoors
     {

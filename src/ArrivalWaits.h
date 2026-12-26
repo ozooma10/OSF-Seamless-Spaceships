@@ -3,9 +3,9 @@
 // Moving the player into another cell normally stops the game until everything it is loading anywhere has finished,
 // which it only checks every 50 ms, until every path search has finished, and until the navigation data around the
 // player has been built again. A ship transition only needs the place the player arrives in. Once that is fully loaded
-// these waits are left out, and the rest carries on in the background as it does while walking. Outdoors that includes
-// the world's persistent cell, which always loads during the exit, so that cell gets a short wait of its own. After
-// boarding, the next frame also leaves out the wait for outdoor cells that are still being attached.
+// these waits are left out, and the rest carries on in the background as it does while walking. The world's persistent
+// cell is still loading something at every exit, so it gets a moment to finish. After boarding, the next frame also
+// leaves out the wait for outdoor cells that are still being attached.
 namespace OSF::Seamless::ArrivalWaits
 {
     [[nodiscard]] bool AreHooksInstalled();
