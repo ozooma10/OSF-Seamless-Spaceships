@@ -44,8 +44,7 @@ namespace OSF::Seamless::ArrivalWaits
                                      Engine::AreCellsAroundFullyLoaded(g_arrival->worldSpace, g_arrival->position);
         }
 
-        // The world's persistent cell stays attached while the player is aboard a landed ship, but at every exit it is still
-        // loading something. The game's own wait covers everything else that is loading too, and sleeps for 50 ms at a time.
+        // The game's own wait covers everything it is loading anywhere, and sleeps for 50 ms at a time.
         [[nodiscard]] bool FinishLoadingOutside(void* loader)
         {
             static const REL::Relocation<bool(void*)> attachFinishedLoads{ REL::ID(Engine::IDs::AttachFinishedLoads) };
@@ -56,8 +55,7 @@ namespace OSF::Seamless::ArrivalWaits
                 const Bench::Scope readyTime{ Bench::Kind::kExitReady };
 #endif
                 const auto* const worldCell = g_arrival->worldSpace->GetPersistentCell(false);
-                return EvaluateExitWait(IsArrivalPlaceLoaded(), worldCell && worldCell->IsAttached(),
-                    Engine::IsCellFullyLoaded(worldCell), ToMs(Clock::now() - begin));
+                return EvaluateExitWait(IsArrivalPlaceLoaded(), worldCell && worldCell->IsAttached(), ToMs(Clock::now() - begin));
             };
             auto action = evaluate();
             while (action == ExitWaitAction::kWait) {
@@ -116,8 +114,7 @@ namespace OSF::Seamless::ArrivalWaits
             static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
         };
 
-        // Path searches already under way. The game also updates them every frame, without waiting. Outdoors it comes to
-        // this wait before the persistent cell has loaded, so that cell does not matter here.
+        // Path searches already under way. The game also updates them every frame, without waiting.
         struct PathingWait
         {
             static void Modified(void* pathingManager)

@@ -960,17 +960,16 @@ namespace OSF::Seamless
     };
 
     inline constexpr double kExitWaitForGroundMs = 250.0;
-    inline constexpr double kExitWaitForWorldCellMs = 20.0;
 
-    // The player needs the ground nearby, and the world's persistent cell to be attached. What else that cell is loading can
-    // be anywhere in the world, so it only gets a moment. The rest comes in after the player arrived, as it does while walking.
+    // The player needs the ground nearby, and the world's persistent cell to be attached. That cell is still loading something
+    // at every exit, but it can be anywhere in the world, so it comes in after the player arrived, as it does while walking.
     [[nodiscard]] constexpr ExitWaitAction EvaluateExitWait(
-        bool groundLoaded, bool worldCellAttached, bool worldCellLoaded, double waitedMs) noexcept
+        bool groundLoaded, bool worldCellAttached, double waitedMs) noexcept
     {
-        if (!groundLoaded || !worldCellAttached) {
-            return waitedMs < kExitWaitForGroundMs ? ExitWaitAction::kWait : ExitWaitAction::kUseGameWait;
+        if (groundLoaded && worldCellAttached) {
+            return ExitWaitAction::kArrive;
         }
-        return worldCellLoaded || waitedMs >= kExitWaitForWorldCellMs ? ExitWaitAction::kArrive : ExitWaitAction::kWait;
+        return waitedMs < kExitWaitForGroundMs ? ExitWaitAction::kWait : ExitWaitAction::kUseGameWait;
     }
 
     // Both sides of a landing bay that the plugin holds open, 0 where there is none.

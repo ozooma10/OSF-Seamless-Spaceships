@@ -498,14 +498,12 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(IsMoveRequestStale(kMaxMoveRequestAgeMs + 1.0));
 
     // Leaving a ship while the world outside is still loading
-    CHECK(EvaluateExitWait(true, true, true, 0.0) == ExitWaitAction::kArrive);
-    CHECK(EvaluateExitWait(true, true, false, 0.0) == ExitWaitAction::kWait);
-    CHECK(EvaluateExitWait(true, true, false, 19.0) == ExitWaitAction::kWait);
-    CHECK(EvaluateExitWait(true, true, false, 20.0) == ExitWaitAction::kArrive);
-    CHECK(EvaluateExitWait(false, true, true, 20.0) == ExitWaitAction::kWait);
-    CHECK(EvaluateExitWait(true, false, false, 20.0) == ExitWaitAction::kWait);
-    CHECK(EvaluateExitWait(false, true, true, 250.0) == ExitWaitAction::kUseGameWait);
-    CHECK(EvaluateExitWait(true, false, false, 250.0) == ExitWaitAction::kUseGameWait);
+    CHECK(EvaluateExitWait(true, true, 0.0) == ExitWaitAction::kArrive);
+    CHECK(EvaluateExitWait(true, true, 250.0) == ExitWaitAction::kArrive);
+    CHECK(EvaluateExitWait(false, true, 0.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(true, false, 249.0) == ExitWaitAction::kWait);
+    CHECK(EvaluateExitWait(false, true, 250.0) == ExitWaitAction::kUseGameWait);
+    CHECK(EvaluateExitWait(true, false, 250.0) == ExitWaitAction::kUseGameWait);
 
     // Others at a bay that is held open: ahead of the player, or behind them
     constexpr OpenBayDoors ahead{ .ahead = 0x100u, .aheadFarSide = 0x200u };
