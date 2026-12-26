@@ -452,6 +452,19 @@ namespace OSF::Seamless::LadderClimb
             player.Unk_180();  // what TraversalFinishedHandler calls (ID 102670 for the player)
         }
 
+        // For a climber who is still on the rungs. The cancelling only asks the animation to leave the ladder once its step is
+        // over. Until then it takes them back to the rung, wherever they are by now, and they have neither collision nor
+        // gravity.
+        void EndClimbOnRungs(RE::PlayerCharacter& player)
+        {
+            // Of the climb at PlayerCharacter+0x10A8. Without it the cancelling does not ask, because the animation could keep
+            // the request for the next climb.
+            constexpr std::ptrdiff_t kHasStarted = 0x45;
+            reinterpret_cast<std::byte*>(player.unk10A8)[kHasStarted] = std::byte{ 0 };
+            EndClimb(player);
+            (void)player.NotifyAnimationGraphImpl("LadderEnd");
+        }
+
         // The game follows the walkable floor of a route when it takes the route away again, so every route needs some. Any
         // will do, as nothing looks at where on it the route would be.
         class FloorAnchor
@@ -783,8 +796,10 @@ namespace OSF::Seamless::LadderClimb
         }
         REX::INFO("[Ladder] Climb ended after {:.1f} s, steppedOff={} up={:.2f} highest={:.2f} aside={:.2f}",
             (nowMs - g_climb->startedMs) / 1000.0, hasSteppedOff, fromFoot.z, g_climb->track.GetHighest(), std::hypot(fromFoot.x, fromFoot.y));
-        if (isClimbing) {
+        if (isClimbing && hasSteppedOff) {
             EndClimb(player);
+        } else if (isClimbing) {
+            EndClimbOnRungs(player);
         }
         RemoveRoutes();
         g_climb.reset();
@@ -798,7 +813,7 @@ namespace OSF::Seamless::LadderClimb
         const auto  climb = std::exchange(g_climb, std::nullopt);
         auto* const player = RE::PlayerCharacter::GetSingleton();
         if (climb && player && player->unk10A8 != 0u) {
-            EndClimb(*player);
+            EndClimbOnRungs(*player);
             foot = climb->foot;
         }
         if (foot) {
