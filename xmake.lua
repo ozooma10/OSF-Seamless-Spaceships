@@ -17,7 +17,10 @@ target("OSF Seamless Spaceships")
         name = "OSF Seamless Spaceships",
         author = "ozooma10",
         description = "Board and leave your ship without loading screens",
-        email = ""
+        email = "",
+        -- Leaves out the claim to work with any version that has the same struct layouts. SFSE then loads the plugin only on
+        -- the version that src/EngineBindings.h was verified on, and tells the player why it does not on others.
+        options = { layout_dependent = false }
     })
 
     add_files("src/**.cpp")
