@@ -246,15 +246,14 @@ namespace OSF::Seamless::Engine
         bool         hasWorldVectors{ false };
         float        currentYaw{ 0.0f };
         float        targetYaw{ 0.0f };
-        float        freeRotX{ 0.0f };
-        float        freeRotY{ 0.0f };
-        float        collisionDistFrac{ 1.0f };
-        std::uint8_t freeRotEnabled{ 0 };
-        std::uint8_t holsteredAbsYaw{ 0 };
-        Vec3         prevCamWorldPos{};
-        Vec3         uncollidedCamWorldPos{};
-        Vec3         pushOffCurrent{};
-        Vec3         pushOffTarget{};
+        float        freeYaw{ 0.0f };
+        float        collisionBoomScale{ 1.0f };
+        bool         freeRotationEnabled{ false };
+        bool         freeRotationIsAbsolute{ false };
+        RE::NiPoint3 cameraPosition{};
+        RE::NiPoint3 cameraPositionBeforeCollision{};
+        RE::NiPoint3 collisionOffset{};
+        RE::NiPoint3 targetCollisionOffset{};
     };
 
     [[nodiscard]] inline float ReadRefScale(const RE::TESObjectREFR* ref) noexcept

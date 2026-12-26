@@ -1,5 +1,7 @@
 #include "EngineBindings.h"
 
+#include "RE/P/ThirdPersonState.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -33,16 +35,31 @@ namespace OSF::Seamless::Engine
         }
 
         // The third-person state or one that comes after it, while the camera is in one of them.
-        [[nodiscard]] std::uintptr_t ResolveActiveThirdPersonState() noexcept
+        [[nodiscard]] RE::ThirdPersonState* ResolveActiveThirdPersonState() noexcept
         {
             const auto* const camera = RE::PlayerCamera::GetSingleton();
-            const auto        state = camera ? reinterpret_cast<std::uintptr_t>(camera->currentState) : 0u;
-            if (state == 0u) {
-                return 0u;
+            void* const       state = camera ? camera->currentState : nullptr;
+            if (!state) {
+                return nullptr;
             }
             std::uint32_t stateId = 0u;
-            std::memcpy(&stateId, reinterpret_cast<const void*>(state + 0x50u), sizeof(stateId));
-            return stateId >= RE::CameraState::kThirdPerson ? state : 0u;
+            std::memcpy(&stateId, static_cast<const std::byte*>(state) + 0x50u, sizeof(stateId));
+            return stateId >= RE::CameraState::kThirdPerson ? static_cast<RE::ThirdPersonState*>(state) : nullptr;
+        }
+
+        [[nodiscard]] bool IsFinite(const RE::NiPoint3& point) noexcept
+        {
+            return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
+        }
+
+        [[nodiscard]] Vec3 ToVec3(const RE::NiPoint3& point) noexcept
+        {
+            return { point.x, point.y, point.z };
+        }
+
+        [[nodiscard]] RE::NiPoint3 ToNiPoint3(const Vec3& point) noexcept
+        {
+            return { point.x, point.y, point.z };
         }
     }
 
@@ -397,46 +414,29 @@ namespace OSF::Seamless::Engine
 
     ThirdPersonCameraSnapshot CaptureThirdPersonCameraSnapshot() noexcept
     {
-        ThirdPersonCameraSnapshot snap{};
-        const std::uintptr_t state = ResolveActiveThirdPersonState();
-        if (state == 0u) {
-            return snap;
-        }
-        std::memcpy(&snap.currentYaw, reinterpret_cast<const void*>(state + 0x230u), sizeof(snap.currentYaw));
-        std::memcpy(&snap.targetYaw, reinterpret_cast<const void*>(state + 0x22Cu), sizeof(snap.targetYaw));
-        std::memcpy(&snap.freeRotX, reinterpret_cast<const void*>(state + 0x1E4u), sizeof(snap.freeRotX));
-        std::memcpy(&snap.freeRotY, reinterpret_cast<const void*>(state + 0x1E8u), sizeof(snap.freeRotY));
-        std::memcpy(&snap.collisionDistFrac, reinterpret_cast<const void*>(state + 0x250u), sizeof(snap.collisionDistFrac));
-        std::memcpy(&snap.freeRotEnabled, reinterpret_cast<const void*>(state + 0x288u), sizeof(snap.freeRotEnabled));
-        std::memcpy(&snap.holsteredAbsYaw, reinterpret_cast<const void*>(state + 0x28Fu), sizeof(snap.holsteredAbsYaw));
-        std::memcpy(&snap.prevCamWorldPos, reinterpret_cast<const void*>(state + 0x190u), sizeof(Vec3));
-        std::memcpy(&snap.uncollidedCamWorldPos, reinterpret_cast<const void*>(state + 0x19Cu), sizeof(Vec3));
-        std::memcpy(&snap.pushOffCurrent, reinterpret_cast<const void*>(state + 0x1CCu), sizeof(Vec3));
-        std::memcpy(&snap.pushOffTarget, reinterpret_cast<const void*>(state + 0x1D8u), sizeof(Vec3));
-
-        if (!std::isfinite(snap.currentYaw) || !std::isfinite(snap.targetYaw) || !std::isfinite(snap.collisionDistFrac)) {
+        const auto* const state = ResolveActiveThirdPersonState();
+        if (!state || !std::isfinite(state->currentYaw) || !std::isfinite(state->targetYaw) ||
+            !std::isfinite(state->collisionBoomScale)) {
             return {};
         }
-        if (!std::isfinite(snap.freeRotX)) {
-            snap.freeRotX = 0.0f;
-        }
-        if (!std::isfinite(snap.freeRotY)) {
-            snap.freeRotY = 0.0f;
-        }
-        auto isFiniteV3 = [](Vec3 v) noexcept {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+
+        ThirdPersonCameraSnapshot snap{
+            .valid = true,
+            .currentYaw = state->currentYaw,
+            .targetYaw = state->targetYaw,
+            .freeYaw = std::isfinite(state->freeRotation.x) ? state->freeRotation.x : 0.0f,
+            .collisionBoomScale = std::clamp(state->collisionBoomScale, 0.0f, 1.0f),
+            .freeRotationEnabled = state->freeRotationEnabled,
+            .freeRotationIsAbsolute = state->freeRotationIsAbsolute,
         };
-        if (isFiniteV3(snap.prevCamWorldPos) && isFiniteV3(snap.uncollidedCamWorldPos) &&
-            isFiniteV3(snap.pushOffCurrent) && isFiniteV3(snap.pushOffTarget)) {
+        if (IsFinite(state->cameraPosition) && IsFinite(state->cameraPositionBeforeCollision) &&
+            IsFinite(state->collisionOffset) && IsFinite(state->targetCollisionOffset)) {
             snap.hasWorldVectors = true;
-        } else {
-            snap.prevCamWorldPos = {};
-            snap.uncollidedCamWorldPos = {};
-            snap.pushOffCurrent = {};
-            snap.pushOffTarget = {};
+            snap.cameraPosition = state->cameraPosition;
+            snap.cameraPositionBeforeCollision = state->cameraPositionBeforeCollision;
+            snap.collisionOffset = state->collisionOffset;
+            snap.targetCollisionOffset = state->targetCollisionOffset;
         }
-        snap.collisionDistFrac = std::clamp(snap.collisionDistFrac, 0.0f, 1.0f);
-        snap.valid = true;
         return snap;
     }
 
@@ -449,8 +449,8 @@ namespace OSF::Seamless::Engine
         if (!player) {
             return false;
         }
-        const std::uintptr_t state = ResolveActiveThirdPersonState();
-        if (state == 0u) {
+        auto* const state = ResolveActiveThirdPersonState();
+        if (!state) {
             return false;
         }
 
@@ -483,64 +483,44 @@ namespace OSF::Seamless::Engine
         }
 
         if (useContinuous) {
-            const std::int32_t zeroCount = 0;
-            std::memcpy(reinterpret_cast<void*>(state + 0x284u), &zeroCount, sizeof(zeroCount));
-            const float zeroRamp = 0.0f;
-            std::memcpy(reinterpret_cast<void*>(state + 0x250u), &continuousSnap->collisionDistFrac, sizeof(float));
-            std::memcpy(reinterpret_cast<void*>(state + 0x254u), &zeroRamp, sizeof(zeroRamp));
+            // The engine clears this count when the state begins. CommonLibSF has no name for it.
+            std::memset(reinterpret_cast<std::byte*>(state) + 0x284u, 0, sizeof(std::int32_t));
+            state->collisionBoomScale = continuousSnap->collisionBoomScale;
+            state->collisionBoomSpeed = 0.0f;
 
+            const bool turns = std::fabs(deltaYawRad) > 1e-4f;
             if (frame && frame->valid && continuousSnap->hasWorldVectors) {
-                const auto prevB = TransformPointAcrossDoorway(*frame, continuousSnap->prevCamWorldPos);
-                const auto uncolB = TransformPointAcrossDoorway(*frame, continuousSnap->uncollidedCamWorldPos);
-                if (prevB.valid && uncolB.valid) {
-                    std::memcpy(reinterpret_cast<void*>(state + 0x190u), &prevB.posB, sizeof(Vec3));
-                    std::memcpy(reinterpret_cast<void*>(state + 0x19Cu), &uncolB.posB, sizeof(Vec3));
+                const auto position = TransformPointAcrossDoorway(*frame, ToVec3(continuousSnap->cameraPosition));
+                const auto beforeCollision =
+                    TransformPointAcrossDoorway(*frame, ToVec3(continuousSnap->cameraPositionBeforeCollision));
+                if (position.valid && beforeCollision.valid) {
+                    state->cameraPosition = ToNiPoint3(position.posB);
+                    state->cameraPositionBeforeCollision = ToNiPoint3(beforeCollision.posB);
                 }
-                if (std::fabs(deltaYawRad) > 1e-4f) {
-                    const float c = std::cos(deltaYawRad);
-                    const float s = std::sin(deltaYawRad);
-                    const Vec3  rotPushCur{
-                        continuousSnap->pushOffCurrent.x * c + continuousSnap->pushOffCurrent.y * s,
-                        -continuousSnap->pushOffCurrent.x * s + continuousSnap->pushOffCurrent.y * c,
-                        continuousSnap->pushOffCurrent.z
+                if (turns) {
+                    const auto turn = [c = std::cos(deltaYawRad), s = std::sin(deltaYawRad)](const RE::NiPoint3& offset) {
+                        return RE::NiPoint3{ offset.x * c + offset.y * s, -offset.x * s + offset.y * c, offset.z };
                     };
-                    const Vec3 rotPushTgt{
-                        continuousSnap->pushOffTarget.x * c + continuousSnap->pushOffTarget.y * s,
-                        -continuousSnap->pushOffTarget.x * s + continuousSnap->pushOffTarget.y * c,
-                        continuousSnap->pushOffTarget.z
-                    };
-                    std::memcpy(reinterpret_cast<void*>(state + 0x1CCu), &rotPushCur, sizeof(Vec3));
-                    std::memcpy(reinterpret_cast<void*>(state + 0x1D8u), &rotPushTgt, sizeof(Vec3));
+                    state->collisionOffset = turn(continuousSnap->collisionOffset);
+                    state->targetCollisionOffset = turn(continuousSnap->targetCollisionOffset);
                 }
             }
 
-            const std::uint8_t oneShotReset = 1u;
-            std::memcpy(reinterpret_cast<void*>(state + 0x292u), &oneShotReset, sizeof(oneShotReset));
-
-            if (std::fabs(deltaYawRad) > 1e-4f) {
-                const float newTargetYaw = WrapAngle2Pi(continuousSnap->targetYaw + deltaYawRad);
-                std::memcpy(reinterpret_cast<void*>(state + 0x230u), &newYaw, sizeof(newYaw));
-                std::memcpy(reinterpret_cast<void*>(state + 0x22Cu), &newTargetYaw, sizeof(newTargetYaw));
-                if (continuousSnap->freeRotEnabled != 0u && continuousSnap->holsteredAbsYaw != 0u) {
-                    const float rotFreeX = WrapAngle2Pi(continuousSnap->freeRotX + deltaYawRad);
-                    std::memcpy(reinterpret_cast<void*>(state + 0x1E4u), &rotFreeX, sizeof(rotFreeX));
+            if (turns) {
+                state->currentYaw = newYaw;
+                state->targetYaw = WrapAngle2Pi(continuousSnap->targetYaw + deltaYawRad);
+                if (continuousSnap->freeRotationEnabled && continuousSnap->freeRotationIsAbsolute) {
+                    state->freeRotation.x = WrapAngle2Pi(continuousSnap->freeYaw + deltaYawRad);
                 }
             }
         } else {
-            std::memcpy(reinterpret_cast<void*>(state + 0x230u), &newYaw, sizeof(newYaw));
-            std::memcpy(reinterpret_cast<void*>(state + 0x22Cu), &newYaw, sizeof(newYaw));
-            const std::uint8_t oneShotReset = 1u;
-            std::memcpy(reinterpret_cast<void*>(state + 0x292u), &oneShotReset, sizeof(oneShotReset));
-
-            std::uint8_t freeRotEnabled = 0u;
-            std::memcpy(&freeRotEnabled, reinterpret_cast<const void*>(state + 0x288u), sizeof(freeRotEnabled));
-            if (freeRotEnabled != 0u) {
-                std::uint8_t holsteredAbsYaw = 0u;
-                std::memcpy(&holsteredAbsYaw, reinterpret_cast<const void*>(state + 0x28Fu), sizeof(holsteredAbsYaw));
-                const float freeRotX = (holsteredAbsYaw != 0u) ? newYaw : 0.0f;
-                std::memcpy(reinterpret_cast<void*>(state + 0x1E4u), &freeRotX, sizeof(freeRotX));
+            state->currentYaw = newYaw;
+            state->targetYaw = newYaw;
+            if (state->freeRotationEnabled) {
+                state->freeRotation.x = state->freeRotationIsAbsolute ? newYaw : 0.0f;
             }
         }
+        state->skipSmoothing = true;
 
         using resetRigidBody_t = void (*)(RE::PlayerCamera*);
         static REL::Relocation<resetRigidBody_t> resetRigidBody{ REL::ID(IDs::PlayerCameraResetRigidBody) };
@@ -555,19 +535,19 @@ namespace OSF::Seamless::Engine
         if (!snap.valid || !std::isfinite(deltaYawRad)) {
             return false;
         }
-        const std::uintptr_t state = ResolveActiveThirdPersonState();
-        if (state == 0u) {
+        auto* const state = ResolveActiveThirdPersonState();
+        if (!state) {
             return false;
         }
         const float restoredCurrentYaw = WrapAngle2Pi(snap.currentYaw + deltaYawRad);
         if (!std::isfinite(restoredCurrentYaw)) {
             return false;
         }
-        std::memcpy(reinterpret_cast<void*>(state + 0x230u), &restoredCurrentYaw, sizeof(restoredCurrentYaw));
+        state->currentYaw = restoredCurrentYaw;
         if (std::fabs(deltaYawRad) > 1e-4f) {
             const float restoredTargetYaw = WrapAngle2Pi(snap.targetYaw + deltaYawRad);
             if (std::isfinite(restoredTargetYaw)) {
-                std::memcpy(reinterpret_cast<void*>(state + 0x22Cu), &restoredTargetYaw, sizeof(restoredTargetYaw));
+                state->targetYaw = restoredTargetYaw;
             }
         }
         return true;
