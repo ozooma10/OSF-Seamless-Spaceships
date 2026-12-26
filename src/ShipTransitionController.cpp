@@ -201,15 +201,18 @@ namespace OSF::Seamless
             }
         }
 
+        // The most time that Papyrus gets to catch up after a load while the player crosses. The game's default is 500 ms.
+        constexpr float kPostLoadUpdateMs = 2.0f;
+
         struct ScopedPostLoadBudget
         {
             RE::Setting* setting{ nullptr };
             float        savedValue{ 0.0f };
             bool         modified{ false };
 
-            explicit ScopedPostLoadBudget(float overrideMs) noexcept
+            explicit ScopedPostLoadBudget(bool active) noexcept
             {
-                if (overrideMs < 0.0f) {
+                if (!active) {
                     return;
                 }
                 setting = Engine::FindPapyrusPostLoadUpdateSetting();
@@ -217,8 +220,8 @@ namespace OSF::Seamless
                     return;
                 }
                 savedValue = setting->GetFloat();
-                if (overrideMs < savedValue) {
-                    setting->SetFloat(overrideMs);
+                if (kPostLoadUpdateMs < savedValue) {
+                    setting->SetFloat(kPostLoadUpdateMs);
                     modified = true;
                 }
             }
@@ -675,7 +678,7 @@ namespace OSF::Seamless
             const auto    pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
             BayHoldLimits limits{};
             if (cfg.ship.keepBayOpenWhileNearShip) {
-                limits.cancelDistMeters = (std::max)(limits.cancelDistMeters, cfg.ship.bayKeepOpenRadiusMeters);
+                limits.cancelDistMeters = kBayKeepOpenRadiusMeters;
                 limits.timeoutMs = std::numeric_limits<double>::infinity();
             }
             const auto step = EvaluateWalkThroughStep(
@@ -915,8 +918,7 @@ namespace OSF::Seamless
                         nextElapsedMs,
                         snap.effectiveCloseDistMeters,
                         snap.flippedFrame.atSeam,
-                        cfg.ship.keepBayOpenWhileNearShip,
-                        cfg.ship.bayKeepOpenRadiusMeters)) {
+                        cfg.ship.keepBayOpenWhileNearShip)) {
                     std::scoped_lock lock{ m_stateMutex };
                     if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                         doorToClose = doorBRef;
@@ -1022,7 +1024,6 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceDeferredTravelAutosave(double nowMs)
     {
-        const auto&       cfg = ConfigManager::GetSingleton().Get();
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());
@@ -1048,8 +1049,8 @@ namespace OSF::Seamless
                     : 0.0;
             const double totalElapsed = nowMs - m_deferredAutosave.armedAtMs;
             if (EvaluateDeferredTravelAutosave(
-                    cfg.deferTravelAutosaveAtDoorway, doorwayActive, playerInDoorway, msSinceClear,
-                    totalElapsed, inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow) {
+                    doorwayActive, playerInDoorway, msSinceClear, totalElapsed,
+                    inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow) {
                 m_deferredAutosave.pending = false;
                 m_deferredAutosave.flushingNow = true;
                 flushNow = true;
@@ -1874,7 +1875,6 @@ namespace OSF::Seamless
         const REL::THook<bool(RE::PlayerCharacter*)>& original)
     {
         const double startMs = Engine::NowMs();
-        const auto&  cfg = ConfigManager::GetSingleton().Get();
 
         const auto direction = ShipSubSceneManager::GetSingleton().TakeArmedTransition();
         const bool isSeamlessShip = direction != ShipTransitionDirection::kNone;
@@ -1954,7 +1954,7 @@ namespace OSF::Seamless
 
         bool result = false;
         {
-            ScopedPostLoadBudget          postLoadGuard{ isSeamlessShip ? cfg.postLoadUpdateMs : -1.0f };
+            ScopedPostLoadBudget          postLoadGuard{ isSeamlessShip };
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay };
             g_walksThrough = walksThroughBay;
@@ -2036,8 +2036,7 @@ namespace OSF::Seamless
                 std::scoped_lock lock{ m_stateMutex };
                 wasFlushingAutosave = m_deferredAutosave.flushingNow;
             }
-            if (cfg.deferTravelAutosaveAtDoorway && (!hadAutosaveBefore || wasFlushingAutosave) &&
-                Engine::IsSaveLoadManagerAutosavePending()) {
+            if ((!hadAutosaveBefore || wasFlushingAutosave) && Engine::IsSaveLoadManagerAutosavePending()) {
                 if (Engine::ClearSaveLoadManagerPendingAutosave()) {
                     std::scoped_lock lock{ m_stateMutex };
                     m_deferredAutosave.pending = true;

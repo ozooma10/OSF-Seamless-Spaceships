@@ -62,25 +62,23 @@ namespace OSF::Seamless
 
     struct ShipTransitionConfig
     {
-        bool          landedEnabled{ true };
-        bool          homeShipOnly{ false };
-        bool          landedCockpitBoard{ true };
-        bool          landedCockpitExit{ true };
-        bool          dockedEnabled{ true };
-        bool          dockedCockpitBoard{ true };
-        bool          dockedCockpitReturn{ true };
-        bool          horizontalBayWalkThrough{ true };
-        bool          horizontalBayReturnView{ true };
-        bool          verticalBayApproachPreMount{ true };
-        bool          horizontalBayApproachPreMount{ true };
-        bool          dockedApproachPreMount{ true };
-        float         approachPreMountRadiusMeters{ 18.0f };
-        float         approachCancelRadiusMeters{ 28.0f };
-        float         dockedPartnerPreMountRadiusMeters{ 45.0f };
-        std::uint32_t preMountMinFreeMB{ 1024u };
-        bool          keepBayOpenWhileNearShip{ true };
-        float         bayKeepOpenRadiusMeters{ 30.0f };
+        bool landedEnabled{ true };
+        bool homeShipOnly{ false };
+        bool dockedEnabled{ true };
+        bool horizontalBayWalkThrough{ true };
+        bool keepBayOpenWhileNearShip{ true };
     };
+
+    // The physical memory that has to be free before a ship interior is loaded ahead.
+    inline constexpr std::uint64_t kPreMountMinFreeMB = 1024u;
+
+    // The player's own ship loads when they are this near its door, and unloads when they are this far from it.
+    inline constexpr float kApproachPreMountRadiusMeters = 18.0f;
+    inline constexpr float kApproachCancelRadiusMeters = 28.0f;
+
+    // The same for the starstation that the player's own ship is docked to.
+    inline constexpr float kDockedPartnerPreMountRadiusMeters = 45.0f;
+    inline constexpr float kDockedPartnerCancelRadiusMeters = 55.0f;
 
     enum class ShipTransitionDirection : std::uint8_t
     {
@@ -251,12 +249,6 @@ namespace OSF::Seamless
         if (!cfg.landedEnabled) {
             return { false, ShipRejectReason::kDisabled };
         }
-        if (probe.direction == ShipTransitionDirection::kBoardCockpit && !cfg.landedCockpitBoard) {
-            return { false, ShipRejectReason::kDisabled };
-        }
-        if (probe.direction == ShipTransitionDirection::kExitCockpit && !cfg.landedCockpitExit) {
-            return { false, ShipRejectReason::kDisabled };
-        }
         if (!isBoard && !isExit) {
             return { false, ShipRejectReason::kInvalidCellKind };
         }
@@ -378,12 +370,6 @@ namespace OSF::Seamless
             probe.direction == ShipTransitionDirection::kDockedReturnDoor;
 
         if (!cfg.dockedEnabled) {
-            return { false, ShipRejectReason::kDisabled };
-        }
-        if (probe.direction == ShipTransitionDirection::kDockedBoardCockpit && !cfg.dockedCockpitBoard) {
-            return { false, ShipRejectReason::kDisabled };
-        }
-        if (isReturnCockpit && !cfg.dockedCockpitReturn) {
             return { false, ShipRejectReason::kDisabled };
         }
         if (!usesDoorTeleport && !isReturnCockpit) {
@@ -628,7 +614,7 @@ namespace OSF::Seamless
         }
 
         if (input.direction == ShipTransitionDirection::kBoardDoor && !input.shipSubSceneAlreadyMounted &&
-            cfg.preMountMinFreeMB > 0u && input.availPhysMB < cfg.preMountMinFreeMB) {
+            input.availPhysMB < kPreMountMinFreeMB) {
             return { false, ShipWalkThroughRejectReason::kLowMemoryForShipPreMount };
         }
 
@@ -649,7 +635,7 @@ namespace OSF::Seamless
         bool                        isLandedShipWalkThroughExit,
         std::uint32_t               shipHandle) noexcept
     {
-        return pluginEnabled && cfg.landedEnabled && cfg.horizontalBayWalkThrough && cfg.horizontalBayReturnView &&
+        return pluginEnabled && cfg.landedEnabled && cfg.horizontalBayWalkThrough &&
                isLandedShipWalkThroughExit && shipHandle != 0u;
     }
 
@@ -691,12 +677,12 @@ namespace OSF::Seamless
         case ShipApproachPreMountKind::kNone:
             return false;
         case ShipApproachPreMountKind::kLandedVerticalBay:
-            return cfg.landedEnabled && cfg.verticalBayApproachPreMount;
+            return cfg.landedEnabled;
         case ShipApproachPreMountKind::kLandedHorizontalBay:
-            return cfg.landedEnabled && cfg.horizontalBayWalkThrough && cfg.horizontalBayApproachPreMount;
+            return cfg.landedEnabled && cfg.horizontalBayWalkThrough;
         case ShipApproachPreMountKind::kDockedBoardPartner:
         case ShipApproachPreMountKind::kDockedReturnHome:
-            return cfg.dockedEnabled && cfg.dockedApproachPreMount;
+            return cfg.dockedEnabled;
         }
         return false;
     }
@@ -781,23 +767,16 @@ namespace OSF::Seamless
         const ShipTransitionConfig& cfg) noexcept
     {
         if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
-            const float r = cfg.dockedPartnerPreMountRadiusMeters + 10.0f;
-            return (r > 55.0f) ? r : 55.0f;
+            return kDockedPartnerCancelRadiusMeters;
         }
-        const float minCancel = cfg.approachPreMountRadiusMeters + 2.0f;
-        float       cancel = (cfg.approachCancelRadiusMeters >= minCancel) ? cfg.approachCancelRadiusMeters : minCancel;
         if (cfg.keepBayOpenWhileNearShip && IsLandedApproach(kind)) {
-            const float keepCancel = cfg.bayKeepOpenRadiusMeters + 4.0f;
-            if (keepCancel > cancel) {
-                cancel = keepCancel;
-            }
+            return kBayKeepOpenRadiusMeters + 4.0f;  // further away than the bay door shuts
         }
-        return cancel;
+        return kApproachCancelRadiusMeters;
     }
 
     [[nodiscard]] constexpr ShipApproachPreMountResult EvaluateShipApproachPreMount(
-        const ShipApproachPreMountInput& input,
-        const ShipTransitionConfig&      cfg) noexcept
+        const ShipApproachPreMountInput& input) noexcept
     {
         if (input.playerBusy) {
             return { false, ShipApproachRejectReason::kPlayerBusy };
@@ -817,15 +796,15 @@ namespace OSF::Seamless
         }
 
         const float triggerRadius = (input.kind == ShipApproachPreMountKind::kDockedBoardPartner)
-                                        ? cfg.dockedPartnerPreMountRadiusMeters
-                                        : cfg.approachPreMountRadiusMeters;
+                                        ? kDockedPartnerPreMountRadiusMeters
+                                        : kApproachPreMountRadiusMeters;
         if (!IsWithinMeters(input.distMeters, triggerRadius)) {
             return { false, ShipApproachRejectReason::kOutOfTriggerRadius };
         }
         if (input.destAlreadyMounted) {
             return { true, ShipApproachRejectReason::kEligible, true };
         }
-        if (cfg.preMountMinFreeMB > 0u && input.availPhysMB < cfg.preMountMinFreeMB) {
+        if (input.availPhysMB < kPreMountMinFreeMB) {
             return { false, ShipApproachRejectReason::kLowMemory };
         }
 
@@ -880,7 +859,6 @@ namespace OSF::Seamless
     inline constexpr double kDeferredAutosaveMaxHoldMs = 15000.0;
 
     [[nodiscard]] constexpr DeferredTravelAutosaveAction EvaluateDeferredTravelAutosave(
-        bool   deferEnabled,
         bool   doorwayActive,
         bool   playerInDoorway,
         double msSinceDoorwayClear,
@@ -890,9 +868,6 @@ namespace OSF::Seamless
     {
         if (inMenuOrLoading || playerDead) {
             return DeferredTravelAutosaveAction::kWait;
-        }
-        if (!deferEnabled) {
-            return DeferredTravelAutosaveAction::kFlushNow;
         }
         if (!doorwayActive && msSinceDoorwayClear >= kDeferredAutosaveGraceAfterClearMs) {
             return DeferredTravelAutosaveAction::kFlushNow;

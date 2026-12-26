@@ -1,6 +1,5 @@
 #include "VisualSnap.h"
 
-#include "Config.h"
 #include "EngineBindings.h"
 
 #include <algorithm>
@@ -108,11 +107,6 @@ namespace OSF::Seamless
 
     void VisualSnap::ArmOnArrival(const char* reason, bool restartExposure)
     {
-        const auto& cfg = ConfigManager::GetSingleton().Get();
-        if (!cfg.instantVisualSnap) {
-            return;
-        }
-
         bool lumOk = false;
         {
             std::scoped_lock lock{ m_mutex };

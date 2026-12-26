@@ -10,9 +10,6 @@ namespace OSF::Seamless
     {
         bool                 enabled{ true };
         bool                 preserveTravelAutosave{ true };
-        bool                 deferTravelAutosaveAtDoorway{ true };
-        float                postLoadUpdateMs{ 2.0f };
-        bool                 instantVisualSnap{ true };
         bool                 blendLighting{ true };
         ShipTransitionConfig ship{};
     };

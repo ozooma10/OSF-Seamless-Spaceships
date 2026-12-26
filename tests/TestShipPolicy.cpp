@@ -85,13 +85,6 @@ void TestLandedShipEligibility()
         auto disabledCfg = cfg;
         disabledCfg.landedEnabled = false;
         CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor), disabledCfg).reason == ShipRejectReason::kDisabled);
-
-        disabledCfg = cfg;
-        disabledCfg.landedCockpitBoard = false;
-        CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kBoardCockpit), disabledCfg).reason == ShipRejectReason::kDisabled);
-
-        disabledCfg = cfg;
-        disabledCfg.landedCockpitExit = false;
         CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kExitCockpit), disabledCfg).reason == ShipRejectReason::kDisabled);
     }
 
@@ -303,9 +296,9 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0x1234u));
     CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, false, 0x1234u));
     CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0u));
-    auto noReturnView = cfg;
-    noReturnView.horizontalBayReturnView = false;
-    CHECK(!ShouldDeferShipDetachOnExitReturn(noReturnView, true, true, 0x1234u));
+    auto noWalkIn = cfg;
+    noWalkIn.horizontalBayWalkThrough = false;
+    CHECK(!ShouldDeferShipDetachOnExitReturn(noWalkIn, true, true, 0x1234u));
 }
 
 void TestApproachPreMountAndHysteresis()
@@ -316,40 +309,40 @@ void TestApproachPreMountAndHysteresis()
     in.distMeters = 14.0f;
     in.availPhysMB = 8192u;
 
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
     in.kind = ShipApproachPreMountKind::kLandedHorizontalBay;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
 
     // Not in combat or a conversation, and not for a locked door
     in.playerBusy = true;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kPlayerBusy);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kPlayerBusy);
     in.playerBusy = false;
     in.doorLocked = true;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kDoorLocked);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kDoorLocked);
     in.doorLocked = false;
 
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
 
     // Out of radius & low RAM
     in.distMeters = 22.0f;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
     in.distMeters = 10.0f;
-    in.availPhysMB = cfg.preMountMinFreeMB;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
-    in.availPhysMB = cfg.preMountMinFreeMB - 1u;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kLowMemory);
+    in.availPhysMB = kPreMountMinFreeMB;
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
+    in.availPhysMB = kPreMountMinFreeMB - 1u;
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kLowMemory);
 
     // A landed ship left mounted with no owner is taken over in range, whatever memory is free. It costs none.
-    CHECK(!EvaluateShipApproachPreMount(in, cfg).adopt);
+    CHECK(!EvaluateShipApproachPreMount(in).adopt);
     in.destAlreadyMounted = true;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
-    CHECK(EvaluateShipApproachPreMount(in, cfg).adopt);
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
+    CHECK(EvaluateShipApproachPreMount(in).adopt);
     in.distMeters = 22.0f;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
     // The engine mounts docked interiors itself, so those are never taken over
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;
     in.destIsStarstation = true;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kAlreadyMounted);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kAlreadyMounted);
     in.destAlreadyMounted = false;
 
     // An unload waits for the interior to finish streaming in, but not forever
@@ -361,14 +354,14 @@ void TestApproachPreMountAndHysteresis()
     in.kind = ShipApproachPreMountKind::kDockedBoardPartner;
     in.distMeters = 40.0f;
     in.availPhysMB = 8192u;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
 
     // Any other docked ship stays unloaded, whatever the distance. Going back to the home ship does not depend on it.
     in.destIsStarstation = false;
     in.distMeters = 1.0f;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).reason == ShipApproachRejectReason::kNotStarstation);
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kNotStarstation);
     in.kind = ShipApproachPreMountKind::kDockedReturnHome;
-    CHECK(EvaluateShipApproachPreMount(in, cfg).eligible);
+    CHECK(EvaluateShipApproachPreMount(in).eligible);
 
     // Walk-away hysteresis: with keepBayOpenWhileNearShip=true (30 m + 4 m = 34 m), holds at 30 m and cancels at 35 m
     CHECK(!ShouldCancelShipApproachPreMount(
@@ -380,7 +373,7 @@ void TestApproachPreMountAndHysteresis()
     CHECK(ShouldCancelShipApproachPreMount(
         ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 35.0f, cfg));
 
-    // With keepBayOpenWhileNearShip=false, falls back to approachCancelRadiusMeters (28 m)
+    // With keepBayOpenWhileNearShip=false, falls back to kApproachCancelRadiusMeters (28 m)
     {
         auto noKeep = cfg;
         noKeep.keepBayOpenWhileNearShip = false;
@@ -416,16 +409,12 @@ void TestLandedApproachKinds()
         CHECK(GetShipDoorArchetypeGeometry(modded).thinAxis == DoorThinAxis::kNone);
     }
 
-    // Each kind has its own switch, below the one for all landed or docked ships
+    // They follow the switches for landed ships, walk-in bays and docked ships
     const ShipTransitionConfig cfg{};
     CHECK(!IsApproachEnabled(kNone, cfg));
     for (const auto kind : { kLandedVerticalBay, kLandedHorizontalBay, kDockedBoardPartner, kDockedReturnHome }) {
         CHECK(IsApproachEnabled(kind, cfg));
     }
-    auto noHatches = cfg;
-    noHatches.verticalBayApproachPreMount = false;
-    CHECK(!IsApproachEnabled(kLandedVerticalBay, noHatches));
-    CHECK(IsApproachEnabled(kLandedHorizontalBay, noHatches));
     auto noWalkIn = cfg;
     noWalkIn.horizontalBayWalkThrough = false;
     CHECK(IsApproachEnabled(kLandedVerticalBay, noWalkIn));
@@ -436,7 +425,7 @@ void TestLandedApproachKinds()
     CHECK(!IsApproachEnabled(kLandedHorizontalBay, noLanded));
     CHECK(IsApproachEnabled(kDockedReturnHome, noLanded));
     auto noDocked = cfg;
-    noDocked.dockedApproachPreMount = false;
+    noDocked.dockedEnabled = false;
     CHECK(!IsApproachEnabled(kDockedBoardPartner, noDocked));
     CHECK(!IsApproachEnabled(kDockedReturnHome, noDocked));
 }
@@ -444,13 +433,12 @@ void TestLandedApproachKinds()
 void TestAutosaveNpcAndVisualSnapPolicies()
 {
     // Deferred travel autosave
-    CHECK(EvaluateDeferredTravelAutosave(true, true, false, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 700.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
-    CHECK(EvaluateDeferredTravelAutosave(true, true, false, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
-    CHECK(EvaluateDeferredTravelAutosave(true, true, true, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(true, false, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
-    CHECK(EvaluateDeferredTravelAutosave(false, true, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, false, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(false, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(false, false, 700.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, false, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
+    CHECK(EvaluateDeferredTravelAutosave(true, true, 0.0, 16000.0, false, false) == DeferredTravelAutosaveAction::kWait);
+    CHECK(EvaluateDeferredTravelAutosave(false, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
 
     // A move the game was asked for but has not made
     CHECK(!IsMoveRequestStale(500.0));

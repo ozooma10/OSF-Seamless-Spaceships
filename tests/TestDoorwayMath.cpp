@@ -302,10 +302,10 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
     CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.0f, 0.0f }, 11000.0, 4.5f, true));
     CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.7f, 0.0f }, 11000.0, 4.5f, true));
 
-    // keepOpenWhileNearShip=true holds open past 10 s timeout while within keepOpenRadiusMeters (30 m)
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0, 4.5f, false, true, 30.0f));
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0, 4.5f, false, true, 30.0f));
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0, 4.5f, false, true, 30.0f));
+    // keepOpenWhileNearShip=true holds open past 10 s timeout while within kBayKeepOpenRadiusMeters
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0, 4.5f, false, true));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0, 4.5f, false, true));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0, 4.5f, false, true));
 
     // Camera transform across doorway (zero-offset endpoints)
     DoorEndpoint epA{};

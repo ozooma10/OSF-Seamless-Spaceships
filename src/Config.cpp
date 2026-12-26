@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -39,41 +38,6 @@ namespace OSF::Seamless
                 return false;
             }
             return fallback;
-        }
-
-        [[nodiscard]] float ParseFloat(const std::string& val, float fallback, float minVal, float maxVal)
-        {
-            const auto trimmed = Trim(val);
-            if (trimmed.empty()) {
-                return fallback;
-            }
-            char*       endPtr = nullptr;
-            const float parsed = std::strtof(trimmed.c_str(), &endPtr);
-            if (endPtr == trimmed.c_str() || !endPtr || *endPtr != '\0' || !std::isfinite(parsed)) {
-                return fallback;
-            }
-            return std::clamp(parsed, minVal, maxVal);
-        }
-
-        [[nodiscard]] std::uint32_t ParseUInt(
-            const std::string& val,
-            std::uint32_t      fallback,
-            std::uint32_t      minVal,
-            std::uint32_t      maxVal)
-        {
-            const auto trimmed = Trim(val);
-            if (trimmed.empty() || trimmed.front() == '-') {
-                return fallback;
-            }
-            const bool  isHex = trimmed.size() > 2u && trimmed[0] == '0' && (trimmed[1] == 'x' || trimmed[1] == 'X');
-            const char* start = isHex ? (trimmed.c_str() + 2) : trimmed.c_str();
-            char*       endPtr = nullptr;
-            const auto  parsed = std::strtoull(start, &endPtr, isHex ? 16 : 10);
-            if (endPtr == start || !endPtr || *endPtr != '\0') {
-                return fallback;
-            }
-            const auto clamped = (std::min)(parsed, static_cast<unsigned long long>(maxVal));
-            return std::clamp(static_cast<std::uint32_t>(clamped), minVal, maxVal);
         }
 
 #ifndef OSF_SEAMLESS_ENGINE_FREE
@@ -121,55 +85,19 @@ namespace OSF::Seamless
                 cfg.enabled = ParseBool(val, cfg.enabled);
             } else if (key == "bpreservetravelautosave") {
                 cfg.preserveTravelAutosave = ParseBool(val, cfg.preserveTravelAutosave);
-            } else if (key == "bdefertravelautosaveatdoorway") {
-                cfg.deferTravelAutosaveAtDoorway = ParseBool(val, cfg.deferTravelAutosaveAtDoorway);
-            } else if (key == "fseamlesspostloadupdatems") {
-                cfg.postLoadUpdateMs = ParseFloat(val, cfg.postLoadUpdateMs, -1.0f, 500.0f);
-            } else if (key == "binstantvisualsnap") {
-                cfg.instantVisualSnap = ParseBool(val, cfg.instantVisualSnap);
             } else if (key == "bblendlighting") {
                 cfg.blendLighting = ParseBool(val, cfg.blendLighting);
             } else if (key == "blandedshiptransitions") {
                 cfg.ship.landedEnabled = ParseBool(val, cfg.ship.landedEnabled);
             } else if (key == "blandedhomeshiponly") {
                 cfg.ship.homeShipOnly = ParseBool(val, cfg.ship.homeShipOnly);
-            } else if (key == "blandedcockpitboard") {
-                cfg.ship.landedCockpitBoard = ParseBool(val, cfg.ship.landedCockpitBoard);
-            } else if (key == "blandedcockpitexit") {
-                cfg.ship.landedCockpitExit = ParseBool(val, cfg.ship.landedCockpitExit);
             } else if (key == "bdockedshiptransitions") {
                 cfg.ship.dockedEnabled = ParseBool(val, cfg.ship.dockedEnabled);
-            } else if (key == "bdockedcockpitboard") {
-                cfg.ship.dockedCockpitBoard = ParseBool(val, cfg.ship.dockedCockpitBoard);
-            } else if (key == "bdockedcockpitreturn") {
-                cfg.ship.dockedCockpitReturn = ParseBool(val, cfg.ship.dockedCockpitReturn);
             } else if (key == "bhorizontalbaywalkthrough") {
                 cfg.ship.horizontalBayWalkThrough = ParseBool(val, cfg.ship.horizontalBayWalkThrough);
-            } else if (key == "bhorizontalbayreturnview") {
-                cfg.ship.horizontalBayReturnView = ParseBool(val, cfg.ship.horizontalBayReturnView);
-            } else if (key == "bverticalbayapproachpremount") {
-                cfg.ship.verticalBayApproachPreMount = ParseBool(val, cfg.ship.verticalBayApproachPreMount);
-            } else if (key == "bhorizontalbayapproachpremount") {
-                cfg.ship.horizontalBayApproachPreMount = ParseBool(val, cfg.ship.horizontalBayApproachPreMount);
-            } else if (key == "bdockedapproachpremount") {
-                cfg.ship.dockedApproachPreMount = ParseBool(val, cfg.ship.dockedApproachPreMount);
-            } else if (key == "fapproachpremountradiusmeters") {
-                cfg.ship.approachPreMountRadiusMeters = ParseFloat(val, cfg.ship.approachPreMountRadiusMeters, 3.0f, 60.0f);
-            } else if (key == "fapproachcancelradiusmeters") {
-                cfg.ship.approachCancelRadiusMeters = ParseFloat(val, cfg.ship.approachCancelRadiusMeters, 5.0f, 120.0f);
-            } else if (key == "fdockedpartnerpremountradiusmeters") {
-                cfg.ship.dockedPartnerPreMountRadiusMeters = ParseFloat(val, cfg.ship.dockedPartnerPreMountRadiusMeters, 5.0f, 100.0f);
-            } else if (key == "upremountminfreemb") {
-                cfg.ship.preMountMinFreeMB = ParseUInt(val, cfg.ship.preMountMinFreeMB, 0u, 32768u);
             } else if (key == "bkeepbayopenwhilenearship") {
                 cfg.ship.keepBayOpenWhileNearShip = ParseBool(val, cfg.ship.keepBayOpenWhileNearShip);
-            } else if (key == "fbaykeepopenradiusmeters") {
-                cfg.ship.bayKeepOpenRadiusMeters = ParseFloat(val, cfg.ship.bayKeepOpenRadiusMeters, 8.0f, 80.0f);
             }
-        }
-
-        if (cfg.ship.approachCancelRadiusMeters < cfg.ship.approachPreMountRadiusMeters + 2.0f) {
-            cfg.ship.approachCancelRadiusMeters = cfg.ship.approachPreMountRadiusMeters + 2.0f;
         }
     }
 
@@ -190,13 +118,10 @@ namespace OSF::Seamless
         }
 
         ParseConfigStream(in, m_config);
-        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} returnBay={} preMount=({},{},{}) keepOpen=({},r={:.1f}) minFreeMB={})",
-            iniPath.string(), m_config.enabled, m_config.ship.landedEnabled, m_config.ship.dockedEnabled,
-            m_config.ship.horizontalBayWalkThrough, m_config.ship.horizontalBayReturnView,
-            m_config.ship.verticalBayApproachPreMount, m_config.ship.horizontalBayApproachPreMount,
-            m_config.ship.dockedApproachPreMount,
-            m_config.ship.keepBayOpenWhileNearShip, m_config.ship.bayKeepOpenRadiusMeters,
-            m_config.ship.preMountMinFreeMB);
+        REX::INFO("[Config] Loaded '{}' (enabled={} travelAutosave={} blendLighting={} landed={} homeShipOnly={} docked={} walkThrough={} keepOpen={})",
+            iniPath.string(), m_config.enabled, m_config.preserveTravelAutosave, m_config.blendLighting,
+            m_config.ship.landedEnabled, m_config.ship.homeShipOnly, m_config.ship.dockedEnabled,
+            m_config.ship.horizontalBayWalkThrough, m_config.ship.keepBayOpenWhileNearShip);
     }
 #endif
 }

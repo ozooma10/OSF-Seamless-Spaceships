@@ -408,8 +408,7 @@ namespace OSF::Seamless
         double                   elapsedMs,
         float                    effectiveCloseDistMeters,
         bool                     atSeam,
-        bool                     keepOpenWhileNearShip,
-        float                    keepOpenRadiusMeters) noexcept
+        bool                     keepOpenWhileNearShip) noexcept
     {
         if (!std::isfinite(elapsedMs) || !IsFiniteVec3(doorBPos) || !IsFiniteVec3(playerPos)) {
             return false;
@@ -425,10 +424,7 @@ namespace OSF::Seamless
         const float dist3D = std::sqrt(dx * dx + dy * dy + dz * dz);
 
         if (keepOpenWhileNearShip) {
-            const float radius = (std::isfinite(keepOpenRadiusMeters) && keepOpenRadiusMeters > 0.0f)
-                                     ? keepOpenRadiusMeters
-                                     : kArrivalDoorCloseDistMeters;
-            return dist3D >= (std::max)({ kArrivalDoorCloseDistMeters, effectiveCloseDistMeters, radius });
+            return dist3D >= (std::max)(kBayKeepOpenRadiusMeters, effectiveCloseDistMeters);
         }
 
         const float closeDist = (std::max)(kArrivalDoorCloseDistMeters, effectiveCloseDistMeters);

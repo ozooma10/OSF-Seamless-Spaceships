@@ -39,5 +39,5 @@ void TestArrivalDoorAutoCloseAndCameraTransform();
 void TestCompanionEntrance();
 void TestShipDoorAnimGraphRedirect();
 
-void TestConfigParsingAndClamping();
+void TestConfigParsing();
 void TestShippedIniDefaultParity();

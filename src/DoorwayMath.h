@@ -85,6 +85,9 @@ namespace OSF::Seamless
     // The door the player came through closes once they are at least this far from it.
     inline constexpr float kArrivalDoorCloseDistMeters = 4.5f;
 
+    // Both that door and one the player has opened stay open within this distance with keepBayOpenWhileNearShip.
+    inline constexpr float kBayKeepOpenRadiusMeters = 30.0f;
+
     // When a bay door that the player opened gives up on them walking through.
     struct BayHoldLimits
     {
@@ -204,8 +207,7 @@ namespace OSF::Seamless
         double                   elapsedMs,
         float                    effectiveCloseDistMeters,
         bool                     atSeam,
-        bool                     keepOpenWhileNearShip = false,
-        float                    keepOpenRadiusMeters = 30.0f) noexcept;
+        bool                     keepOpenWhileNearShip = false) noexcept;
 
     [[nodiscard]] DoorwayCameraTransform TransformPointAcrossDoorway(
         const DoorwayFrame& frame,

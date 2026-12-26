@@ -20,7 +20,7 @@ int main()
     TestCompanionEntrance();
     TestShipDoorAnimGraphRedirect();
 
-    TestConfigParsingAndClamping();
+    TestConfigParsing();
     TestShippedIniDefaultParity();
 
     if (OSF::Seamless::Tests::g_failures == 0) {

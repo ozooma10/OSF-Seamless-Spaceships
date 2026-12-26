@@ -465,10 +465,9 @@ namespace OSF::Seamless
             return true;
         }
 
-        const auto&         cfg = ConfigManager::GetSingleton().Get().ship;
         const std::uint64_t availMB = Engine::QueryAvailablePhysicalMemoryMB();
-        if (cfg.preMountMinFreeMB > 0u && availMB < cfg.preMountMinFreeMB) {
-            REX::INFO("[Ship] Bay PREMOUNT_SKIP_RAM ship=0x{:08X} freeMB={} < minMB={}", shipFormId, availMB, cfg.preMountMinFreeMB);
+        if (availMB < kPreMountMinFreeMB) {
+            REX::INFO("[Ship] Bay PREMOUNT_SKIP_RAM ship=0x{:08X} freeMB={} < minMB={}", shipFormId, availMB, kPreMountMinFreeMB);
             return false;
         }
 
@@ -550,8 +549,7 @@ namespace OSF::Seamless
                 const auto  doorBase = doorRef ? doorRef->GetBaseObject() : RE::NiPointer<RE::TESBoundObject>{};
 
                 const bool isWalkInBay =
-                    doorBase && cfg.ship.horizontalBayWalkThrough && cfg.ship.horizontalBayApproachPreMount &&
-                    IsOpenableHorizontalShipDoor(doorBase->GetFormID());
+                    doorBase && cfg.ship.horizontalBayWalkThrough && IsOpenableHorizontalShipDoor(doorBase->GetFormID());
 
                 const bool shipAndDoorOk =
                     playerWs != nullptr &&
@@ -567,7 +565,7 @@ namespace OSF::Seamless
 
                 if (shipAndDoorOk) {
                     const float distMeters = player->GetPosition().GetDistance(doorRef->GetPosition());
-                    if (IsWithinMeters(distMeters, cfg.ship.approachPreMountRadiusMeters)) {
+                    if (IsWithinMeters(distMeters, kApproachPreMountRadiusMeters)) {
                         bool demoted = false;
                         {
                             std::scoped_lock lock{ m_managedMutex };
@@ -1074,14 +1072,14 @@ namespace OSF::Seamless
             in.distMeters = distMeters;
             in.availPhysMB = Engine::QueryAvailablePhysicalMemoryMB();
 
-            const auto res = EvaluateShipApproachPreMount(in, cfg.ship);
+            const auto res = EvaluateShipApproachPreMount(in);
             if (m_lastApproachDoorId != doorInfo.doorFormId || m_lastApproachReason != res.reason) {
                 m_lastApproachDoorId = doorInfo.doorFormId;
                 m_lastApproachReason = res.reason;
                 if (!res.eligible && res.reason != ShipApproachRejectReason::kOutOfTriggerRadius) {
                     REX::INFO("[Ship] Approach PREMOUNT_SKIP reason={} kind={} ship=0x{:08X} door=0x{:08X} dist={:.1f}m freeMB={} minFreeMB={}",
                         ToString(res.reason), ToString(kind), targetShip->GetFormID(), doorInfo.doorFormId,
-                        distMeters, in.availPhysMB, cfg.ship.preMountMinFreeMB);
+                        distMeters, in.availPhysMB, kPreMountMinFreeMB);
                 }
             }
             if (!res.eligible) {
@@ -1118,8 +1116,7 @@ namespace OSF::Seamless
 
         // 3. Case A — The player's own landed ship, for the nearest of its entrances
         if (playerCellKind == InteriorCellKind::kNotInterior) {
-            if (!IsApproachEnabled(ShipApproachPreMountKind::kLandedVerticalBay, cfg.ship) &&
-                !IsApproachEnabled(ShipApproachPreMountKind::kLandedHorizontalBay, cfg.ship)) {
+            if (!cfg.ship.landedEnabled) {
                 return;
             }
             if (!hs->IsSpaceshipLanded() || hs->IsSpaceshipDocked() || hs->IsInSpace(true)) {
@@ -1129,7 +1126,7 @@ namespace OSF::Seamless
             if (!playerWs || hs->GetParentWorldSpace() != playerWs) {
                 return;
             }
-            if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), cfg.ship.approachPreMountRadiusMeters + 60.0f)) {
+            if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), kApproachPreMountRadiusMeters + 60.0f)) {
                 return;
             }
 
@@ -1211,8 +1208,7 @@ namespace OSF::Seamless
         }
 
         // 4. Case B — Docked in-space home ship <-> partner vessel / starstation
-        if (playerCellKind == InteriorCellKind::kSpaceshipInterior &&
-            cfg.ship.dockedEnabled && cfg.ship.dockedApproachPreMount) {
+        if (playerCellKind == InteriorCellKind::kSpaceshipInterior && cfg.ship.dockedEnabled) {
             if (hs->IsSpaceshipLanded() || !hs->IsSpaceshipDocked() || !hs->IsInSpace(true)) {
                 return;
             }
