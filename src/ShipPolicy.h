@@ -994,6 +994,51 @@ namespace OSF::Seamless
         return doorId == doors.behindFarSide || (isActor && !isCompanion);
     }
 
+    // What to do about a door that was opened at once, one picture after the other. Its leaf gets there a little later and is
+    // hidden until then. When the player changes cells the game can still shut it afterwards.
+    struct OpenedDoorWatch
+    {
+        enum class Step
+        {
+            kWait,
+            kShow,
+            kOpenAgain,  // and hide it once more
+            kDone,
+        };
+
+        bool isHidden{ true };
+        int  frames{ 0 };  // since that last changed
+        int  tries{ 1 };
+
+        [[nodiscard]] constexpr Step Advance(bool looksOpen) noexcept
+        {
+            constexpr int kFewestFrames = 2;
+            constexpr int kMostHiddenFrames = 4;  // a missing door is easier to notice than one that is late
+            constexpr int kWatchedFrames = 60;
+            constexpr int kMostTries = 2;
+
+            ++frames;
+            if (isHidden) {
+                if (frames < kFewestFrames || (!looksOpen && frames < kMostHiddenFrames)) {
+                    return Step::kWait;
+                }
+                isHidden = false;
+                frames = 0;
+                return Step::kShow;
+            }
+            if (!looksOpen && frames >= kFewestFrames) {
+                if (tries == kMostTries) {
+                    return Step::kDone;
+                }
+                ++tries;
+                isHidden = true;
+                frames = 0;
+                return Step::kOpenAgain;
+            }
+            return frames < kWatchedFrames ? Step::kWait : Step::kDone;
+        }
+    };
+
     // Engine-free 1-2 frame countdown tracker for Frame-0 exposure / shadow / GI arrival snap.
     struct VisualSnapTickPlan
     {

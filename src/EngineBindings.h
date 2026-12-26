@@ -424,8 +424,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetDoorOpenAnim(RE::TESObjectREFR* doorRef, bool open, bool instant) noexcept;
-    // The game then no longer waits for the end of it. The door counts as shut afterwards unless it stays open.
-    bool                                           ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef, bool staysOpen = false) noexcept;
+    // The game then no longer waits for the end of it, and the door counts as shut.
+    bool                                           ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept;
     // A length that changes when any piece of the door moves within it, but not when the whole door does.
     [[nodiscard]] float                            MeasureDoorPose(RE::TESObjectREFR& door) noexcept;
     // The sound comes from the emitter, which is the door itself if there is none. On the player it outlasts a change of cells.

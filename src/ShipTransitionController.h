@@ -36,7 +36,6 @@ namespace OSF::Seamless
             bool                              isBoard{ false };  // into the ship, otherwise out of it
             std::uint32_t                     doorAFormId{ 0 };
             std::uint32_t                     doorBFormId{ 0 };
-            bool                              isDoorBOpen{ false };
             std::uint32_t                     sourceWorldSpaceFormId{ 0 };
             std::uint32_t                     destCellFormId{ 0 };
             std::uint32_t                     shipHandle{ 0 };
@@ -94,14 +93,10 @@ namespace OSF::Seamless
             float  shutPose{ 0.0f };
             double openedMs{ 0.0 };
         };
-        void AdvanceFarDoor(std::uint32_t doorFormId, FarDoor& farDoor, double elapsedMs);
+        static void AdvanceFarDoor(std::uint32_t doorFormId, FarDoor& farDoor, double elapsedMs);
 
-        // The door opens at once, but the next picture would still show it shut, or half open, right in front of the player.
-        // So its parts stay hidden until its animation has caught up. It is not solid until the player is clear of it.
-        [[nodiscard]] bool OpenDoorAtOnce(RE::TESObjectREFR* door);
-        void               ShowDoorOnceOpen();
         // Once the game has moved the player. Shuts both doors and returns false when door B cannot be open.
-        [[nodiscard]] bool KeepDoorsOpen(const BayCrossing& crossing, bool canBeOpen);
+        [[nodiscard]] static bool KeepDoorsOpen(const BayCrossing& crossing, bool canBeOpen);
         // The game can refuse the move that a crossing waits for.
         void GiveUpStaleCrossing(double nowMs);
         void AbandonCrossing(const char* reason);
@@ -183,19 +178,11 @@ namespace OSF::Seamless
             double        elapsedActiveMs{ 0.0 };
         };
 
-        struct HiddenDoorParts
-        {
-            std::uint32_t doorFormId{ 0 };
-            std::uint64_t parts{ 0 };
-            int           framesLeft{ 0 };
-        };
-
         mutable std::mutex          m_stateMutex;
         WalkThroughSession          m_walkThrough{};
         std::optional<BayCrossing>  m_pendingCrossing;  // from the last step up to the move itself
         ActiveCommitContext         m_activeCommit{};
         ArrivalDoorWatch            m_arrivalDoor{};
-        HiddenDoorParts             m_hiddenDoorParts{};
         DeferredTravelAutosaveState m_deferredAutosave{};
         std::uint32_t               m_suppressedStaleHandleOpenDoorId{ 0 };
         double                      m_suppressedStaleHandleOpenUntilMs{ 0.0 };

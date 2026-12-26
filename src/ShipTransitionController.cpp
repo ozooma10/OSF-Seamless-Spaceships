@@ -19,8 +19,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace OSF::Seamless
 {
@@ -168,6 +170,146 @@ namespace OSF::Seamless
         };
         PassableRefs g_passableRefs;
 
+        // The doors of a bay that is held open. They open at once, but the next picture would still show them shut, right in
+        // front of the player. The game also says that a door is open after a change of cells has shut it, so this goes by
+        // where the leaf is. None of them is solid until the player is clear of it.
+        class OpenedDoors
+        {
+        public:
+            bool Open(RE::TESObjectREFR& door)
+            {
+                const auto hiddenParts = OpenHidden(door);
+                if (!hiddenParts) {
+                    return false;
+                }
+                std::scoped_lock lock{ m_mutex };
+                auto&            entry = GetEntryLocked(door.GetFormID());
+                entry.hiddenParts |= *hiddenParts;
+                entry.watch = OpenedDoorWatch{};
+                return true;
+            }
+
+            // Only before the player crosses, while the leaf is known to stand open, to tell afterwards whether it still does.
+            void RememberOpenPose(RE::TESObjectREFR& door)
+            {
+                const float      pose = Engine::MeasureDoorPose(door);
+                std::scoped_lock lock{ m_mutex };
+                GetEntryLocked(door.GetFormID()).openPose = pose;
+            }
+
+            // For a door that is about to shut.
+            void Remove(std::uint32_t formId)
+            {
+                std::uint64_t hiddenParts = 0;
+                {
+                    std::scoped_lock lock{ m_mutex };
+                    const auto       entry = std::ranges::find(m_doors, formId, &Entry::formId);
+                    if (entry == m_doors.end()) {
+                        return;
+                    }
+                    hiddenParts = entry->hiddenParts;
+                    m_doors.erase(entry);
+                }
+                (void)Engine::SetRefPartsHidden(RE::TESForm::LookupByID<RE::TESObjectREFR>(formId), false, hiddenParts);
+            }
+
+            // For a world that is being torn down, where nothing may be touched any more.
+            void Forget()
+            {
+                std::scoped_lock lock{ m_mutex };
+                m_doors.clear();
+            }
+
+            void OnFrame()
+            {
+                const auto* const main = RE::Main::GetSingleton();
+                if (!main || main->quitGame || main->resetGame) {
+                    Forget();
+                    return;
+                }
+                std::vector<Entry> watched;
+                {
+                    std::scoped_lock lock{ m_mutex };
+                    std::ranges::copy_if(m_doors, std::back_inserter(watched), [](const Entry& entry) { return entry.watch.has_value(); });
+                }
+                for (auto& entry : watched) {
+                    Watch(entry);
+                }
+                std::scoped_lock lock{ m_mutex };
+                for (const auto& entry : watched) {
+                    if (const auto kept = std::ranges::find(m_doors, entry.formId, &Entry::formId); kept != m_doors.end()) {
+                        *kept = entry;
+                    }
+                }
+            }
+
+        private:
+            struct Entry
+            {
+                std::uint32_t                  formId{ 0 };
+                float                          openPose{ 0.0f };  // 0 while it is not known
+                std::uint64_t                  hiddenParts{ 0 };
+                std::optional<OpenedDoorWatch> watch{};
+            };
+
+            [[nodiscard]] Entry& GetEntryLocked(std::uint32_t formId)
+            {
+                const auto entry = std::ranges::find(m_doors, formId, &Entry::formId);
+                return entry != m_doors.end() ? *entry : m_doors.emplace_back(Entry{ .formId = formId });
+            }
+
+            // Returns what it had to hide, or nothing when the door does not open.
+            [[nodiscard]] static std::optional<std::uint64_t> OpenHidden(RE::TESObjectREFR& door)
+            {
+                (void)Engine::ClearDoorAnimInProgress(&door);
+                if (Engine::GetDoorOpenState(&door) == DoorOpenState::kOpen) {
+                    (void)Engine::SetDoorOpenAnim(&door, false, true);  // or its animation may take it for open and do nothing
+                }
+                if (!Engine::SetDoorOpenAnim(&door, true, true)) {
+                    return std::nullopt;
+                }
+                (void)g_passableRefs.Add(&door);
+                return Engine::SetRefPartsHidden(&door, true);
+            }
+
+            static void Watch(Entry& entry)
+            {
+                constexpr float kToleranceMeters = 0.5f;  // of what all of its pieces move, together 89 m for a Taiyo hatch
+
+                auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(entry.formId);
+                if (!door || door->IsDisabled() || door->IsDeleted() || !door->Get3D(false)) {
+                    entry.hiddenParts = 0;
+                    entry.watch.reset();
+                    return;
+                }
+                const float pose = Engine::MeasureDoorPose(*door);
+                const bool  looksOpen = entry.openPose == 0.0f || std::fabs(pose - entry.openPose) < kToleranceMeters;
+                using enum OpenedDoorWatch::Step;
+                switch (entry.watch->Advance(looksOpen)) {
+                case kWait:
+                    break;
+                case kShow:
+                    (void)Engine::SetRefPartsHidden(door, false, std::exchange(entry.hiddenParts, 0));
+                    break;
+                case kOpenAgain:
+                    REX::INFO("[Ship] Bay door 0x{:08X} was shut again, so it opens once more (pose {:.2f}, open {:.2f})",
+                        entry.formId, pose, entry.openPose);
+                    entry.hiddenParts |= OpenHidden(*door).value_or(0);
+                    break;
+                case kDone:
+                    if (!looksOpen) {
+                        REX::WARN("[Ship] Bay door 0x{:08X} looks shut although the way through it is open", entry.formId);
+                    }
+                    entry.watch.reset();
+                    break;
+                }
+            }
+
+            std::mutex         m_mutex;
+            std::vector<Entry> m_doors;
+        };
+        OpenedDoors g_openedDoors;
+
         void RestoreHiddenRefById(std::uint32_t formId, const char* reason)
         {
             if (formId == 0u) {
@@ -197,6 +339,7 @@ namespace OSF::Seamless
             if (!doorRef || doorRef->IsDisabled() || doorRef->IsDeleted()) {
                 return;
             }
+            g_openedDoors.Remove(doorRef->GetFormID());
             g_passableRefs.Remove(doorRef->GetFormID());
             const auto state = Engine::GetDoorOpenState(doorRef);
             if (IsDoorMoving(state)) {
@@ -373,12 +516,12 @@ namespace OSF::Seamless
             m_pendingCrossing.reset();
             m_activeCommit = ActiveCommitContext{};
             m_arrivalDoor = ArrivalDoorWatch{};
-            m_hiddenDoorParts = HiddenDoorParts{};
             m_deferredAutosave = DeferredTravelAutosaveState{};
             m_suppressedStaleHandleOpenDoorId = 0u;
             m_suppressedStaleHandleOpenUntilMs = 0.0;
         }
         m_openStroudBayHullFormId.store(0u, std::memory_order_release);
+        g_openedDoors.Forget();
         g_passableRefs.Forget();
         VisualSnap::GetSingleton().RestoreNow(reason ? reason : "reset");
         LightingBlend::Stop();
@@ -587,7 +730,7 @@ namespace OSF::Seamless
         } else if (dockingHatch.shut) {
             ShutHeldDoor(dockingHatch.shut, false, true);
         }
-        ShowDoorOnceOpen();
+        g_openedDoors.OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
             CompanionArrival::OnFrame(nowMs);
@@ -736,11 +879,13 @@ namespace OSF::Seamless
                 limits);
 
             if (step.action == WalkThroughAction::kCommit) {
+                if (openState == DoorOpenState::kOpen) {  // the player can also slip through while it still opens
+                    g_openedDoors.RememberOpenPose(*doorRef);
+                }
                 auto crossing = StartCrossing(*player, pPos, snap.frame);
                 crossing.isBoard = snap.isBoard;
                 crossing.doorAFormId = snap.doorFormId;
                 crossing.doorBFormId = snap.linkedDoorFormId;
-                crossing.isDoorBOpen = snap.farDoor.state == FarDoor::State::kOpening || snap.farDoor.state == FarDoor::State::kOpen;
                 crossing.sourceWorldSpaceFormId = snap.sourceWorldSpaceFormId;
                 crossing.destCellFormId = snap.destCellFormId;
                 crossing.shipHandle = snap.shipHandle;
@@ -828,11 +973,14 @@ namespace OSF::Seamless
         if (farDoor.state == kShut) {
             farDoor.shutPose = Engine::MeasureDoorPose(*door);
             farDoor.openedMs = elapsedMs;
-            farDoor.state = OpenDoorAtOnce(door) ? kOpening : kHidden;
+            farDoor.state = g_openedDoors.Open(*door) ? kOpening : kHidden;
         } else if (elapsedMs - farDoor.openedMs >= kSettleMs) {
             // The game takes it for open either way, but it also has to look open from here.
             const float movedMeters = std::fabs(Engine::MeasureDoorPose(*door) - farDoor.shutPose);
             farDoor.state = movedMeters > kMovedMeters ? kOpen : kHidden;
+            if (farDoor.state == kOpen) {
+                g_openedDoors.RememberOpenPose(*door);
+            }
             REX::INFO("[Ship] Bay FAR_DOOR_OPENED doorB=0x{:08X} afterMs={:.0f} movedMeters={:.2f}", doorFormId, elapsedMs, movedMeters);
         }
         if (farDoor.state == kHidden) {
@@ -845,53 +993,19 @@ namespace OSF::Seamless
     {
         auto* const doorA = RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorAFormId);
         auto* const doorB = RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId);
-        const bool  isUsable = canBeOpen && doorB && !doorB->IsDisabled() && !doorB->IsDeleted();
-        const auto  state = Engine::GetDoorOpenState(doorB);
 
-        bool isOpen = isUsable && crossing.isDoorBOpen && (state == DoorOpenState::kOpen || state == DoorOpenState::kOpening);
-        if (isUsable && !isOpen) {
-            RestoreHiddenRefById(crossing.doorBFormId, "arrival");
-            isOpen = OpenDoorAtOnce(doorB);
-        }
-        if (isOpen) {
-            // Otherwise the game takes the player back through it once it has swung all the way.
-            (void)Engine::ClearDoorAnimInProgress(doorA, true);
-        } else {
-            ShutFarDoor(crossing.doorBFormId, "arrival door stays shut");
-            SnapCloseDoorRef(doorA, true, false);
-        }
-        return isOpen;
-    }
-
-    bool ShipTransitionController::OpenDoorAtOnce(RE::TESObjectREFR* door)
-    {
-        constexpr int kHiddenFrames = 2;
-
-        if (!Engine::SetDoorOpenAnim(door, true, true)) {
-            return false;
-        }
-        (void)g_passableRefs.Add(door);
-        const HiddenDoorParts hidden{ door->GetFormID(), Engine::SetRefPartsHidden(door, true), kHiddenFrames };
-        std::scoped_lock      lock{ m_stateMutex };
-        m_hiddenDoorParts = hidden;
-        return true;
-    }
-
-    void ShipTransitionController::ShowDoorOnceOpen()
-    {
-        HiddenDoorParts hidden{};
-        {
-            std::scoped_lock lock{ m_stateMutex };
-            if (m_hiddenDoorParts.framesLeft == 0 || --m_hiddenDoorParts.framesLeft > 0) {
-                return;
+        // The move has shut both. The game shuts the door that somebody leaves by, and it attaches the ship anew, which puts
+        // the doors in there back to how they started.
+        if (canBeOpen && doorB && !doorB->IsDisabled() && !doorB->IsDeleted() && g_openedDoors.Open(*doorB)) {
+            (void)Engine::SetRefVisualHidden(doorB, false);
+            if (doorA) {
+                (void)g_openedDoors.Open(*doorA);
             }
-            hidden = std::exchange(m_hiddenDoorParts, {});
+            return true;
         }
-        const auto* const main = RE::Main::GetSingleton();
-        auto* const       door = RE::TESForm::LookupByID<RE::TESObjectREFR>(hidden.doorFormId);
-        if (main && !main->quitGame && !main->resetGame && door && !door->IsDisabled() && !door->IsDeleted()) {
-            (void)Engine::SetRefPartsHidden(door, false, hidden.parts);
-        }
+        ShutFarDoor(crossing.doorBFormId, "arrival door stays shut");
+        SnapCloseDoorRef(doorA, true, false);
+        return false;
     }
 
     void ShipTransitionController::ServiceArrivalDoor(double nowMs)
@@ -984,7 +1098,6 @@ namespace OSF::Seamless
                         crossing.isBoard = wayBackBoards;
                         crossing.doorAFormId = snap.doorFormId;
                         crossing.doorBFormId = snap.partnerDoorFormId;
-                        crossing.isDoorBOpen = true;
                         crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
                         crossing.destCellFormId = wayBackBoards && destination ? destination->GetFormID() : 0u;
                         crossing.shipHandle = snap.shipHandle;

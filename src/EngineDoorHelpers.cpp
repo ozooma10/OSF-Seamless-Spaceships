@@ -129,7 +129,7 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef, bool staysOpen) noexcept
+    bool ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept
     {
         if (!doorRef) {
             return false;
@@ -140,13 +140,12 @@ namespace OSF::Seamless::Engine
         using removeAnim_t = void (*)(RE::TESObjectREFR*);
         using flagFn_t = void (*)(RE::TESObjectREFR*, std::uint32_t);
         static REL::Relocation<removeAnim_t> removeAnimFn{ REL::ID(IDs::DoorAnimInProgressRemove) };
-        static REL::Relocation<flagFn_t>     setOpenFlagFn{ REL::ID(IDs::DoorSetOpenStateFlag) };
         static REL::Relocation<flagFn_t>     clearOpenFlagFn{ REL::ID(IDs::DoorClearOpenStateFlag) };
 
         for (int attempt = 0; attempt < 4; ++attempt) {
             removeAnimFn(doorRef);
             if (!IsDoorMoving(GetDoorOpenState(doorRef))) {
-                (staysOpen ? setOpenFlagFn : clearOpenFlagFn)(doorRef, 4u);
+                clearOpenFlagFn(doorRef, 4u);
                 return true;
             }
         }
