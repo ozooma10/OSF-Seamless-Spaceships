@@ -78,17 +78,6 @@ namespace OSF::Seamless
             }
         }
 
-        // The game says no as soon as a ship starts to take off, before it has moved.
-        [[nodiscard]] bool IsShipStillLanded(std::uint32_t shipFormId)
-        {
-            if (shipFormId == 0u) {
-                return true;
-            }
-            auto* const ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId);
-            return ship && !ship->IsDisabled() && !ship->IsDeleted() &&
-                   ship->IsSpaceshipLanded() && !ship->IsInSpace(true);
-        }
-
         // 0 for an interior
         [[nodiscard]] std::uint32_t GetOutdoorWorldId(const RE::TESObjectCELL& cell)
         {
@@ -196,7 +185,7 @@ namespace OSF::Seamless
             if (state == DoorOpenState::kOpen || state == DoorOpenState::kOpening || instant) {
                 (void)Engine::SetDoorOpenAnim(doorRef, false, instant);
                 if (playSfx) {
-                    (void)Engine::PlayDoorCloseSound(doorRef);
+                    Engine::PlayDoorCloseSound(doorRef);
                 }
             }
         }
@@ -609,7 +598,7 @@ namespace OSF::Seamless
             snap = m_walkThrough;
         }
 
-        const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
+        const bool shipStillLanded = Engine::IsShipStillLanded(snap.shipFormId);
         const bool playerOnThisSide = IsStillThere(player, snap.sourceWorldSpaceFormId, snap.sourceCellFormId);
 
         if (!playerOnThisSide || !shipStillLanded) {
@@ -806,7 +795,7 @@ namespace OSF::Seamless
             snap = m_arrivalDoor;
         }
 
-        const bool shipStillLanded = IsShipStillLanded(snap.shipFormId);
+        const bool shipStillLanded = Engine::IsShipStillLanded(snap.shipFormId);
         const bool playerOnThisSide = IsStillThere(player, snap.worldSpaceFormId, snap.cellFormId);
 
         RE::TESObjectREFR* doorToClose = nullptr;
@@ -2023,7 +2012,7 @@ namespace OSF::Seamless
                 if (doneCommit.openedDoorB) {
                     KeepWalkingSpeed(crossing.walkingVelocity);
                 } else {
-                    (void)Engine::PlayDoorCloseSound(RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId));
+                    Engine::PlayDoorCloseSound(RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId));
                 }
                 REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
                     crossing.isBoard ? "BoardDoor" : "ExitDoor", crossing.frame.atSeam, target.x, target.y, target.z,

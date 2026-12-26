@@ -104,6 +104,16 @@ void TestOpenHatch()
     CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false, 60.0f, true));
     CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false, 2.0f, true));
 
+    // Who is in its way, and who would be left in the air by it. That is asked for a save, too.
+    for (const bool isInside : { false, true }) {
+        CHECK(IsInHatchsWay(shaft, At(shaft, isInside, 1.05f, 0.0f, 0.0f), isInside));
+        CHECK(IsInHatchsWay(shaft, Vec3{ NAN, 0.0f, 0.0f }, isInside));
+        CHECK(!IsInHatchsWay(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside));
+        CHECK(!IsInShaft(shaft, At(shaft, isInside, 0.0f, 0.0f, 0.0f), isInside));  // on the floor of that side
+        CHECK(!IsInShaft(shaft, At(shaft, isInside, 1.5f, 0.0f, isInside ? -1.0f : 1.0f), isInside));
+        CHECK(IsInShaft(shaft, At(shaft, isInside, 0.3f, 0.3f, isInside ? -1.0f : 1.0f), isInside));
+    }
+
     // On the Hope 4 the floor is solid again before a climber reaches the foot, and stays so while they get off
     {
         bool isOpen = false;

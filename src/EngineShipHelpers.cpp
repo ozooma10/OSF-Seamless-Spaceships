@@ -1,5 +1,6 @@
 #include "EngineBindings.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace OSF::Seamless::Engine
@@ -86,6 +87,15 @@ namespace OSF::Seamless::Engine
         return fn(mgr);
     }
 
+    bool IsShipStillLanded(std::uint32_t shipFormId)
+    {
+        if (shipFormId == 0u) {
+            return true;
+        }
+        auto* const ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(shipFormId);
+        return ship && !ship->IsDisabled() && !ship->IsDeleted() && ship->IsSpaceshipLanded() && !ship->IsInSpace(true);
+    }
+
     bool CellHasMountedSubScene(const RE::TESObjectCELL* cell) noexcept
     {
         if (!cell) {
@@ -127,5 +137,16 @@ namespace OSF::Seamless::Engine
         static REL::Relocation<fn_t> fn{ REL::ID(IDs::Spaceship_DetachInteriorCellByHandle) };
         fn(shipHandle);
         return true;
+    }
+
+    RE::NiPoint3 ShipPointToWorld(const RE::TESObjectREFR& ship, const RE::NiPoint3& point) noexcept
+    {
+        constexpr float kFarthestMeters = 200.0f;
+        const auto      shipPos = ship.GetPosition();
+        if (!(std::fabs(point.x) <= kFarthestMeters && std::fabs(point.y) <= kFarthestMeters && std::fabs(point.z) <= kFarthestMeters)) {
+            return shipPos;
+        }
+        const Vec3 pos = PlaceFrom({ shipPos.x, shipPos.y, shipPos.z }, ship.GetAngleZ(), { point.x, point.y, point.z });
+        return { pos.x, pos.y, pos.z };
     }
 }

@@ -74,4 +74,13 @@ namespace OSF::Seamless::Engine
         setPosition(player, &pos, true);
         return true;
     }
+
+    void SetPlayerAutoMove(bool isOn) noexcept
+    {
+        constexpr std::ptrdiff_t            kAutoMove = 0xB0;
+        static REL::Relocation<std::byte**> controls{ REL::ID(IDs::PlayerControlsPtr) };
+        if (auto* const current = *controls) {
+            *reinterpret_cast<bool*>(current + kAutoMove) = isOn;
+        }
+    }
 }

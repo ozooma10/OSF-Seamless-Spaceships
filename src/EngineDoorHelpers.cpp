@@ -1,4 +1,5 @@
 #include "EngineBindings.h"
+#include "EngineSceneWalk.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,37 +7,6 @@
 
 namespace OSF::Seamless::Engine
 {
-    namespace
-    {
-        constexpr std::uint32_t kMaxSceneWalkVisited = 512u;
-        constexpr int           kMaxSceneWalkDepth = 10;
-        constexpr std::uint16_t kMaxNodeChildren = 512u;
-
-        template <class Fn>
-        void WalkSceneGraphBounded(RE::NiAVObject* root, Fn&& visit)
-        {
-            std::uint32_t visited = 0u;
-            auto          walk = [&](auto&& self, RE::NiAVObject* obj, int depth) -> void {
-                if (!obj || depth > kMaxSceneWalkDepth || visited >= kMaxSceneWalkVisited) {
-                    return;
-                }
-                ++visited;
-                visit(obj);
-
-                const auto* const node = obj->GetAsNiNode();
-                if (!node || !node->children || node->childrenSize > kMaxNodeChildren) {
-                    return;
-                }
-                for (std::uint16_t i = 0u; i < node->childrenSize && visited < kMaxSceneWalkVisited; ++i) {
-                    if (auto* child = node->children[i]; child) {
-                        self(self, child, depth + 1);
-                    }
-                }
-            };
-            walk(walk, root, 0);
-        }
-    }
-
     bool InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out)
     {
         out = DoorInfo{};
@@ -169,63 +139,75 @@ namespace OSF::Seamless::Engine
         return false;
     }
 
-    // Plays the door form's own sound the way its close handler does.
-    bool PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept
+    namespace
     {
-        if (!doorRef) {
-            return false;
-        }
-        if (const auto* player = RE::PlayerCharacter::GetSingleton(); player) {
-            const auto suppAddr = reinterpret_cast<std::uintptr_t>(player) + 0xDD4u;
-            if (ProbeReadable(suppAddr, sizeof(std::uint32_t))) {
-                std::uint32_t suppressed = 0u;
-                std::memcpy(&suppressed, reinterpret_cast<const void*>(suppAddr), sizeof(suppressed));
-                if (suppressed != 0u) {
-                    return false;
+        // Plays one of the door form's own sounds the way its open and close handlers do.
+        void PlayDoorSound(RE::TESObjectREFR* doorRef, RE::BGSAudio::WwiseSoundHook RE::TESObjectDOOR::*which) noexcept
+        {
+            if (!doorRef) {
+                return;
+            }
+            if (const auto* player = RE::PlayerCharacter::GetSingleton(); player) {
+                const auto suppAddr = reinterpret_cast<std::uintptr_t>(player) + 0xDD4u;
+                if (ProbeReadable(suppAddr, sizeof(std::uint32_t))) {
+                    std::uint32_t suppressed = 0u;
+                    std::memcpy(&suppressed, reinterpret_cast<const void*>(suppAddr), sizeof(suppressed));
+                    if (suppressed != 0u) {
+                        return;
+                    }
                 }
             }
+
+            const auto        base = doorRef->GetBaseObject();
+            const auto* const door = base ? base->As<RE::TESObjectDOOR>() : nullptr;
+            if (!door) {
+                return;
+            }
+            const auto& sound = door->*which;
+            if (sound.startEvent.highGUID == 0u && sound.startEvent.lowGUID == 0u && !sound.eventData) {
+                return;
+            }
+
+            alignas(16) std::byte playParams[0x68]{};
+            alignas(16) std::byte callback[0x28]{};
+            std::uint32_t         outHandle[4]{};
+
+            using paramsCtor_t = void* (*)(void*);
+            using playSound_t = void* (*)(void*, const void*, RE::TESObjectREFR*, void*, void*);
+            using freeVec_t = void (*)(void*, void*);
+            using releaseStr_t = void (*)(void*);
+
+            static REL::Relocation<paramsCtor_t> paramsCtor{ REL::ID(IDs::AudioPlayParamsCtor) };
+            static REL::Relocation<playSound_t>  playSound{ REL::ID(IDs::AudioPlaySound) };
+            static REL::Relocation<freeVec_t>    freeVec{ REL::ID(IDs::AudioPlayParamsFreeVec) };
+            static REL::Relocation<releaseStr_t> releaseStr{ REL::ID(IDs::BSFixedStringRelease) };
+
+            void* const paramsPtr = paramsCtor(playParams);
+            playSound(outHandle, &sound, doorRef, paramsPtr, callback);
+
+            void* vec2 = nullptr;
+            void* vec1 = nullptr;
+            std::memcpy(&vec2, playParams + 0x48u, sizeof(vec2));
+            std::memcpy(&vec1, playParams + 0x30u, sizeof(vec1));
+            if (vec2 != nullptr) {
+                freeVec(nullptr, vec2);
+            }
+            if (vec1 != nullptr) {
+                freeVec(nullptr, vec1);
+            }
+            releaseStr(playParams + 0x20u);
+            releaseStr(playParams + 0x18u);
         }
+    }
 
-        const auto        base = doorRef->GetBaseObject();
-        const auto* const door = base ? base->As<RE::TESObjectDOOR>() : nullptr;
-        if (!door) {
-            return false;
-        }
-        const auto& sound = door->closeSound;
-        if (sound.startEvent.highGUID == 0u && sound.startEvent.lowGUID == 0u && !sound.eventData) {
-            return false;
-        }
+    void PlayDoorOpenSound(RE::TESObjectREFR* doorRef) noexcept
+    {
+        PlayDoorSound(doorRef, &RE::TESObjectDOOR::openSound);
+    }
 
-        alignas(16) std::byte playParams[0x68]{};
-        alignas(16) std::byte callback[0x28]{};
-        std::uint32_t         outHandle[4]{};
-
-        using paramsCtor_t = void* (*)(void*);
-        using playSound_t = void* (*)(void*, const void*, RE::TESObjectREFR*, void*, void*);
-        using freeVec_t = void (*)(void*, void*);
-        using releaseStr_t = void (*)(void*);
-
-        static REL::Relocation<paramsCtor_t> paramsCtor{ REL::ID(IDs::AudioPlayParamsCtor) };
-        static REL::Relocation<playSound_t>  playSound{ REL::ID(IDs::AudioPlaySound) };
-        static REL::Relocation<freeVec_t>    freeVec{ REL::ID(IDs::AudioPlayParamsFreeVec) };
-        static REL::Relocation<releaseStr_t> releaseStr{ REL::ID(IDs::BSFixedStringRelease) };
-
-        void* const paramsPtr = paramsCtor(playParams);
-        playSound(outHandle, &sound, doorRef, paramsPtr, callback);
-
-        void* vec2 = nullptr;
-        void* vec1 = nullptr;
-        std::memcpy(&vec2, playParams + 0x48u, sizeof(vec2));
-        std::memcpy(&vec1, playParams + 0x30u, sizeof(vec1));
-        if (vec2 != nullptr) {
-            freeVec(nullptr, vec2);
-        }
-        if (vec1 != nullptr) {
-            freeVec(nullptr, vec1);
-        }
-        releaseStr(playParams + 0x20u);
-        releaseStr(playParams + 0x18u);
-        return true;
+    void PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept
+    {
+        PlayDoorSound(doorRef, &RE::TESObjectDOOR::closeSound);
     }
 
     bool SetRefVisualHidden(RE::TESObjectREFR* ref, bool hidden) noexcept
@@ -468,8 +450,8 @@ namespace OSF::Seamless::Engine
         }
 
         std::uint32_t toggled = 0u;
-        WalkSceneGraphBounded(root.get(), [&](RE::NiAVObject* obj) noexcept {
-            auto* const collision = obj->collisionObject ? obj->collisionObject->GetAsBhkNPCollisionObject() : nullptr;
+        WalkSceneGraphBounded(root.get(), [&](RE::NiAVObject& obj, int) noexcept {
+            auto* const collision = obj.collisionObject ? obj.collisionObject->GetAsBhkNPCollisionObject() : nullptr;
             if (!collision) {
                 return;
             }

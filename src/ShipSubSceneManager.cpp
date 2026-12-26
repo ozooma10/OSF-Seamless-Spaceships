@@ -14,26 +14,6 @@ namespace OSF::Seamless
 {
     namespace
     {
-        [[nodiscard]] RE::NiPoint3 TransformShipLocalExitPos(
-            const RE::TESObjectREFR* shipRef,
-            const RE::NiPoint3&      localOffset) noexcept
-        {
-            const auto shipPos = shipRef->GetPosition();
-            if (!std::isfinite(localOffset.x) || !std::isfinite(localOffset.y) || !std::isfinite(localOffset.z) ||
-                std::fabs(localOffset.x) > 200.0f || std::fabs(localOffset.y) > 200.0f ||
-                std::fabs(localOffset.z) > 200.0f) {
-                return shipPos;
-            }
-            const auto  shipRot = shipRef->GetAngle();
-            const float c = std::cos(shipRot.z);
-            const float s = std::sin(shipRot.z);
-            return RE::NiPoint3{
-                shipPos.x + localOffset.x * c + localOffset.y * s,
-                shipPos.y - localOffset.x * s + localOffset.y * c,
-                shipPos.z + localOffset.z
-            };
-        }
-
         void ProbeExteriorGridForExit(
             RE::TESWorldSpace*  targetWs,
             const RE::NiPoint3& targetPos,
@@ -83,14 +63,6 @@ namespace OSF::Seamless
                 const auto* const at = cell->cellData.exterior;
                 return at && at->cellX == gx && at->cellY == gy;
             });
-        }
-
-        // The game cleans up by itself then, and unloading a ship's interior on top of that is not safe.
-        [[nodiscard]] bool IsWorldGoingAway()
-        {
-            const auto* const main = RE::Main::GetSingleton();
-            const auto* const ui = RE::UI::GetSingleton();
-            return !main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen("MainMenu"));
         }
 
         [[nodiscard]] std::string ManagedModeName(
@@ -228,7 +200,7 @@ namespace OSF::Seamless
                     targetWs = doorInfo->destWorldSpace;
                     targetPos = doorInfo->destPos;
                 } else {
-                    targetPos = doorInfo ? TransformShipLocalExitPos(shipRef, doorInfo->destPos) : shipRef->GetPosition();
+                    targetPos = doorInfo ? Engine::ShipPointToWorld(*shipRef, doorInfo->destPos) : shipRef->GetPosition();
                 }
             }
             ctx.resolvedWs = targetWs;
@@ -726,7 +698,7 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_managedMutex };
             pending = m_pendingUnloads;
         }
-        if (pending.empty() || IsWorldGoingAway() || ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
+        if (pending.empty() || Engine::IsWorldGoingAway() || ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
             return;
         }
 
@@ -923,7 +895,7 @@ namespace OSF::Seamless
         auto* const main = RE::Main::GetSingleton();
         const auto* ui = RE::UI::GetSingleton();
 
-        if (IsWorldGoingAway()) {
+        if (Engine::IsWorldGoingAway()) {
             std::scoped_lock lock{ m_managedMutex };
             ClearManagedTrackingLocked();
             ClearDeferExitTrackingLocked();

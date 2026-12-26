@@ -55,6 +55,10 @@ namespace OSF::Seamless
         return metersFromHatch >= 0.75f;
     }
 
+    // Whether the hatch would hit the player on its way shut.
+    [[nodiscard]] bool IsInHatchsWay(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
+    // Whether they are in the hole, or above it with nothing but the open hatch below.
+    [[nodiscard]] bool IsInShaft(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
     // Whether the open hatch should shut behind the player, who must not be in its way. openSec is since they last were.
     [[nodiscard]] bool ShouldShutHatch(
         const HatchShaft& shaft, Vec3 pos, bool isInside, float openSec, bool keepOpenWhileNearShip) noexcept;

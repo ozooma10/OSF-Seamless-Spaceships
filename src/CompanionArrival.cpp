@@ -22,11 +22,6 @@ namespace OSF::Seamless::CompanionArrival
         bool g_walkingThrough{ false };  // during such a move
         bool g_leftBehind{ false };      // by that move
 
-        [[nodiscard]] Vec3 ToVec3(const RE::NiPoint3& point) noexcept
-        {
-            return { point.x, point.y, point.z };
-        }
-
         // The game does this in two places, depending on where the player goes. One type per call site, so each keeps the
         // call it replaced.
         template <std::uint64_t Caller, std::ptrdiff_t Offset>

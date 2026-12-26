@@ -51,16 +51,6 @@ namespace OSF::Seamless::Engine
         {
             return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
         }
-
-        [[nodiscard]] Vec3 ToVec3(const RE::NiPoint3& point) noexcept
-        {
-            return { point.x, point.y, point.z };
-        }
-
-        [[nodiscard]] RE::NiPoint3 ToNiPoint3(const Vec3& point) noexcept
-        {
-            return { point.x, point.y, point.z };
-        }
     }
 
     double NowMs() noexcept
@@ -69,6 +59,13 @@ namespace OSF::Seamless::Engine
         LARGE_INTEGER       now{};
         ::QueryPerformanceCounter(&now);
         return static_cast<double>(now.QuadPart) * kScaleMs;
+    }
+
+    bool IsWorldGoingAway()
+    {
+        const auto* const main = RE::Main::GetSingleton();
+        const auto* const ui = RE::UI::GetSingleton();
+        return !main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen("MainMenu"));
     }
 
     // Fast SEH page probe for hot/per-frame paths (VirtualQuery stalls ~4-5 ms in Starfield's live address space).

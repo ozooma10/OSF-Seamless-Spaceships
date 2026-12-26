@@ -1,13 +1,30 @@
 #pragma once
 
 #include "DoorwayMath.h"
+#include "HatchLid.h"
+#include "HatchMath.h"
+#include "HatchPolicy.h"
 #include "ShipPolicy.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <typeinfo>
 #include <vector>
+
+namespace OSF::Seamless
+{
+    [[nodiscard]] inline Vec3 ToVec3(const RE::NiPoint3& point) noexcept
+    {
+        return { point.x, point.y, point.z };
+    }
+
+    [[nodiscard]] inline RE::NiPoint3 ToNiPoint3(const Vec3& point) noexcept
+    {
+        return { point.x, point.y, point.z };
+    }
+}
 
 namespace OSF::Seamless::Engine
 {
@@ -74,6 +91,39 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t ExtraDataListGetHavokWorld = 44831;          // RVA 0x005105C0
         inline constexpr std::uint64_t ExteriorHavokWorldPtrPtr = 938080;           // RVA 0x061DF6E8
 
+        // Ladder hatches: their collision, models and prompt
+        inline constexpr std::uint64_t BhkNPGetBodyId = 125371;                     // RVA 0x02376C70
+        inline constexpr std::uint64_t BhkNPGetCollisionFilter = 125373;            // RVA 0x02376F60
+        inline constexpr std::uint64_t BhkNPSetCollisionFilter = 125374;            // RVA 0x023770D0
+        inline constexpr std::uint64_t BhkNPGetTransform = 125389;                  // RVA 0x02378050
+        inline constexpr std::uint64_t BhkNPSetTransform = 125390;                  // RVA 0x02378170
+        inline constexpr std::uint64_t ActorGetCollisionFilter = 101035;            // RVA 0x01936090
+        inline constexpr std::uint64_t EngineAllocate = 37205;                      // RVA 0x0316C00
+        inline constexpr std::uint64_t BSFadeNodeConstruct = 126934;                // RVA 0x2418D70
+        inline constexpr std::uint64_t ModelDBDemand = 127172;                      // RVA 0x2429820
+        inline constexpr std::uint64_t NiObjectClone = 147157;                      // RVA 0x2BD0010
+        inline constexpr std::uint64_t Player_UpdateCrosshairPick = 102684;         // RVA 0x1A34F30
+        inline constexpr std::uint64_t Prompt_PlaceOnScreen = 86172;                // RVA 0x1468DB0
+
+        // The game's own ladder climbs, which it calls traversals
+        inline constexpr std::uint64_t TraversalManagerPtr = 937620;                // RVA 0x5FD9C80
+        inline constexpr std::uint64_t TraversalCheckRoute = 50110;                 // RVA 0x6CC3C0
+        inline constexpr std::uint64_t TraversalFindRouteData = 50154;              // RVA 0x6D7B20
+        inline constexpr std::uint64_t TraversalInsertRoute = 50169;                // RVA 0x6D8F00
+        inline constexpr std::uint64_t TraversalUnregisterRef = 50104;              // RVA 0x6C9B00
+        inline constexpr std::uint64_t ExtraDataListAddTraversal = 45167;           // RVA 0x535EF0
+        inline constexpr std::uint64_t ExtraDataListRemove = 44741;                 // RVA 0x501450
+        inline constexpr std::uint64_t PathingRefObjectCount = 884299;              // RVA 0x5E7A41C
+        inline constexpr std::uint64_t PathingLocationBuilderPtr = 937453;          // RVA 0x5FD4368
+        inline constexpr std::uint64_t PathingBuildLocation = 71888;                // RVA 0xE7D280
+        inline constexpr std::uint64_t PathingResolveLocation = 133634;             // RVA 0x2675230
+        inline constexpr std::uint64_t PathingDestroyLocation = 133599;             // RVA 0x2671980
+        inline constexpr std::uint64_t NavMeshInfoMapsPtr = 937521;                 // RVA 0x5FD8180 (+0x78)
+        inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
+        inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
+        inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
+        inline constexpr std::uint64_t ThirdPersonPlaceCamera = 113493;             // RVA 0x1E964B0
+
         // Landed & docked spaceship helpers and sub-scene attach/detach
         inline constexpr std::uint64_t SpaceshipLookupByCellPtr = 1015271;          // RVA 0x0927020
         inline constexpr std::uint64_t SpaceshipIsShipInExterior = 1016823;         // RVA 0x211A000
@@ -135,6 +185,14 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kUpdateLightingImageSpaceCall = 0x08D6;     // ID 99415 + 0x08D6 -> ID 127268 (ImageSpaceToSceneLighting)
         inline constexpr std::ptrdiff_t kPushLightingColorGradeCall = 0x078A;       // ID 127249 + 0x078A -> ID 127244 (PushColorGrade)
 
+        // Ladder hatches and the climb
+        inline constexpr std::ptrdiff_t kUpdateCrosshairPickCall = 0x02D8;          // ID 102684 + 0x02D8 -> ID 82620 (CrosshairPickData_Pick)
+        inline constexpr std::ptrdiff_t kPlacePromptToScreenCall = 0x03B6;          // ID 86172 + 0x03B6 -> ID 91184 (WorldToScreen)
+        inline constexpr std::ptrdiff_t kCheckRouteDataCall = 0x0318;               // ID 50110 + 0x0318 -> ID 50111 (TraversalCheckRouteData)
+        inline constexpr std::ptrdiff_t kPlaceCameraKeepClearCall = 0x03BF;         // ID 113493 + 0x03BF -> ID 113497 (ThirdPersonKeepClear)
+        inline constexpr std::size_t    kFirstPersonUpdateVtableSlot = 12;          // ID 459617 slot 12 -> ID 113318 (FirstPersonState_Update)
+        inline constexpr std::size_t    kThirdPersonUpdateVtableSlot = 12;          // ID 459751 slot 12 -> ID 113492 (ThirdPersonState_Update)
+
         // Ship boarding, docked boarding, and sub-scene offsets
         inline constexpr std::ptrdiff_t kCockpitBoardSwapReqCall = 0x0211;          // ID 86522 + 0x0211 -> ID 102937 (SwapTeleportRequest)
         inline constexpr std::ptrdiff_t kTakeoffExitSwapReqCall = 0x01A6;           // ID 93836 + 0x01A6 -> ID 102937 (SwapTeleportRequest)
@@ -195,6 +253,17 @@ namespace OSF::Seamless::Engine
     };
     static_assert(sizeof(ForceLoadingScreenCtx) == 0x18);
 
+    // What the crosshair is on. CrosshairPickData_Pick (ID 82620) writes it, and ID 82616 reads it.
+    struct CrosshairPickView
+    {
+        std::byte           unk00[0x10];             // 00
+        std::uint32_t       pickedHandle;            // 10
+        std::byte           unk14[0x50 - 0x14];      // 14
+        RE::BSReadWriteLock lock;                    // 50
+    };
+    static_assert(offsetof(CrosshairPickView, pickedHandle) == 0x10);
+    static_assert(offsetof(CrosshairPickView, lock) == 0x50);
+
     struct DoorInfo
     {
         RE::TESObjectREFR*    doorRef{ nullptr };
@@ -218,6 +287,21 @@ namespace OSF::Seamless::Engine
         RE::NiPoint3          doorPos{};
         RE::NiPoint3          doorRot{};
         RE::NiPoint3          destPos{};
+    };
+
+    // The two hatches of a landing bay's ladder
+    struct HatchPair
+    {
+        HatchPlace    outside{};
+        HatchPlace    inside{};
+        std::uint32_t outsideFormId{ 0 };
+        std::uint32_t insideFormId{ 0 };
+        std::uint32_t outsideHandle{ 0 };
+        std::uint32_t insideHandle{ 0 };
+        std::uint32_t outsideCellFormId{ 0 };
+        std::uint32_t insideCellFormId{ 0 };
+        std::uint32_t worldSpaceFormId{ 0 };
+        bool          isInsideLandingClear{ false };  // of the hole, where the game puts whoever comes in
     };
 
     struct ThirdPersonCameraSnapshot
@@ -248,6 +332,8 @@ namespace OSF::Seamless::Engine
     // Memory & time
     [[nodiscard]] bool   ProbeReadable(std::uintptr_t addr, std::size_t size) noexcept;  // fast hot-path SEH probe
     [[nodiscard]] double NowMs() noexcept;
+    // The game cleans up by itself then, and touching its objects on top of that is not safe.
+    [[nodiscard]] bool   IsWorldGoingAway();
 
     // THook also takes jumps and indirect calls. Every place this mod patches is a plain call (0xE8), or a table slot, so
     // anything else means that the game's code has moved.
@@ -329,7 +415,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetDoorOpenAnim(RE::TESObjectREFR* doorRef, bool open, bool instant) noexcept;
     bool                                           ClearDoorAnimInProgress(RE::TESObjectREFR* doorRef) noexcept;
-    [[nodiscard]] bool                             PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept;
+    void                                           PlayDoorOpenSound(RE::TESObjectREFR* doorRef) noexcept;
+    void                                           PlayDoorCloseSound(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             SetRefVisualHidden(RE::TESObjectREFR* ref, bool hidden) noexcept;
     // Hides or shows what hangs directly below the root, one bit each, and returns what that changed. The root itself stays
     // as it is, because the game may stop animating an object whose root is hidden.
@@ -356,11 +443,33 @@ namespace OSF::Seamless::Engine
         RE::TESWorldSpace* ws,
         RE::TESObjectCELL* extraExtCell = nullptr);
 
+    // Ladder hatches (EngineHatchHelpers.cpp). A collision without a name is that of the model's root. All of these are for
+    // the game thread and return false when the ref has no 3D, or no such part.
+    [[nodiscard]] std::optional<HatchPair>     InspectHatchPair(const DoorInfo& hatch, const RE::TESObjectREFR& ship);
+    [[nodiscard]] bool                         SetNodeHidden(RE::TESObjectREFR* ref, std::string_view name, bool hidden);
+    [[nodiscard]] bool                         SetNodeCollisionSuppressed(RE::TESObjectREFR* ref, std::string_view name, bool suppressed);
+    [[nodiscard]] std::optional<std::uint32_t> GetCollisionFilter(RE::TESObjectREFR* ref, std::string_view name);
+    [[nodiscard]] bool                         SetCollisionFilter(RE::TESObjectREFR* ref, std::string_view name, std::uint32_t filter);
+    [[nodiscard]] std::uint32_t                GetActorCollisionFilter(const RE::Actor& actor);
+    // Takes the lid out of the hole and leaves the ladder, which is the same body, where it is.
+    [[nodiscard]] bool                         SetHatchLidAside(RE::TESObjectREFR* hatch, std::string_view collisionName, bool aside);
+    // The game places the nodes of the lid from its own animation buffer, so this moves the pieces below them.
+    [[nodiscard]] bool                         SetHatchLidPose(RE::TESObjectREFR* hatch, const HatchParts& parts, const HatchLidPose& pose);
+    [[nodiscard]] bool                         SetHullOffset(RE::TESObjectREFR* hull, const RE::NiPoint3& offset);
+
+    // The mod's own parts of an open hatch (EngineHatchParts.cpp): what the game's ladder lacks, two rungs that come up with
+    // the lid, and the walls of the shaft. False when a model is missing.
+    [[nodiscard]] bool AddHatchParts(RE::TESObjectREFR* insideHatch, float shaftMeters);
+    void               RaiseLadderTop(RE::TESObjectREFR* insideHatch, float openShare);
+    void               RemoveHatchParts(RE::TESObjectREFR* insideHatch);
+
     // The player's walking speed and place (EnginePlayerHelpers.cpp)
     [[nodiscard]] std::optional<Vec3> GetActorVelocity(const RE::Actor& actor) noexcept;
     [[nodiscard]] bool                SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
     // Moves the body along and stops the player where they are put.
     [[nodiscard]] bool                SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept;
+    // The key that keeps the player walking the way they look.
+    void                              SetPlayerAutoMove(bool isOn) noexcept;
 
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
     [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
@@ -372,7 +481,11 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetShipOfCell(const RE::TESObjectCELL* cell) noexcept;
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool                             IsPlayerInSpaceCombatSafe() noexcept;
+    // The game says no as soon as a ship starts to take off, before it has moved. True without a ship.
+    [[nodiscard]] bool                             IsShipStillLanded(std::uint32_t shipFormId);
     [[nodiscard]] bool                             CellHasMountedSubScene(const RE::TESObjectCELL* cell) noexcept;
     [[nodiscard]] bool                             AttachSpaceshipInteriorCell(RE::TESObjectREFR* shipRef) noexcept;
     [[nodiscard]] bool                             DetachSpaceshipInteriorCellByHandle(std::uint32_t shipHandle) noexcept;
+    // For a door that has its place on the ship. The ship's own place if that makes no sense.
+    [[nodiscard]] RE::NiPoint3                     ShipPointToWorld(const RE::TESObjectREFR& ship, const RE::NiPoint3& point) noexcept;
 }

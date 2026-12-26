@@ -87,12 +87,27 @@ namespace OSF::Seamless
         return TransformPointAcrossDoorway(BuildHatchFrame(shaft, toInside), pos).posB;
     }
 
-    bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside, float openSec, bool keepOpenWhileNearShip) noexcept
+    bool IsInHatchsWay(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept
     {
         constexpr float kPlayerMeters = 0.35f;
+        return !(MetersFromHatch(shaft, pos, isInside) >= kApertureRadiusMeters + kPlayerMeters);
+    }
+
+    bool IsInShaft(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept
+    {
+        constexpr float kAroundMeters = 0.20f;
+        constexpr float kOffBayFloorMeters = 0.35f;
+        constexpr float kBelowShipFloorMeters = 0.15f;
+        const float     up = MetersAboveFoot(shaft, pos, isInside);
+        return MetersFromHatch(shaft, pos, isInside) < kApertureRadiusMeters + kAroundMeters &&
+               (isInside ? up < shaft.height - kBelowShipFloorMeters : up > kOffBayFloorMeters);
+    }
+
+    bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside, float openSec, bool keepOpenWhileNearShip) noexcept
+    {
         constexpr float kInsideMeters = 2.0f;  // farther than the game's own spot beside it, so turning straight back works
         constexpr float kLongestSec = 10.0f;
-        if (!(MetersFromHatch(shaft, pos, isInside) >= kApertureRadiusMeters + kPlayerMeters)) {
+        if (IsInHatchsWay(shaft, pos, isInside)) {
             return false;
         }
         const Vec3& hatch = shaft.End(isInside).pos;
