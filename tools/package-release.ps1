@@ -41,8 +41,10 @@ try {
     $zip = Join-Path $releaseDir "OSF-Seamless-Spaceships-v$version.zip"
 
     Remove-Item -Recurse -Force $stage, $zip -ErrorAction Ignore
-    New-Item -ItemType Directory -Force "$stage\SFSE\Plugins", $symbols | Out-Null
+    $schemas = "$stage\SFSE\Plugins\OSF\Settings\schemas"
+    New-Item -ItemType Directory -Force "$stage\SFSE\Plugins", $schemas, $symbols | Out-Null
     Copy-Item "$built\$name.dll", "assets\$name.ini" "$stage\SFSE\Plugins"
+    Copy-Item 'assets\settings\seamlessspaceships.json' $schemas
     Copy-Item -Recurse 'assets\Meshes', 'assets\Geometries' $stage
     Copy-Item 'README.md', 'LICENSE', 'EXCEPTIONS' $stage
     Copy-Item "$built\$name.pdb" $symbols
@@ -52,7 +54,8 @@ try {
 
     # git keeps the ladder pieces, so anything else in those folders is not part of the release.
     $pieces = git ls-files assets/Meshes assets/Geometries | ForEach-Object { $_ -replace '^assets/', '' }
-    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini") + $pieces
+    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini",
+        'SFSE/Plugins/OSF/Settings/schemas/seamlessspaceships.json') + $pieces
     $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
     try { $entries = $archive.Entries.FullName -replace '\\', '/' | Where-Object { $_ -notlike '*/' } } finally { $archive.Dispose() }
     if (Compare-Object $expected $entries) { throw "Unexpected content: $($entries -join ', ')" }

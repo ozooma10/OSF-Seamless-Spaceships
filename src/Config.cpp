@@ -121,12 +121,14 @@ namespace OSF::Seamless
             return;
         }
 
-        ParseConfigStream(in, m_config);
+        RuntimeConfig config{};
+        ParseConfigStream(in, config);
+        Set(config);
         REX::INFO("[Config] Loaded '{}' (enabled={} travelAutosave={} blendLighting={} landed={} homeShipOnly={} docked={} walkThrough={} ladderClimb={} keepOpen={} rampPrompt={})",
-            iniPath.string(), m_config.enabled, m_config.preserveTravelAutosave, m_config.blendLighting,
-            m_config.ship.landedEnabled, m_config.ship.homeShipOnly, m_config.ship.dockedEnabled,
-            m_config.ship.horizontalBayWalkThrough, m_config.ship.ladderHatchClimb, m_config.ship.keepBayOpenWhileNearShip,
-            m_config.ship.landingRampPrompt);
+            iniPath.string(), config.enabled, config.preserveTravelAutosave, config.blendLighting,
+            config.ship.landedEnabled, config.ship.homeShipOnly, config.ship.dockedEnabled,
+            config.ship.horizontalBayWalkThrough, config.ship.ladderHatchClimb, config.ship.keepBayOpenWhileNearShip,
+            config.ship.landingRampPrompt);
     }
 #endif
 }

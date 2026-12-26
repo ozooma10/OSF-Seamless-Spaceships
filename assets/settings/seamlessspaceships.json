@@ -1,0 +1,46 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ozooma10/osf-settings/main/sdk/osf-settings.schema.json",
+  "schemaVersion": 1,
+  "title": "Seamless Spaceships",
+  "description": "Board and leave ships without a loading screen. Changes apply as soon as you are back in the game.",
+  "groups": {
+    "General": [
+      {
+        "key": "enabled",
+        "type": "bool",
+        "label": "Enable Seamless Spaceships",
+        "hint": "Turn this off to have ships work as they do without the mod, with their loading screens. If you closed your ship's landing ramp, open it first, because the game itself has no prompt for it. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.",
+        "default": true
+      }
+    ],
+    "Features": [
+      {
+        "key": "walkThrough",
+        "type": "bool",
+        "label": "Walk through bay doors",
+        "hint": "Walk-in landing bays open onto the real ship interior, and you walk through the doorway. Turn this off to have the door take you aboard or out at once, still without a loading screen.",
+        "default": true,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on Seamless Spaceships to change this."
+      },
+      {
+        "key": "ladderClimb",
+        "type": "bool",
+        "label": "Climb ladders",
+        "hint": "Climb the ladder of a landing bay hatch, or the one up to a docking hatch in the ceiling. Turn this off to have the hatch take you there at once, still without a loading screen.",
+        "default": true,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on Seamless Spaceships to change this."
+      },
+      {
+        "key": "landingRamp",
+        "type": "bool",
+        "label": "Open and close the landing ramp",
+        "hint": "Look at the landing ramp of your own ship and press the key you use doors with. Turn this off to have it move only by itself, as in the game. If you closed the ramp, open it first.",
+        "default": true,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on Seamless Spaceships to change this."
+      }
+    ]
+  }
+}

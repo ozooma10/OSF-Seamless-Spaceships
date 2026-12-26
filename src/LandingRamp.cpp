@@ -13,11 +13,29 @@ namespace OSF::Seamless::LandingRamp
 {
     namespace
     {
+        struct RampBase
+        {
+            std::uint32_t formId;
+            bool          isNamedHere;  // not by another mod
+        };
+
         // Written once, before there is a world
-        std::vector<std::uint32_t> g_rampBaseIds;
-        std::string                g_openText;
-        std::string                g_shutText;
-        RE::Setting*               g_reachSetting{ nullptr };
+        std::vector<RampBase> g_rampBases;
+        std::string           g_openText;
+        std::string           g_shutText;
+        RE::Setting*          g_reachSetting{ nullptr };
+
+        [[nodiscard]] const RampBase* FindRampBase(std::uint32_t formId)
+        {
+            const auto found = std::ranges::find(g_rampBases, formId, &RampBase::formId);
+            return found != g_rampBases.end() ? &*found : nullptr;
+        }
+
+        [[nodiscard]] bool IsOn()
+        {
+            const auto cfg = ConfigManager::GetSingleton().Get();
+            return cfg.enabled && cfg.ship.landingRampPrompt;
+        }
 
         // The player's own ship, when it is on the ground and they are outside in the same world.
         [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> FindOwnShip(RE::PlayerCharacter* player)
@@ -37,7 +55,7 @@ namespace OSF::Seamless::LandingRamp
         {
             static bool Modified(RE::TESObjectACTI* base, RE::TESObjectREFR* ref, RE::BSString* text, bool withName)
             {
-                if (!ref || !std::ranges::contains(g_rampBaseIds, base->GetFormID())) {
+                if (!ref || !FindRampBase(base->GetFormID()) || !IsOn()) {
                     return Original(base, ref, text, withName);
                 }
                 const auto& verb = OpensWhenUsed(Engine::GetDoorOpenState(ref)) ? g_openText : g_shutText;
@@ -60,11 +78,10 @@ namespace OSF::Seamless::LandingRamp
         constexpr RE::TESFormID kShipRampKeyword = 0x0023E014;
         constexpr RE::TESFormID kStarbornWing = 0x0032AA4C;  // has that keyword too, as it moves whenever a ramp would
 
-        const auto& cfg = ConfigManager::GetSingleton().Get();
         auto* const data = RE::TESDataHandler::GetSingleton();
         auto* const settings = RE::GameSettingCollection::GetSingleton();
         auto* const keyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kShipRampKeyword);
-        if (!cfg.enabled || !cfg.ship.landingRampPrompt || !data || !settings || !keyword) {
+        if (!data || !settings || !keyword) {
             return;
         }
 
@@ -80,34 +97,40 @@ namespace OSF::Seamless::LandingRamp
             if (!activator || activator->GetFormID() == kStarbornWing || !activator->HasKeyword(keyword)) {
                 continue;
             }
-            // Only in memory, as nothing marks the form as changed. Another mod may have named it already.
-            if (activator->fullName.empty()) {
+            // Only in memory, as nothing marks the form as changed. Another mod may have named it already. This is done with
+            // the prompt off as well, as the player can turn it on later. Classify keeps the ramp out of reach until then.
+            const bool isNamedHere = activator->fullName.empty();
+            if (isNamedHere) {
                 activator->fullName = "Landing Ramp";
             }
-            g_rampBaseIds.push_back(activator->GetFormID());
+            g_rampBases.push_back({ activator->GetFormID(), isNamedHere });
         }
-        REX::INFO("[Ramp] kinds={} open='{}' shut='{}' reach={}", g_rampBaseIds.size(), g_openText, g_shutText, g_reachSetting != nullptr);
+        REX::INFO("[Ramp] kinds={} open='{}' shut='{}' reach={}", g_rampBases.size(), g_openText, g_shutText, g_reachSetting != nullptr);
     }
 
     Kind Classify(std::uint32_t handle)
     {
-        if (handle == 0u || g_rampBaseIds.empty()) {
+        if (handle == 0u || g_rampBases.empty()) {
             return Kind::kNone;
         }
-        const auto ref = Engine::ResolveLinkedDoor(handle);
-        const auto base = ref ? ref->GetBaseObject() : nullptr;
-        if (!base || !std::ranges::contains(g_rampBaseIds, base->GetFormID())) {
+        const auto        ref = Engine::ResolveLinkedDoor(handle);
+        const auto        base = ref ? ref->GetBaseObject() : nullptr;
+        const auto* const ramp = base ? FindRampBase(base->GetFormID()) : nullptr;
+        if (!ramp) {
             return Kind::kNone;
+        }
+        if (!IsOn()) {
+            return ramp->isNamedHere ? Kind::kBarred : Kind::kNone;
         }
         const auto ship = FindOwnShip(RE::PlayerCharacter::GetSingleton());
-        return ship && Engine::GetShipOfOutsidePart(*ref) == ship.get() ? Kind::kOwn : Kind::kOther;
+        return ship && Engine::GetShipOfOutsidePart(*ref) == ship.get() ? Kind::kOwn : Kind::kBarred;
     }
 
     RE::Setting* FindReachToExtend()
     {
         constexpr float kNearShipMeters = 80.0f;  // from its middle
 
-        if (g_rampBaseIds.empty()) {
+        if (g_rampBases.empty() || !IsOn()) {
             return nullptr;
         }
         auto* const player = RE::PlayerCharacter::GetSingleton();

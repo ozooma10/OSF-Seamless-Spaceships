@@ -32,6 +32,7 @@ target("OSF Seamless Spaceships")
     -- CommonLibSF otherwise runs `xmake install` after every relink, which would overwrite a customized INI.
     set_values("commonlib.plugin.install", false)
     add_installfiles("assets/OSF Seamless Spaceships.ini", { prefixdir = "SFSE/Plugins" })
+    add_installfiles("assets/settings/*.json", { prefixdir = "SFSE/Plugins/OSF/Settings/schemas" })
     add_installfiles("assets/(Meshes/**)", "assets/(Geometries/**)")
 
     after_build(function(target)
@@ -55,6 +56,8 @@ target("OSF Seamless Spaceships")
         os.cp(target:symbolfile(), plugindir)
         os.cp(path.join(assets, "Meshes"), datadir)
         os.cp(path.join(assets, "Geometries"), datadir)
+        os.cp(path.join(assets, "settings", "seamlessspaceships.json"),
+            path.join(plugindir, "OSF", "Settings", "schemas", "seamlessspaceships.json"))
 
         -- Changed settings survive a rebuild.
         local ini = path.join(plugindir, "OSF Seamless Spaceships.ini")

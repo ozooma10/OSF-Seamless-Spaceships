@@ -11,6 +11,7 @@
 #include "LightingBlend.h"
 #include "OSF/LocomotionAPI.h"
 #include "OpenedDoors.h"
+#include "SettingsMenu.h"
 #include "ShipSubSceneManager.h"
 #include "VisualSnap.h"
 #ifdef OSF_SHIP_PROFILE
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -180,6 +182,33 @@ namespace OSF::Seamless
             return true;
         }
 
+        // Bay doors that loaded while the mod was off. They only have the game's own animation, which does not open them far
+        // enough to walk through, until they load again.
+        class UnopenableDoors
+        {
+        public:
+            void Set(std::uint32_t formId, bool isUnopenable)
+            {
+                std::scoped_lock lock{ m_mutex };
+                if (isUnopenable) {
+                    m_formIds.insert(formId);
+                } else {
+                    m_formIds.erase(formId);
+                }
+            }
+
+            [[nodiscard]] bool Contains(std::uint32_t formId) const
+            {
+                std::scoped_lock lock{ m_mutex };
+                return m_formIds.contains(formId);
+            }
+
+        private:
+            mutable std::mutex                m_mutex;
+            std::unordered_set<std::uint32_t> m_formIds;
+        };
+        UnopenableDoors g_unopenableDoors;
+
         void RestoreHiddenRefById(std::uint32_t formId, const char* reason)
         {
             if (formId == 0u) {
@@ -289,6 +318,8 @@ namespace OSF::Seamless
 
     void ShipTransitionController::OnDataLoaded()
     {
+        SettingsMenu::Connect();
+        ApplyChosenSettings();
         LandingRamp::OnDataLoaded();
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
@@ -526,6 +557,10 @@ namespace OSF::Seamless
             LogBayHoldSkip(info, "DoorPairGeometry");
             return false;
         }
+        if (g_unopenableDoors.Contains(info.doorFormId) || g_unopenableDoors.Contains(linkedDoorId)) {
+            LogBayHoldSkip(info, "LoadedWhileOff");
+            return false;
+        }
         if (!frame.atSeam) {
             REX::WARN("[Ship] Bay doors 0x{:08X} and 0x{:08X} do not meet on ship 0x{:08X}, so crossing will move the player",
                 info.doorFormId, linkedDoorId, wtCtx.shipFormId);
@@ -589,6 +624,7 @@ namespace OSF::Seamless
 #endif
         const double nowMs = Engine::NowMs();
 
+        ApplyChosenSettings();
         VisualSnap::GetSingleton().OnFrame();
         ServiceWalkThrough(nowMs);
         ServiceArrivalDoor(nowMs);
@@ -614,6 +650,42 @@ namespace OSF::Seamless
         ShipSubSceneManager::GetSingleton().OnFrame(nowMs, walkThroughBusy);
     }
 
+    void ShipTransitionController::ApplyChosenSettings()
+    {
+        auto&      config = ConfigManager::GetSingleton();
+        const auto current = config.Get();
+        const auto chosen = SettingsMenu::WithChoices(current);
+        if (chosen == current) {
+            return;
+        }
+
+        // What is open now would not take the player through any more, and there is no floor behind an open bay door. So it
+        // shuts first, as it does for a save.
+        if (chosen.enabled != current.enabled || chosen.ship.horizontalBayWalkThrough != current.ship.horizontalBayWalkThrough ||
+            chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
+            bool isCrossing = false;
+            bool isOpen = LadderHatch::IsOpen() || DockedHatch::IsLidMoving();
+            {
+                std::scoped_lock lock{ m_stateMutex };
+                isCrossing = m_pendingCrossing.has_value();
+                isOpen = isOpen || m_walkThrough.active || m_arrivalDoor.active;
+            }
+            if (isCrossing || (isOpen && IsInMenuOrLoading())) {
+                return;  // until the player has arrived, or is back in the game
+            }
+            if (isOpen) {
+                constexpr auto kReason = "settings changed";
+                StepOutOfOpenBay();
+                SnapCloseAllOpenBayDoorsForSave(kReason);
+                (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
+            }
+        }
+
+        config.Set(chosen);
+        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} rampPrompt={}", chosen.enabled,
+            chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb, chosen.ship.landingRampPrompt);
+    }
+
     ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(
         const RE::PlayerCharacter& player, const RE::NiPoint3& playerPos, const DoorwayFrame& frame)
     {
@@ -635,7 +707,7 @@ namespace OSF::Seamless
         if (!openCloseSelf || !player.parentCell) {
             return false;
         }
-        const auto& cfg = ConfigManager::GetSingleton().Get();
+        const auto cfg = ConfigManager::GetSingleton().Get();
         if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !crossing.isBoard, crossing.shipHandle)) {
             ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
                 crossing.shipHandle, crossing.shipFormId, player.parentCell->GetFormID());
@@ -660,7 +732,7 @@ namespace OSF::Seamless
 #endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
-        const auto& cfg = ConfigManager::GetSingleton().Get();
+        const auto  cfg = ConfigManager::GetSingleton().Get();
         if (!main || main->quitGame || main->resetGame) {
             g_passableRefs.Forget();
         }
@@ -885,7 +957,7 @@ namespace OSF::Seamless
 #endif
         auto* const main = RE::Main::GetSingleton();
         auto* const player = RE::PlayerCharacter::GetSingleton();
-        const auto& cfg = ConfigManager::GetSingleton().Get();
+        const auto  cfg = ConfigManager::GetSingleton().Get();
 
         ArrivalDoorWatch snap{};
         {
@@ -1390,11 +1462,16 @@ namespace OSF::Seamless
                         const auto        holderVtbl = *reinterpret_cast<const std::uintptr_t*>(holder);
                         static const auto kRefrHolderVtbl = REL::ID(Engine::IDs::RefrAnimGraphHolderVtable).address();
                         if (holderVtbl == kRefrHolderVtbl) {
-                            const auto& cfg = ConfigManager::GetSingleton().Get();
+                            const auto  cfg = ConfigManager::GetSingleton().Get();
                             auto*       doorRef = reinterpret_cast<RE::TESObjectREFR*>(
                                 reinterpret_cast<std::uintptr_t>(holder) - Engine::Offsets::kRefrAnimGraphHolderOffset);
                             const auto  base = doorRef->GetBaseObject();
-                            if (base && ShouldRedirectShipDoorAnimGraph(base->GetFormID(), cfg.enabled, cfg.ship.landedEnabled)) {
+                            const auto  baseId = base ? base->GetFormID() : 0u;
+                            const bool  redirects = ShouldRedirectShipDoorAnimGraph(baseId, cfg.enabled, cfg.ship.landedEnabled);
+                            if (IsOpenableHorizontalShipDoor(baseId)) {
+                                g_unopenableDoors.Set(doorRef->GetFormID(), !redirects);
+                            }
+                            if (redirects) {
                                 IAnimGraphComponentView copy = *src;
                                 copy.graphPath = RE::BSFixedString{ redirected };
                                 return Original(&copy, holder, outGraphPtr, outGraphPath, cachedHandles);

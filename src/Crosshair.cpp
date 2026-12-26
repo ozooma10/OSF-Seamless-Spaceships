@@ -21,9 +21,9 @@ namespace OSF::Seamless::Crosshair
         }
 
         // True if that is what the crosshair was on.
-        bool DropOthersRamp(Engine::CrosshairPickView& pick)
+        bool DropBarredRamp(Engine::CrosshairPickView& pick)
         {
-            if (LandingRamp::Classify(ReadPicked(pick)) != LandingRamp::Kind::kOther) {
+            if (LandingRamp::Classify(ReadPicked(pick)) != LandingRamp::Kind::kBarred) {
                 return false;
             }
             SetPicked(pick, 0u);
@@ -37,7 +37,7 @@ namespace OSF::Seamless::Crosshair
             {
                 Original(pick, world, viewPos, viewDir, layer, isScanner);
                 const auto* const player = RE::PlayerCharacter::GetSingleton();
-                if (!player || DropOthersRamp(*pick)) {
+                if (!player || DropBarredRamp(*pick)) {
                     return;
                 }
 
@@ -81,7 +81,7 @@ namespace OSF::Seamless::Crosshair
                 std::uint32_t layer, bool isScanner)
             {
                 Original(pick, world, viewPos, viewDir, layer, isScanner);
-                (void)DropOthersRamp(*pick);
+                (void)DropBarredRamp(*pick);
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::Player_UpdateCrosshairPick), Engine::Offsets::kUpdateCrosshairScannerPickCall, Modified };

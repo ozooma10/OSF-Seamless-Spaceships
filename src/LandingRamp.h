@@ -10,8 +10,8 @@ namespace OSF::Seamless::LandingRamp
     enum class Kind : std::uint8_t
     {
         kNone = 0,
-        kOwn,   // of the player's own ship, which is on the ground
-        kOther
+        kOwn,    // of the player's own ship, which is on the ground
+        kBarred  // nobody may use it from here: another ship's, or any that has its name from here while the prompt is off
     };
 
     [[nodiscard]] bool AreHooksInstalled();

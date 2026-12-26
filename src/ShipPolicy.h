@@ -69,6 +69,8 @@ namespace OSF::Seamless
         bool ladderHatchClimb{ true };
         bool keepBayOpenWhileNearShip{ true };
         bool landingRampPrompt{ true };
+
+        bool operator==(const ShipTransitionConfig&) const = default;
     };
 
     // The physical memory that has to be free before a ship interior is loaded ahead.

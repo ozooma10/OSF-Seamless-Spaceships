@@ -69,6 +69,9 @@ namespace OSF::Seamless
         struct Hooks;
         [[nodiscard]] static bool AreHooksInstalled();
 
+        // Takes over what the player has changed in the menu, once nothing is open that counts on it.
+        void ApplyChosenSettings();
+
         // Horizontal bay walk-through & arrival Door B servicing (game thread only)
         bool TryEnterBayWalkThroughHold(
             RE::TESObjectREFR*     doorRef,

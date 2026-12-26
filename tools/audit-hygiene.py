@@ -3,7 +3,8 @@
 Checks the source and the release files of OSF Seamless Spaceships:
   1. Every Address Library ID in src/ exists in the Address Library for 1.16.244.0, and the address in its comment is right.
   2. The calls and table slots that src/EngineBindings.h names lead where their comments say, in Starfield.exe itself.
-  3. The settings file and src/Config.cpp know the same keys, with the same defaults.
+  3. The settings file and src/Config.cpp know the same keys, with the same defaults. So do the page in OSF Settings and
+     src/SettingsMenu.cpp.
   4. Everything a release needs is there, with the models that the source loads.
 It also lists every place that patches code or a table of the game.
 """
@@ -11,6 +12,7 @@ It also lists every place that patches code or a table of the game.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import struct
@@ -343,8 +345,20 @@ def audit_ini_parity(repo: Path) -> list[str]:
     return errors
 
 
+def audit_menu_parity(repo: Path) -> list[str]:
+    page = json.loads((repo / "assets" / "settings" / "seamlessspaceships.json").read_text(encoding="utf-8"))
+    in_page = {row["key"]: row["default"] for rows in page["groups"].values() for row in rows}
+    code = (repo / "src" / "SettingsMenu.cpp").read_text(encoding="utf-8")
+    defaults = {name: value == "true" for name, value in re.findall(r"bool (\w+)\{ (true|false) \};", code)}
+    in_code = {key: defaults[field] for key, field in re.findall(r'Read\("(\w+)", choices\.(\w+)\)', code)}
+
+    print(f"[Menu]    Settings in the page: {len(in_page)} | read by the source: {len(in_code)}")
+    return [f"Menu page and SettingsMenu.cpp differ: {key} page={in_page.get(key)} source={in_code.get(key)}"
+            for key in sorted(in_page.keys() | in_code.keys()) if in_page.get(key) != in_code.get(key)]
+
+
 def audit_packaging(repo: Path) -> list[str]:
-    needed = ("assets/OSF Seamless Spaceships.ini", "README.md", "LICENSE", "EXCEPTIONS")
+    needed = ("assets/OSF Seamless Spaceships.ini", "assets/settings/seamlessspaceships.json", "README.md", "LICENSE", "EXCEPTIONS")
     missing = [rel for rel in needed if not (repo / rel).is_file()]
     print(f"[Package] Release files: {len(needed) - len(missing)}/{len(needed)}")
     return [f"Required release file missing: {rel}" for rel in missing]
@@ -391,6 +405,7 @@ def main() -> int:
     all_errors.extend(audit_addrlib(repo, id_to_rva))
     all_errors.extend(audit_targets(repo, id_to_rva, args.exe))
     all_errors.extend(audit_ini_parity(repo))
+    all_errors.extend(audit_menu_parity(repo))
     all_errors.extend(audit_packaging(repo))
     all_errors.extend(audit_models(repo))
 
@@ -400,7 +415,7 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, call targets, INI parity, and packaging.")
+    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, call targets, INI and menu parity, and packaging.")
     return 0
 
 

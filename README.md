@@ -30,6 +30,7 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - Starfield 1.16.244
 - [SFSE](https://www.nexusmods.com/starfield/mods/106)
 - Address Library for SFSE Plugins with `versionlib-1-16-244-0.bin`
+- Optional: [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) 1.3.1 or later, for the settings menu
 
 Install it with a mod manager, or copy the `SFSE`, `Meshes` and `Geometries` folders into `Data`.
 
@@ -43,7 +44,16 @@ sResourceDataDirsFinal=
 
 ## Settings
 
-All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, each with a short explanation. They are read when the game starts.
+With [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) installed, the **Seamless Spaceships** page of its menu turns these on or off while you play:
+
+- the whole mod
+- walking through bay doors
+- climbing ladders
+- opening and closing the landing ramp
+
+An open bay or hatch shuts when you change one of the first three. If you closed your ship's landing ramp, open it before you turn off the ramp or the mod. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
+
+All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, each with a short explanation. They are read when the game starts. Those four only count there without OSF Settings.
 
 ## Building
 

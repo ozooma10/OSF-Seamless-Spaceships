@@ -96,7 +96,7 @@ namespace OSF::Seamless
         const Engine::TeleportRequestView* directReq) const
     {
         LiveLandedProbeContext ctx{};
-        const auto&            cfg = ConfigManager::GetSingleton().Get();
+        const auto             cfg = ConfigManager::GetSingleton().Get();
 
         LandedShipProbe probe{};
         probe.direction = direction;
@@ -225,7 +225,7 @@ namespace OSF::Seamless
 #ifdef OSF_SHIP_PROFILE
         const Bench::Scope dockedTime{ Bench::Kind::kDockedProbe };
 #endif
-        const auto&            cfg = ConfigManager::GetSingleton().Get();
+        const auto             cfg = ConfigManager::GetSingleton().Get();
 
         DockedShipProbe probe{};
 
@@ -350,7 +350,7 @@ namespace OSF::Seamless
         RE::PlayerCharacter*    player) const
     {
         ShipWalkThroughContext out{};
-        const auto&            cfg = ConfigManager::GetSingleton().Get();
+        const auto             cfg = ConfigManager::GetSingleton().Get();
         const auto             doorEval = EvaluateDoorTransition(info, player);
         if (!doorEval.isShipCandidate || doorEval.isDocked) {
             out.rejectReason = ShipWalkThroughRejectReason::kBaseShipTransitionIneligible;
@@ -495,7 +495,7 @@ namespace OSF::Seamless
              curMode == ManagedSubSceneMode::kRetainedForReturnBay);
 
         if (allowDemote && doorFormId != 0u && modeEligible) {
-            const auto& cfg = ConfigManager::GetSingleton().Get();
+            const auto  cfg = ConfigManager::GetSingleton().Get();
             auto* const main = RE::Main::GetSingleton();
             auto* const player = RE::PlayerCharacter::GetSingleton();
             const auto* ui = RE::UI::GetSingleton();
@@ -899,7 +899,7 @@ namespace OSF::Seamless
         const Bench::Scope evalTime{ Bench::Kind::kApproach };
 #endif
 
-        const auto& cfg = ConfigManager::GetSingleton().Get();
+        const auto  cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const main = RE::Main::GetSingleton();
         const auto* ui = RE::UI::GetSingleton();
@@ -1287,7 +1287,7 @@ namespace OSF::Seamless
             static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
             {
                 auto&       self = GetSingleton();
-                const auto& cfg = ConfigManager::GetSingleton().Get();
+                const auto  cfg = ConfigManager::GetSingleton().Get();
 
                 if (cfg.enabled &&
                     localReq != nullptr &&
@@ -1332,7 +1332,7 @@ namespace OSF::Seamless
             static void Modified(void* playerSlot, Engine::TeleportRequestView* localReq)
             {
                 auto&       self = GetSingleton();
-                const auto& cfg = ConfigManager::GetSingleton().Get();
+                const auto  cfg = ConfigManager::GetSingleton().Get();
 
                 if (cfg.enabled &&
                     localReq != nullptr &&
@@ -1363,7 +1363,7 @@ namespace OSF::Seamless
             static void Modified(void* baseDoor, std::uint32_t doorRefHandle)
             {
                 auto&       self = GetSingleton();
-                const auto& cfg = ConfigManager::GetSingleton().Get();
+                const auto  cfg = ConfigManager::GetSingleton().Get();
 
                 RE::DoorTeleportData* teleport = nullptr;
                 std::uint32_t         doorId = 0u;
