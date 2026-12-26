@@ -89,6 +89,12 @@ namespace OSF::Seamless
                    ship->IsSpaceshipLanded() && !ship->IsInSpace(true);
         }
 
+        [[nodiscard]] bool IsSaveLoad(RE::SaveLoadEvent::OpType operation)
+        {
+            using enum RE::SaveLoadEvent::OpType;
+            return operation == kLoadMostRecent || operation == kQuickload || operation == kLoad || operation == kLoadNamedFile;
+        }
+
         // Doors and bay hulls whose collision is off because the player has to walk through where they stand.
         class PassableRefs
         {
@@ -244,6 +250,12 @@ namespace OSF::Seamless
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
         }
+        if (auto* src = RE::SaveLoadEvent::GetEventSource(); src) {
+            src->RegisterSink(static_cast<RE::BSTEventSink<RE::SaveLoadEvent>*>(this));
+        }
+        if (auto* src = RE::GameResetEvent::GetEventSource(); src) {
+            src->RegisterSink(static_cast<RE::BSTEventSink<RE::GameResetEvent>*>(this));
+        }
         if (auto* src = RE::TESLoadGameEvent::GetEventSource(); src) {
             src->RegisterSink(static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
         }
@@ -284,6 +296,32 @@ namespace OSF::Seamless
                 ShipSubSceneManager::GetSingleton().OnSpaceshipEditorMenuChanged();
             }
         }
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    // Loading a save takes the old world apart on another thread, and the loading screen does not say how far that has got.
+    // This comes before it, on the game's own thread.
+    RE::BSEventNotifyControl ShipTransitionController::ProcessEvent(
+        const RE::SaveLoadEvent& event,
+        RE::BSTEventSource<RE::SaveLoadEvent>*)
+    {
+        if (event.status == RE::SaveLoadEvent::Status::kBegin && IsSaveLoad(event.opType)) {
+            constexpr auto kReason = "save load";
+            AbandonCrossing(kReason);
+            SnapCloseAllOpenBayDoorsForSave(kReason);
+            (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
+            ResetRuntimeState(kReason);
+        }
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    // Quitting to the main menu, the Unity and a new game. Their loading screen only opens once the old world is being taken
+    // apart, and this may not come on the game's own thread. So the ship is left to the game.
+    RE::BSEventNotifyControl ShipTransitionController::ProcessEvent(
+        const RE::GameResetEvent&,
+        RE::BSTEventSource<RE::GameResetEvent>*)
+    {
+        ResetRuntimeState("game reset");
         return RE::BSEventNotifyControl::kContinue;
     }
 

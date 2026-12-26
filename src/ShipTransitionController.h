@@ -13,6 +13,8 @@ namespace OSF::Seamless
 {
     class ShipTransitionController final :
         public RE::BSTEventSink<RE::MenuOpenCloseEvent>,
+        public RE::BSTEventSink<RE::SaveLoadEvent>,
+        public RE::BSTEventSink<RE::GameResetEvent>,
         public RE::BSTEventSink<RE::TESLoadGameEvent>
     {
     public:
@@ -27,6 +29,8 @@ namespace OSF::Seamless
         [[nodiscard]] bool                 IsPositionPlayerInFlight() const noexcept { return m_positionPlayerInFlight.load(std::memory_order_acquire); }
 
         RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
+        RE::BSEventNotifyControl ProcessEvent(const RE::SaveLoadEvent& event, RE::BSTEventSource<RE::SaveLoadEvent>*) override;
+        RE::BSEventNotifyControl ProcessEvent(const RE::GameResetEvent& event, RE::BSTEventSource<RE::GameResetEvent>*) override;
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent& event, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
 
     private:
