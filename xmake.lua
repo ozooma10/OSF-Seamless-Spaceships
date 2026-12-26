@@ -65,6 +65,26 @@ target("OSF Seamless Spaceships")
     end)
 target_end()
 
+-- Private build for tools/airlock-proof, which puts a rough room behind a docking door. It never ships and never deploys.
+target("airlock-proof")
+    set_default(false)
+    set_basename("OSF Seamless Spaceships")
+    set_targetdir("build/airlock-proof")
+    add_rules("commonlibsf.plugin", {
+        name = "OSF Seamless Spaceships",
+        author = "ozooma10",
+        description = "Private airlock test build",
+        email = "",
+        options = { layout_dependent = false }
+    })
+    set_values("commonlib.plugin.install", false)
+    add_files("src/**.cpp", "tools/airlock-proof/*.cpp")
+    add_headerfiles("src/**.h", "tools/airlock-proof/*.h")
+    add_includedirs("src", "include", "tools/airlock-proof")
+    set_pcxxheader("src/pch.h")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "OSF_SEAMLESS_AIRLOCK_PROOF", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '-airlock-proof"')
+target_end()
+
 -- Unit tests that need no game: `xmake test`
 target("seamless-spaceships-tests")
     set_kind("binary")

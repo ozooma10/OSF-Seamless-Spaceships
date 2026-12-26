@@ -1,4 +1,7 @@
 #include "ShipTransitionController.h"
+#ifdef OSF_SEAMLESS_AIRLOCK_PROOF
+#    include "AirlockProof.h"
+#endif
 
 namespace
 {
@@ -19,6 +22,9 @@ namespace
         queue->AddTask([]() {
             if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
                 OSF::Seamless::ShipTransitionController::GetSingleton().OnFrame();
+#ifdef OSF_SEAMLESS_AIRLOCK_PROOF
+                OSF::Seamless::AirlockProof::OnFrame();
+#endif
             }
             // Last, so that no second task can be queued while OnFrame still runs.
             pending.store(false, std::memory_order_release);
