@@ -9,10 +9,10 @@ How you get in depends on the ship's landing bay. The ship builder shows which o
 [list]
 [*][b]Walk in[/b] (Taiyo Ship Bed 200, Stroud-Eklund Stability Pro) - The bay door opens onto the real ship interior. Walk through it in either direction and look back through the open door.[/*]
 [*][b]Climb in[/b] (Nova Galactic NG-6, Deimos 120LD, Hopetech Hope 4) - The hatch opens and you climb the ladder, up or down, with Starfield's own animations. As on the game's other ladders, you see this in third person. You can also boost up or drop through the open hatch. To skip the climb, press your Jump key at the hatch instead of E.[/*]
-[*][b]Straight in[/b] (everything else) - The door takes you aboard at once, still without a loading screen. This covers the Starborn ship, bays with a docking door on the inside and bays from other mods that this one doesn't know.[/*]
+[*][b]Straight in[/b] (everything else) - The door takes you aboard at once, still without a loading screen. This covers the Starborn ship, bays with a docking door on the inside and bays from other mods that this one doesn't know. A ladder hatch does the same if the game can't start the climb.[/*]
 [/list]
 
-It doesn't have to be your ship. An open bay stays open while you're within 30 m of it, and closes when the game saves.
+It doesn't have to be your ship. An open bay stays open while you're within 30 m of it, and closes when the game saves. Inside the ship, a ladder hatch closes once you step away from it.
 
 [size=5][b]Docked ships and starstations[/b][/size]
 
@@ -60,7 +60,7 @@ This mod only changes how you get on and off ships. Take-offs, landings, grav ju
 [*]If part of the ladder is missing while a hatch is open, turn on loose files: put [font=Courier New]bInvalidateOlderFiles=1[/font] and [font=Courier New]sResourceDataDirsFinal=[/font] under [font=Courier New][Archive][/font] in [font=Courier New]Documents\My Games\Starfield\StarfieldCustom.ini[/font].[/*]
 [/list]
 
-There's no ESM and nothing is written to your save, so you can install, update or uninstall mid-save. If you closed your ship's ramp, open it before you uninstall.
+There's no ESM and the mod adds no data of its own to your save, so you can install, update or uninstall mid-save. The game does remember a closed landing ramp, so open yours before you uninstall.
 
 [size=5][b]Settings[/b][/size]
 
@@ -78,6 +78,8 @@ Everything is also in the INI file, together with a few more settings. Edit [fon
 [size=5][b]Compatibility[/b][/size]
 [list]
 [*][b]Other mods that change how you board ships[/b] - Use only one.[/*]
+[*][b]Take-off and landing mods[/b] - This mod leaves take-offs and landings alone. It hasn't been tested together with mods that make those seamless, so please report what you find.[/*]
+[*][b][url=https://www.nexusmods.com/starfield/mods/18239]Seamless Loading Screens[/url][/b] - Not tested together. It keeps the last picture on screen while the game loads, also when you board. This mod skips the loading screen at ship doors.[/*]
 [*][b]Movement mods[/b] - Works with [url=https://www.nexusmods.com/starfield/mods/19134]OSF Locomotion[/url]. You keep your speed as you walk through the door.[/*]
 [*][b]Game updates[/b] - The mod runs on 1.16.244.0 only. On any other version, SFSE tells you it's incompatible and Starfield's loading screens come back until the mod is updated.[/*]
 [/list]
@@ -85,7 +87,7 @@ Everything is also in the INI file, together with a few more settings. Edit [fon
 [size=5][b]Problems[/b][/size]
 
 [b]The bay door ignores my first press[/b]
-This can happen if somebody else has just used the door. Wait a second and press again.
+This can happen if somebody else has just used the door. Wait a few seconds and press again.
 
 [b]I still get a loading screen[/b]
 Check [b]What still loads[/b] above first. Then open [font=Courier New]Documents\My Games\Starfield\SFSE\Logs\OSF Seamless Spaceships.log[/font]. If there's no log, make sure the mod is enabled and you launched through SFSE. If a line says [font=Courier New]REJECT[/font], it also gives the reason.
