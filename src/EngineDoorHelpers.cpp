@@ -12,34 +12,6 @@ namespace OSF::Seamless::Engine
         constexpr int           kMaxSceneWalkDepth = 10;
         constexpr std::uint16_t kMaxNodeChildren = 512u;
 
-        // Safe RTTI cast (returns `this` on NiNode/BSFadeNode, nullptr otherwise).
-        [[nodiscard]] RE::NiNode* SafeGetAsNiNode(RE::NiAVObject* obj) noexcept
-        {
-            if (!obj || !ProbeReadable(reinterpret_cast<std::uintptr_t>(obj), sizeof(RE::NiAVObject))) {
-                return nullptr;
-            }
-            std::uintptr_t vtbl = 0u;
-            std::memcpy(&vtbl, obj, sizeof(vtbl));
-            if (vtbl == 0u ||
-                !ProbeReadable(vtbl, (Offsets::kNiNodeGetAsNiNodeSlot + 1u) * sizeof(std::uintptr_t))) {
-                return nullptr;
-            }
-            using asNiNode_t = RE::NiNode* (*)(RE::NiAVObject*);
-            asNiNode_t asNiNodeFn = nullptr;
-            std::memcpy(
-                &asNiNodeFn,
-                reinterpret_cast<const void*>(vtbl + Offsets::kNiNodeGetAsNiNodeSlot * sizeof(std::uintptr_t)),
-                sizeof(asNiNodeFn));
-            if (!asNiNodeFn) {
-                return nullptr;
-            }
-            RE::NiNode* const node = asNiNodeFn(obj);
-            if (!node || !ProbeReadable(reinterpret_cast<std::uintptr_t>(node), sizeof(RE::NiNode))) {
-                return nullptr;
-            }
-            return node;
-        }
-
         // Safe RTTI cast on obj->collisionObject.
         [[nodiscard]] void* SafeGetAsBhkNP(RE::NiAVObject* obj, std::uintptr_t& outColVtbl) noexcept
         {
@@ -132,19 +104,11 @@ namespace OSF::Seamless::Engine
                 if (!obj || depth > kMaxSceneWalkDepth || visited >= kMaxSceneWalkVisited) {
                     return;
                 }
-                if (!ProbeReadable(reinterpret_cast<std::uintptr_t>(obj), sizeof(RE::NiAVObject))) {
-                    return;
-                }
                 ++visited;
                 visit(obj);
 
-                RE::NiNode* const node = SafeGetAsNiNode(obj);
-                if (!node || !node->children || node->childrenSize == 0u || node->childrenSize > kMaxNodeChildren) {
-                    return;
-                }
-                if (!ProbeReadable(
-                        reinterpret_cast<std::uintptr_t>(node->children),
-                        static_cast<std::size_t>(node->childrenSize) * sizeof(RE::NiAVObject*))) {
+                const auto* const node = obj->GetAsNiNode();
+                if (!node || !node->children || node->childrenSize > kMaxNodeChildren) {
                     return;
                 }
                 for (std::uint16_t i = 0u; i < node->childrenSize && visited < kMaxSceneWalkVisited; ++i) {
@@ -179,7 +143,7 @@ namespace OSF::Seamless::Engine
             return false;
         }
 
-        auto* extraTel = static_cast<RE::ExtraTeleport*>(GetExtraDataSafe(doorRef->extraDataList.get(), RE::ExtraDataType::kTeleport));
+        const auto* const extraTel = doorRef->extraDataList->GetByType<RE::ExtraTeleport>();
         if (!extraTel || !extraTel->teleportData) {
             return false;
         }
@@ -242,14 +206,11 @@ namespace OSF::Seamless::Engine
 
     RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept
     {
-        RE::NiPointer<RE::TESObjectREFR> out;
         if (handle == 0u) {
-            return out;
+            return {};
         }
-        using getSmartPtr_t = RE::NiPointer<RE::TESObjectREFR>& (*)(RE::NiPointer<RE::TESObjectREFR>&, const std::uint32_t*);
-        static REL::Relocation<getSmartPtr_t> fn{ REL::ID(IDs::HandleGetSmartPointer) };
-        fn(out, &handle);
-        return out;
+        // A BSPointerHandle is just this number, but it has no constructor that takes one.
+        return reinterpret_cast<const RE::BSPointerHandle<RE::TESObjectREFR>&>(handle).get();
     }
 
     DoorOpenState GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept
@@ -332,20 +293,13 @@ namespace OSF::Seamless::Engine
             }
         }
 
-        const auto  basePtr = doorRef->GetBaseObject();
-        const auto* baseObj = basePtr.get();
-        if (!baseObj || !baseObj->Is(RE::FormType::kDOOR)) {
+        const auto        base = doorRef->GetBaseObject();
+        const auto* const door = base ? base->As<RE::TESObjectDOOR>() : nullptr;
+        if (!door) {
             return false;
         }
-
-        const auto soundAddr = reinterpret_cast<std::uintptr_t>(baseObj) + Offsets::kDoorCloseSoundOffset;
-        if (!ProbeReadable(soundAddr, sizeof(RE::BGSAudio::WwiseSoundHook))) {
-            return false;
-        }
-        std::uint64_t soundWords[6]{};
-        static_assert(sizeof(soundWords) == sizeof(RE::BGSAudio::WwiseSoundHook));
-        std::memcpy(soundWords, reinterpret_cast<const void*>(soundAddr), sizeof(soundWords));
-        if (soundWords[0] == 0u && soundWords[1] == 0u && soundWords[5] == 0u) {
+        const auto& sound = door->closeSound;
+        if (sound.startEvent.highGUID == 0u && sound.startEvent.lowGUID == 0u && !sound.eventData) {
             return false;
         }
 
@@ -364,7 +318,7 @@ namespace OSF::Seamless::Engine
         static REL::Relocation<releaseStr_t> releaseStr{ REL::ID(IDs::BSFixedStringRelease) };
 
         void* const paramsPtr = paramsCtor(playParams);
-        playSound(outHandle, reinterpret_cast<const void*>(soundAddr), doorRef, paramsPtr, callback);
+        playSound(outHandle, &sound, doorRef, paramsPtr, callback);
 
         void* vec2 = nullptr;
         void* vec1 = nullptr;
@@ -403,7 +357,7 @@ namespace OSF::Seamless::Engine
             return 0;
         }
         const auto        root = ref->Get3D(false);
-        const auto* const node = SafeGetAsNiNode(root.get());
+        const auto* const node = root ? root->GetAsNiNode() : nullptr;
         if (!node || !node->children) {
             return 0;
         }
@@ -420,27 +374,13 @@ namespace OSF::Seamless::Engine
         return changed;
     }
 
-    void* ResolveDoorOpenCloseSelf(RE::TESObjectREFR* doorRef) noexcept
+    RE::BGSOpenCloseForm* GetDoorOpenCloseForm(RE::TESObjectREFR* doorRef) noexcept
     {
         if (!doorRef) {
             return nullptr;
         }
-        const auto  basePtr = doorRef->GetBaseObject();
-        const auto* baseObj = basePtr.get();
-        if (!baseObj || !baseObj->Is(RE::FormType::kDOOR)) {
-            return nullptr;
-        }
-        const auto subObjAddr = reinterpret_cast<std::uintptr_t>(baseObj) + 0x138u;
-        if (!ProbeReadable(subObjAddr, sizeof(std::uintptr_t))) {
-            return nullptr;
-        }
-        std::uintptr_t vtbl = 0u;
-        std::memcpy(&vtbl, reinterpret_cast<const void*>(subObjAddr), sizeof(vtbl));
-        static const auto kExpectedOpenCloseVtbl = RE::VTABLE::TESObjectDOOR[0].address();
-        if (vtbl != kExpectedOpenCloseVtbl) {
-            return nullptr;
-        }
-        return reinterpret_cast<void*>(subObjAddr);
+        const auto base = doorRef->GetBaseObject();
+        return base ? base->As<RE::TESObjectDOOR>() : nullptr;
     }
 
     bool InspectPairedShipDoor(

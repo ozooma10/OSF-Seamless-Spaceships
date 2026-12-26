@@ -113,16 +113,6 @@ namespace OSF::Seamless::Engine
         return static_cast<std::uint64_t>(status.ullAvailPhys / (1024ull * 1024ull));
     }
 
-    RE::BSExtraData* GetExtraDataSafe(RE::ExtraDataList* list, RE::ExtraDataType type)
-    {
-        if (!list) {
-            return nullptr;
-        }
-        using func_t = RE::BSExtraData* (*)(RE::ExtraDataList*, std::uint8_t);
-        static REL::Relocation<func_t> fn{ REL::ID(IDs::ExtraDataListGetByType) };
-        return fn(list, static_cast<std::uint8_t>(type));
-    }
-
     InteriorCellKind ClassifyInteriorCell(const RE::TESObjectCELL* cell) noexcept
     {
         if (!cell) {

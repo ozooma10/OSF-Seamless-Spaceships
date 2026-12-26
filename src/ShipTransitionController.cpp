@@ -426,7 +426,7 @@ namespace OSF::Seamless
             return false;
         }
 
-        void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorRef);
+        auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorRef);
         if (!openCloseSelf) {
             LogBayHoldSkip(info, "NoOpenCloseController");
             return false;
@@ -827,7 +827,7 @@ namespace OSF::Seamless
                     snap.returnWalkArmed);
 
                 if (ret.commit) {
-                    if (void* const openCloseSelf = Engine::ResolveDoorOpenCloseSelf(doorBRef); openCloseSelf) {
+                    if (auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorBRef); openCloseSelf) {
                         auto crossing = StartCrossing(*player, pPos, snap.flippedFrame);
                         crossing.isBoard = wayBackBoards;
                         crossing.doorAFormId = snap.doorFormId;

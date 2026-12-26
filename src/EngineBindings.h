@@ -20,7 +20,6 @@ namespace OSF::Seamless::Engine
         // Core engine globals, extra data, and teleport lookup
         inline constexpr std::uint64_t DoorTeleportGetCell = 36223;                 // RVA 0x2CDFD0
         inline constexpr std::uint64_t DoorTeleportGetWorldSpace = 45858;           // RVA 0x566020
-        inline constexpr std::uint64_t ExtraDataListGetByType = 37878;              // RVA 0x347170
         inline constexpr std::uint64_t PendingLoaderGlobalA = 883707;               // RVA 0x5E758E8 (+0x54C flushState)
         inline constexpr std::uint64_t GlobalSkipLoadingScreen = 883329;            // RVA 0x5E60B1D (uint8_t)
         inline constexpr std::uint64_t GlobalLoadingScreenActive = 883330;          // RVA 0x5E60AFA (uint8_t)
@@ -62,7 +61,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t CreationRendererPtr = 939226;                // RVA 0x61EEDE8
 
         // Horizontal bay walk-through doors, locks, DCSH close audio, and SetAppCulled visual hiding
-        inline constexpr std::uint64_t HandleGetSmartPointer = 35638;               // RVA 0x2B65E0
         inline constexpr std::uint64_t DoorSendAnimGraphOpenClose = 47127;          // RVA 0x5CC380
         inline constexpr std::uint64_t DoorGetOpenState = 47134;                    // RVA 0x5CDC70
         inline constexpr std::uint64_t DoorSetOpenStateFlag = 63377;                // RVA 0xB47420
@@ -111,7 +109,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
-        inline constexpr std::size_t    kNiNodeGetAsNiNodeSlot = 3;                 // ID 497979 slot 3 -> ID 37610 (returns the object itself)
         inline constexpr std::size_t    kBhkNPAsSelfSlot = 39;                      // ID 471137 slot 39 -> ID 37610 (returns the object itself)
         inline constexpr std::size_t    kBhkNPAddToWorldSlot = 61;                  // ID 471137 slot 61 -> ID 125368 (BhkNPAddToWorld)
         inline constexpr std::size_t    kBhkNPRemoveFromWorldSlot = 62;             // ID 471137 slot 62 -> ID 125369 (BhkNPRemoveFromWorld)
@@ -143,9 +140,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kSaveMgrSaveInternalCall = 0x00CD;          // ID 98622 + 0x00CD -> ID 98623 (SaveLoadManagerSaveInternal)
         inline constexpr std::ptrdiff_t kUpdateLightingImageSpaceCall = 0x08D6;     // ID 99415 + 0x08D6 -> ID 127268 (ImageSpaceToSceneLighting)
         inline constexpr std::ptrdiff_t kPushLightingColorGradeCall = 0x078A;       // ID 127249 + 0x078A -> ID 127244 (PushColorGrade)
-
-        // Door audio
-        inline constexpr std::uintptr_t kDoorCloseSoundOffset = 0x1F0;              // TESObjectDOOR::closeSound (+0x08 vs CommonLibSF)
 
         // Ship boarding, docked boarding, and sub-scene offsets
         inline constexpr std::ptrdiff_t kCockpitBoardSwapReqCall = 0x0211;          // ID 86522 + 0x0211 -> ID 102937 (SwapTeleportRequest)
@@ -301,8 +295,7 @@ namespace OSF::Seamless::Engine
 
     [[nodiscard]] std::uint64_t QueryAvailablePhysicalMemoryMB() noexcept;
 
-    // ExtraData & cell classification
-    [[nodiscard]] RE::BSExtraData* GetExtraDataSafe(RE::ExtraDataList* list, RE::ExtraDataType type);
+    // Cell classification
     [[nodiscard]] InteriorCellKind ClassifyInteriorCell(const RE::TESObjectCELL* cell) noexcept;
     void                           ComputeExteriorGridCoords(RE::TESWorldSpace* ws, const RE::NiPoint3& pos, std::int32_t& outGx, std::int32_t& outGy) noexcept;
     // The outdoor cells attached around the player, or none when they are in another world.
@@ -365,7 +358,7 @@ namespace OSF::Seamless::Engine
     // Hides or shows what hangs directly below the root, one bit each, and returns what that changed. The root itself stays
     // as it is, because the game may stop animating an object whose root is hidden.
     [[nodiscard]] std::uint64_t                    SetRefPartsHidden(RE::TESObjectREFR* ref, bool hidden, std::uint64_t parts = ~0ull) noexcept;
-    [[nodiscard]] void*                            ResolveDoorOpenCloseSelf(RE::TESObjectREFR* doorRef) noexcept;
+    [[nodiscard]] RE::BGSOpenCloseForm*            GetDoorOpenCloseForm(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             InspectPairedShipDoor(
         const DoorInfo&     doorInfo,
         const RE::NiPoint3& fallbackInteriorPointA,
