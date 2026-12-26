@@ -28,14 +28,11 @@ namespace
                         return;
                     }
                     queue->AddTask([]() {
-                        struct PendingReset
-                        {
-                            ~PendingReset() noexcept { pending.store(false, std::memory_order_release); }
-                        } resetGuard;
-                        if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() != ::GetCurrentThreadId()) {
-                            return;
+                        if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
+                            OSF::Seamless::ShipTransitionController::GetSingleton().OnFrame();
                         }
-                        OSF::Seamless::ShipTransitionController::GetSingleton().OnFrame();
+                        // Last, so that no second task can be queued while OnFrame still runs.
+                        pending.store(false, std::memory_order_release);
                     });
                 });
                 REX::INFO("[OSF Seamless] Registered BSService::TaskQueue main-thread frame pump");
