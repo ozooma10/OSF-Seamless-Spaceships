@@ -14,8 +14,6 @@ namespace
             static bool registeredFrameTask = false;
             if (!registeredFrameTask) {
                 registeredFrameTask = true;
-                // SFSE permanent tasks execute on job-system worker threads; marshal all engine work
-                // onto the game thread via BSService::TaskQueue with all three ownership guards.
                 tasks->AddPermanentTask([]() {
                     static std::atomic<bool> pending{ false };
 
@@ -53,10 +51,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     // This also puts in the hooks. Each one is a static that has registered itself by now.
     SFSE::Init(sfse, { .trampoline = true });
 
-    const auto runtimeVer = sfse ? sfse->RuntimeVersion() : REL::Version{};
-    REX::INFO("=== OSF Seamless Spaceships v{} loading (runtime {}.{}.{}.{}) ===",
-        OSF_SEAMLESS_VERSION_STR,
-        runtimeVer.major(), runtimeVer.minor(), runtimeVer.patch(), runtimeVer.build());
+    REX::INFO("=== OSF Seamless Spaceships v{} loading ===", OSF_SEAMLESS_VERSION_STR);
 
     if (!OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad()) {
         return true;
