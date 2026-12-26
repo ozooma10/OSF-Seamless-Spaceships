@@ -77,6 +77,8 @@ namespace OSF::Seamless
         // walkThroughCommit: they have walked through a bay that was held open, so it must not be held open again. The game
         // did not call then, so a mod that hooked the door after this one is left out.
         void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit);
+        // For the door of a bay that is no longer held open for the player to walk through.
+        void ShutHeldDoor(RE::TESObjectREFR* door, bool instant, bool playSfx);
 
         struct WalkThroughSession
         {

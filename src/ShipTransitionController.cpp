@@ -738,16 +738,10 @@ namespace OSF::Seamless
                 snap.doorFormId, "bay walk-through cancel", true);
         }
         if (doorToClose) {
-            if (Engine::GetDoorOpenState(doorToClose) == DoorOpenState::kOpening) {
-                (void)Engine::ClearDoorAnimInProgress(doorToClose);
-                std::scoped_lock lock{ m_stateMutex };
-                m_suppressedStaleHandleOpenDoorId = doorToClose->GetFormID();
-                m_suppressedStaleHandleOpenUntilMs = nowMs + 3500.0;
-            }
             if (closeInstant && playerOnThisSide) {
                 MoveOutOfDoorway(*player, snap.frame);
             }
-            SnapCloseDoorRef(doorToClose, closeInstant, playCloseSfx);
+            ShutHeldDoor(doorToClose, closeInstant, playCloseSfx);
         }
 
         if (crosses) {
@@ -757,6 +751,18 @@ namespace OSF::Seamless
             }
             GoThroughDoor(snap.openCloseSelf, snap.doorRef, player, true);
         }
+    }
+
+    void ShipTransitionController::ShutHeldDoor(RE::TESObjectREFR* door, bool instant, bool playSfx)
+    {
+        // The game may already be on its way to take the player through a door that is still opening.
+        if (Engine::GetDoorOpenState(door) == DoorOpenState::kOpening) {
+            (void)Engine::ClearDoorAnimInProgress(door);
+            std::scoped_lock lock{ m_stateMutex };
+            m_suppressedStaleHandleOpenDoorId = door->GetFormID();
+            m_suppressedStaleHandleOpenUntilMs = Engine::NowMs() + 3500.0;
+        }
+        SnapCloseDoorRef(door, instant, playSfx);
     }
 
     bool ShipTransitionController::OpenArrivalDoor(RE::TESObjectREFR* door)
@@ -1187,13 +1193,11 @@ namespace OSF::Seamless
                         if (detachShip) {
                             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
                         }
-                        if (wasDoorA && Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
-                            (void)Engine::ClearDoorAnimInProgress(doorRef);
-                            std::scoped_lock lock{ ctrl.m_stateMutex };
-                            ctrl.m_suppressedStaleHandleOpenDoorId = doorId;
-                            ctrl.m_suppressedStaleHandleOpenUntilMs = Engine::NowMs() + 3500.0;
+                        if (wasDoorA) {
+                            ctrl.ShutHeldDoor(doorRef, false, true);
+                        } else {
+                            SnapCloseDoorRef(doorRef, false, true);
                         }
-                        SnapCloseDoorRef(doorRef, false, true);
                         return true;
                     }
                 }
@@ -1880,10 +1884,12 @@ namespace OSF::Seamless
         bool          staleDetachShip = false;
         bool          staleBay = false;
         bool          walksThroughBay = false;
+        std::uint32_t staleDoorACloseId = 0u;
         std::uint32_t staleDoorBCloseId = 0u;
         {
             std::scoped_lock lock{ m_stateMutex };
             if (m_walkThrough.active) {
+                staleDoorACloseId = m_walkThrough.doorFormId;
                 staleHiddenDoorB = m_walkThrough.hiddenDoorBFormId;
                 staleDetachShip = m_walkThrough.isBoard && !isSeamlessShip;
                 staleBay = true;
@@ -1904,6 +1910,7 @@ namespace OSF::Seamless
                 m_activeCommit.active = true;
                 m_activeCommit.crossing = *m_pendingCrossing;
             } else if (m_pendingCrossing) {
+                staleDoorACloseId = m_pendingCrossing->doorAFormId;
                 staleHiddenDoorB = m_pendingCrossing->hiddenDoorBFormId;
                 staleBay = true;
             }
@@ -1914,6 +1921,9 @@ namespace OSF::Seamless
         RestoreHiddenRefById(staleHiddenPartner, "PositionPlayer begin cleanup");
         if (staleBay) {
             RestoreStroudBayHull("PositionPlayer begin cleanup");
+        }
+        if (staleDoorACloseId != 0u) {
+            ShutHeldDoor(RE::TESForm::LookupByID<RE::TESObjectREFR>(staleDoorACloseId), true, false);
         }
         if (staleDoorBCloseId != 0u) {
             SnapCloseDoorRef(RE::TESForm::LookupByID<RE::TESObjectREFR>(staleDoorBCloseId), true, false);
