@@ -10,7 +10,11 @@
 // Engine-free.
 namespace OSF::Seamless
 {
-    inline constexpr float kHatchToLadderMeters = 0.79f;  // in both hatch models, to the middle of the ladder
+    // The ladder in both hatch models. The distances are from the middle of the hatch.
+    inline constexpr float kHatchToLadderMeters = 0.79f;  // to its middle
+    inline constexpr float kLadderNearestMeters = 0.63f;
+    inline constexpr float kLadderFarthestMeters = 1.12f;
+    inline constexpr float kLadderHalfWidthMeters = 0.50f;
 
     struct HatchPlace
     {
@@ -76,7 +80,7 @@ namespace OSF::Seamless
     [[nodiscard]] bool IsClearOfLadder(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
     [[nodiscard]] bool IsClearOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept;
 
-    // Whether the player is on the side of the rungs, for a ladder that stands free. The game would pull them through it.
+    // Whether the player is on the side of the rungs, for a ladder that stands free.
     [[nodiscard]] bool IsInFrontOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept;
 
     // Whether the player stands at the open hatch and looks at its ladder or its opening.

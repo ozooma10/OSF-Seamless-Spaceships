@@ -118,9 +118,10 @@ namespace OSF::Seamless::DockedHatch
 
         [[nodiscard]] bool CanClimb(const RE::TESObjectREFR& hatch, const HatchParts& parts, const RE::PlayerCharacter& player)
         {
+            constexpr float kFarthestMeters = 4.0f;  // [E] does not reach as far, but a script can use the hatch from anywhere
+            const auto      off = player.GetPosition() - hatch.GetPosition();
             return parts.ladder && ConfigManager::GetSingleton().Get().ship.ladderHatchClimb && !Engine::IsPlayerInCombat(&player) &&
-                   LadderClimb::IsUpright(hatch) &&
-                   IsInFrontOfLadder(ToVec3(hatch.GetPosition()), hatch.GetAngleZ(), ToVec3(player.GetPosition()));
+                   LadderClimb::IsUpright(hatch) && std::hypot(off.x, off.y) <= kFarthestMeters;
         }
 
         void SetClimbing(bool isClimbing)

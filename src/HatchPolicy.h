@@ -48,7 +48,7 @@ namespace OSF::Seamless
         .hasClip = true,
         // Three rungs up, their head is through the opening and their hands are at the last rung. Any higher, the camera
         // would come up through the black plate behind the lid.
-        .ladder = LadderShape{ .height = 2.25f, .undersideMeters = 2.25f, .leaveMeters = 0.75f }
+        .ladder = LadderShape{ .height = 2.25f, .undersideMeters = 2.25f, .leaveMeters = 0.75f, .standsFree = true }
     };
     inline constexpr HatchParts kDockingFloorHatchParts{
         .lid = "Hatch001",

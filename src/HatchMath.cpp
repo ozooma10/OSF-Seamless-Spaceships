@@ -156,16 +156,13 @@ namespace OSF::Seamless
 
     bool IsClearOfLadder(Vec3 hatchPos, float hatchYaw, Vec3 pos) noexcept
     {
-        constexpr float kHalfWidthMeters = 0.50f;
-        constexpr float kNearestMeters = 0.63f;  // from the middle of the hatch to the nearest and the farthest part
-        constexpr float kFarthestMeters = 1.12f;
         constexpr float kPlayerMeters = 0.40f;  // the player's radius and a little more
         const Vec2      ahead = YawToForward2D(hatchYaw);
         const Vec2      offset{ pos.x - hatchPos.x, pos.y - hatchPos.y };
         const float     metersAside = Dot(offset, { ahead.y, -ahead.x });
         const float     metersAhead = Dot(offset, ahead);
-        const float     awayX = std::max(std::fabs(metersAside) - kHalfWidthMeters, 0.0f);
-        const float     awayY = std::max({ kNearestMeters - metersAhead, metersAhead - kFarthestMeters, 0.0f });
+        const float     awayX = std::max(std::fabs(metersAside) - kLadderHalfWidthMeters, 0.0f);
+        const float     awayY = std::max({ kLadderNearestMeters - metersAhead, metersAhead - kLadderFarthestMeters, 0.0f });
         return std::hypot(awayX, awayY) >= kPlayerMeters;
     }
 

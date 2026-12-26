@@ -124,6 +124,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t NavMeshInfoMapsPtr = 937521;                 // RVA 0x5FD8180 (+0x78)
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
+        inline constexpr std::uint64_t Actor_SetHeading = 100828;                   // RVA 0x1914120
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
         inline constexpr std::uint64_t ThirdPersonPlaceCamera = 113493;             // RVA 0x1E964B0
 

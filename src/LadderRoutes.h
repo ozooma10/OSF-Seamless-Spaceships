@@ -30,6 +30,7 @@ namespace OSF::Seamless
         float undersideMeters{ 0.0f };  // of the opening
         // On the way up a climb is over here already, with the climber still on the rungs.
         float leaveMeters{ std::numeric_limits<float>::infinity() };
+        bool  standsFree{ false };  // with room to walk around it
     };
 
     // The game holds a climber at whole rungs from the foot, so a climb ends at the last one that is not above the floor.
@@ -67,22 +68,5 @@ namespace OSF::Seamless
         float m_ladderHeight;
         float m_highest{ 0.0f };
         bool  m_wasOnRungs{ false };
-    };
-
-    // The game takes somebody to the ladder in half a second from however far, which is a leap from two meters away. So they
-    // walk the first part of the way.
-    class LadderApproach
-    {
-    public:
-        // Once a frame, with how far to the side of where they are heading the ladder is. False once they are close enough,
-        // or cannot get closer like this.
-        [[nodiscard]] bool ShouldWalk(float metersAway, float radiansOff, double nowMs) noexcept;
-
-    private:
-        double m_startedMs{ 0.0 };
-        double m_closerMs{ 0.0 };  // when they last got closer
-        float  m_closest{ 0.0f };
-        bool   m_isStarted{ false };
-        bool   m_isOver{ false };
     };
 }

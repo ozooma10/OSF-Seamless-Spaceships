@@ -91,7 +91,7 @@ target("seamless-spaceships-tests")
     set_default(false)
     set_rundir(os.projectdir())
     add_files("tests/*.cpp", "src/DoorwayMath.cpp", "src/HatchMath.cpp", "src/HatchLid.cpp", "src/LadderRoutes.cpp",
-        "src/LadderCamera.cpp", "src/Config.cpp")
+        "src/LadderApproach.cpp", "src/LadderCamera.cpp", "src/Config.cpp")
     add_headerfiles("tests/TestHarness.h")
     add_defines("OSF_SEAMLESS_ENGINE_FREE")
     add_includedirs("src", "tests")
