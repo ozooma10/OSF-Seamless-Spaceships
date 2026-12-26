@@ -142,10 +142,10 @@ void TestOpenHatch()
 
     // Past the middle of the shaft they come out on the other side, at the same place and height
     const float middle = shaft.height / 2.0f;
-    const Vec3  boosting = At(shaft, false, 0.30f, -0.20f, middle + 0.20f);
+    const Vec3  boosting = At(shaft, false, 0.30f, -0.20f, 2.35f);
     const auto  arrival = FindFreeCrossing(shaft, boosting, false);
-    CHECK(arrival && IsNear(*arrival, At(shaft, true, 0.30f, -0.20f, middle + 0.20f - shaft.height)));
-    CHECK(!FindFreeCrossing(shaft, At(shaft, false, 0.0f, 0.0f, middle), false));
+    CHECK(arrival && IsNear(*arrival, At(shaft, true, 0.30f, -0.20f, 2.35f - shaft.height)));
+    CHECK(!FindFreeCrossing(shaft, At(shaft, false, 0.0f, 0.0f, 1.95f), false));  // a jump without a boost
     CHECK(arrival && !FindFreeCrossing(shaft, *arrival, true));  // and not straight back
     const Vec3 falling = At(shaft, true, 0.0f, 0.0f, -middle - 0.20f);
     const auto landing = FindFreeCrossing(shaft, falling, true);

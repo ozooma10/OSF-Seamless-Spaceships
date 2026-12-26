@@ -73,7 +73,8 @@ namespace OSF::Seamless
     // The same for somebody who is not on the ladder but jumps, boosts or falls through the hatch.
     [[nodiscard]] bool IsPassingBayRoof(const HatchShaft& shaft, Vec3 pos, bool isInside, float speedUp, bool wasPassing) noexcept;
 
-    // Where they come out on the other side, once they are more than halfway there.
+    // Where they come out on the other side, once they are more than halfway there. On the way up that has to be higher than a
+    // jump from the floor goes, or a hop below the hatch would take them in and right back out.
     [[nodiscard]] std::optional<Vec3> FindFreeCrossing(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
 
     // Whether the player stands far enough from the ladder for it to turn solid.

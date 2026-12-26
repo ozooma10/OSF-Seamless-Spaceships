@@ -137,6 +137,7 @@ namespace OSF::Seamless
     {
         constexpr float kMarginMeters = 0.25f;
         constexpr float kPastMiddleMeters = 0.15f;
+        constexpr float kAboveJumpMeters = 2.30f;  // the highest seen in New Atlantis was 1.92 m
         constexpr float kBeyondMeters = 1.50f;
         const float     up = MetersAboveFoot(shaft, pos, isInside);
         const float     middle = shaft.height / 2.0f;
@@ -144,7 +145,7 @@ namespace OSF::Seamless
             up > shaft.height + kBeyondMeters) {
             return std::nullopt;
         }
-        const bool isAcross = isInside ? up <= middle - kPastMiddleMeters : up >= middle + kPastMiddleMeters;
+        const bool isAcross = isInside ? up <= middle - kPastMiddleMeters : up >= std::max(middle + kPastMiddleMeters, kAboveJumpMeters);
         return isAcross ? std::optional{ CarryAcrossShaft(shaft, pos, !isInside) } : std::nullopt;
     }
 
