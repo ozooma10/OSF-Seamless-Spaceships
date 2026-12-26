@@ -74,5 +74,6 @@ namespace OSF::Seamless
         float    m_leastMeters{ std::numeric_limits<float>::infinity() };  // still to go
         float    m_side{ 0.0f };                                           // 1 is right, and 0 before they have set out
         bool     m_hasChangedSide{ false };
+        bool     m_isWalking{ false };
     };
 }

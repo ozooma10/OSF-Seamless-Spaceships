@@ -449,7 +449,9 @@ namespace OSF::Seamless::LadderClimb
             auto* const camera = RE::PlayerCamera::GetSingleton();
             auto* const state = camera && camera->IsInThirdPerson() ? static_cast<RE::ThirdPersonState*>(camera->currentState) : nullptr;
             if (state && state->freeRotationEnabled && (state->freeRotationIsAbsolute || isClimbing)) {
+                // Outside of climbs the game and OSF Locomotion can each set the first again from the second before the next picture.
                 state->freeRotation.x += radians;
+                state->currentYaw += radians;
             } else if (!isClimbing) {
                 setHeading(&player, player.GetAngleZ() + radians);
             }

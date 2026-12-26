@@ -31,7 +31,9 @@ namespace
         float  right{ 0.0f };
         float  ahead{ 0.0f };
         float  viewHeading{ 0.0f };
-        bool   isClear{ true };  // of the ladder, all the way
+        float  radiansTurned{ 0.0f };  // both ways together
+        bool   hasStopped{ false };    // after they had set out
+        bool   isClear{ true };        // of the ladder, all the way
     };
 
     // The player as the game moves them: they pick up speed and lose it again, and slide along whatever is in the way.
@@ -47,11 +49,15 @@ namespace
         WayAroundLadder way;
         float           speedRight = 0.0f;
         float           speedAhead = 0.0f;
+        bool            hasSetOut = false;
         while (walk.state == State::kUnderWay && walk.ms < 10000.0) {
             const Vec3 pos = PlaceFrom(ladder, ladderYaw, { walk.right, walk.ahead, 0.0f });
             const auto step = way.Advance(ladder, ladderYaw, pos, WrapAnglePi(walk.viewHeading + ladderYaw), kAnyMs + walk.ms);
             walk.state = step.state;
             walk.viewHeading += step.turnRadians;
+            walk.radiansTurned += std::fabs(step.turnRadians);
+            walk.hasStopped = walk.hasStopped || (hasSetOut && !step.shouldWalk && step.state == State::kUnderWay);
+            hasSetOut = hasSetOut || step.shouldWalk;
             const float wanted = step.shouldWalk ? metersPerSec : 0.0f;
             speedRight += (wanted * std::sin(walk.viewHeading) - speedRight) * 0.15f;
             speedAhead += (wanted * std::cos(walk.viewHeading) - speedAhead) * 0.15f;
@@ -115,13 +121,18 @@ void TestLadderApproach()
             }
         }
     }
+    // Facing the back of the ladder, they go around it in one movement.
+    for (const float ahead : { 2.2f, 2.4f, 2.8f }) {
+        const auto walk = WalkAround(0.0f, ahead, kPi, 4.0f);
+        CHECK(!walk.hasStopped && walk.ms < 1300.0 && walk.radiansTurned < 2.0f);
+    }
     // Where there is no way through on their side, they take the other one.
     const auto otherSide = WalkAround(0.3f, 1.8f, kPi, 4.0f, Room{ .right = 0.9f });
     CHECK(otherSide.state == State::kInFront && otherSide.right < 0.0f && otherSide.ms < 3500.0);
     // Without any way through this ends soon, and so it does for somebody who hardly moves.
     const auto nowhere = WalkAround(0.0f, 1.8f, kPi, 4.0f, Room{ .left = -0.9f, .right = 0.9f });
     CHECK(nowhere.state == State::kBlocked && nowhere.ms < 3500.0);
-    CHECK(WalkAround(0.0f, 2.5f, kPi, 0.0f).ms < 1500.0);
+    CHECK(WalkAround(0.0f, 2.5f, kPi, 0.0f).ms < 1700.0);
     CHECK(WalkAround(0.0f, 3.5f, kPi, 0.3f).ms < 4100.0);
 
     // Whoever is in front already neither walks nor turns, and keeps their view for the climb.

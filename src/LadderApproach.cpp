@@ -48,7 +48,9 @@ namespace OSF::Seamless
         constexpr float  kPlayerMeters = 0.40f;  // the player's radius and a little more
         constexpr float  kAsideMeters = kLadderHalfWidthMeters + kPlayerMeters + 0.15f;
         constexpr float  kBehindMeters = kLadderFarthestMeters + kPlayerMeters + 0.05f;
-        constexpr float  kAheadRadians = 0.9f;
+        constexpr float  kLookAheadMeters = 1.0f;  // along the way, which rounds the corner
+        constexpr float  kSetOutRadians = 0.5f;
+        constexpr float  kKeepGoingRadians = 1.2f;
         constexpr float  kProgressMeters = 0.02f;
         constexpr double kStuckMs = 400.0;
         constexpr double kLongestMs = 4000.0;
@@ -67,11 +69,12 @@ namespace OSF::Seamless
         // First to its back corner, then past its side.
         const bool  isPastCorner = metersRight * m_side >= kLadderHalfWidthMeters + kPlayerMeters;
         const float wayRight = m_side * kAsideMeters - metersRight;
-        const float wayAhead = (isPastCorner ? 0.0f : kBehindMeters) - metersAhead;
-        const float metersLeft = std::hypot(wayRight, wayAhead) + (isPastCorner ? 0.0f : kBehindMeters);
+        const float metersToCorner = isPastCorner ? 0.0f : std::hypot(wayRight, kBehindMeters - metersAhead);
+        const float metersLeft = isPastCorner ? std::hypot(wayRight, metersAhead) : metersToCorner + kBehindMeters;
+        const float wayAhead = (isPastCorner ? 0.0f : kBehindMeters - std::max(kLookAheadMeters - metersToCorner, 0.0f)) - metersAhead;
         const float radiansOff = WrapAnglePi(std::atan2(wayRight, wayAhead) + ladderYaw - viewHeading);
-        const bool  shouldWalk = std::fabs(radiansOff) <= kAheadRadians;
-        if (!shouldWalk || metersLeft < m_leastMeters - kProgressMeters) {
+        m_isWalking = std::fabs(radiansOff) <= (m_isWalking ? kKeepGoingRadians : kSetOutRadians);
+        if (!m_isWalking || metersLeft < m_leastMeters - kProgressMeters) {
             m_leastMeters = std::min(m_leastMeters, metersLeft);
             m_closerMs = nowMs;
         }
@@ -84,7 +87,7 @@ namespace OSF::Seamless
             }
             StartOnSide(-m_side, nowMs);
         }
-        return { .turnRadians = m_viewTurn.Advance(radiansOff, nowMs), .shouldWalk = shouldWalk };
+        return { .turnRadians = m_viewTurn.Advance(radiansOff, nowMs), .shouldWalk = m_isWalking };
     }
 
     std::optional<float> WayAroundLadder::FindClimbHeading(float ladderYaw) const noexcept
