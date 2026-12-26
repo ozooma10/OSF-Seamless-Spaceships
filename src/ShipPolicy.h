@@ -716,8 +716,8 @@ namespace OSF::Seamless
         return false;
     }
 
-    // For a door that leads into the player's own landed ship. One that is not in the list, as mods add them, counts as a
-    // hatch: the player crosses at once there too, so nothing has to be known about its shape.
+    // For a door that leads into the player's own landed ship. The Starborn ship's and any that is not in the list, as mods
+    // add them, count as a hatch: the player crosses at once there too, so nothing has to be known about their shape.
     [[nodiscard]] constexpr ShipApproachPreMountKind LandedApproachKindOf(std::uint32_t baseFormId) noexcept
     {
         switch (ClassifyShipDoorGeometry(baseFormId)) {
@@ -725,10 +725,10 @@ namespace OSF::Seamless
         case ShipDoorGeometryClass::kHorizontalOpenableBulkhead:
             return ShipApproachPreMountKind::kLandedHorizontalBay;
         case ShipDoorGeometryClass::kVerticalLadderHatch:
+        case ShipDoorGeometryClass::kStarbornSpecial:
         case ShipDoorGeometryClass::kUnknown:
             return ShipApproachPreMountKind::kLandedVerticalBay;
         case ShipDoorGeometryClass::kStaticPlugDockingDoor:
-        case ShipDoorGeometryClass::kStarbornSpecial:
             return ShipApproachPreMountKind::kNone;
         }
         return ShipApproachPreMountKind::kNone;

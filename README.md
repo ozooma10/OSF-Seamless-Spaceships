@@ -13,7 +13,7 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 
 ## Limits
 
-- **Some doors take you aboard or out at once**, without a walk or a climb: airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, bay doors the mod does not know, and ladder hatches when the game cannot start the climb.
+- **Some doors take you aboard or out at once**, without a walk or a climb: airlocks, the cockpit prompts, the Starborn ship, walk-in bays with a docking door on the inside, bay doors the mod does not know, and ladder hatches when the game cannot start the climb.
 - **Docking doors in walls only unlatch** before they take you across, as in the game itself, because there is solid wall right behind them. A docking hatch in the floor also stays shut while you stand on it.
 - **You only climb in third person**, as on the game's other ladders. If you play in first person, that comes back when you step off.
 - **A shut bay is not walk-in during a fight.** Its door or hatch takes you straight aboard or out, still without a loading screen. A bay door that was already open stays open and walk-in. An open hatch shuts, unless you are on its ladder. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.

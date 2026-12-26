@@ -424,8 +424,8 @@ void TestLandedApproachKinds()
     CHECK(LandedApproachKindOf(0x000F009Eu) == kLandedHorizontalBay);
     CHECK(LandedApproachKindOf(0x0021A34Fu) == kLandedHorizontalBay);  // openable bulkhead
     CHECK(LandedApproachKindOf(0x00144F86u) == kLandedVerticalBay);    // ladder hatch
+    CHECK(LandedApproachKindOf(0x00010825u) == kLandedVerticalBay);    // Starborn ship
     CHECK(LandedApproachKindOf(0x00169FABu) == kNone);                 // docking door
-    CHECK(LandedApproachKindOf(0x00010825u) == kNone);                 // Starborn ship
 
     // Doors from a full, a medium and a small plugin load ahead like a hatch, but never become a walk-in bay
     for (const std::uint32_t modded : { 0x07001234u, 0xFD010800u, 0xFE001800u }) {
