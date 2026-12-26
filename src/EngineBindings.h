@@ -160,6 +160,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kDoorActivateSetOpenStateCall = 0x0746;     // ID 61390 + 0x0746 -> ID 47130 (DoorSetOpenState)
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
+        inline constexpr std::size_t    kModelNodeUpdateVtableSlot = 2;             // ID 400534 slot 2 -> ID 48634 (ModelNode_Update)
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
         inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;    // ID 471419 slot 78 -> ID 125855 (BhkCharProxyGetLinearVelocity)
         inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;    // ID 471419 slot 79 -> ID 125854 (BhkCharProxySetLinearVelocity)

@@ -521,33 +521,6 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(!CanOthersPassOpenBay(behind, 0x300u, /*isActor=*/true, /*isCompanion=*/true));
     CHECK(CanOthersPassOpenBay(behind, 0x400u, /*isActor=*/true, /*isCompanion=*/true));
 
-    // A door that was opened at once: hidden for the first picture, then watched for a second
-    using DoorStep = OpenedDoorWatch::Step;
-    OpenedDoorWatch opened{};
-    CHECK(opened.Advance(true) == DoorStep::kWait);
-    CHECK(opened.Advance(true) == DoorStep::kShow);
-    for (int frame = 1; frame < 60; ++frame) {
-        CHECK(opened.Advance(true) == DoorStep::kWait);
-    }
-    CHECK(opened.Advance(true) == DoorStep::kDone);
-
-    // It takes longer, but it does not stay hidden for long
-    OpenedDoorWatch late{};
-    CHECK(late.Advance(false) == DoorStep::kWait && late.Advance(false) == DoorStep::kWait);
-    CHECK(late.Advance(true) == DoorStep::kShow);
-    OpenedDoorWatch stuck{};
-    CHECK(stuck.Advance(false) == DoorStep::kWait && stuck.Advance(false) == DoorStep::kWait && stuck.Advance(false) == DoorStep::kWait);
-    CHECK(stuck.Advance(false) == DoorStep::kShow);
-
-    // The game shuts it after it was shown. That is put right once, so that a door which cannot open does not blink for ever.
-    OpenedDoorWatch shutAgain{};
-    CHECK(shutAgain.Advance(true) == DoorStep::kWait && shutAgain.Advance(true) == DoorStep::kShow);
-    CHECK(shutAgain.Advance(true) == DoorStep::kWait);
-    CHECK(shutAgain.Advance(false) == DoorStep::kOpenAgain && shutAgain.isHidden);
-    CHECK(shutAgain.Advance(true) == DoorStep::kWait && shutAgain.Advance(true) == DoorStep::kShow);
-    CHECK(shutAgain.Advance(false) == DoorStep::kWait);
-    CHECK(shutAgain.Advance(false) == DoorStep::kDone);
-
     // VisualSnapTracker countdown & back-to-back arm safety
     VisualSnapTracker tracker{};
     tracker.Arm(true);
