@@ -410,6 +410,7 @@ namespace OSF::Seamless::Engine
 
     // Door inspection, animation, lock, audio, and visual hiding (EngineDoorHelpers.cpp)
     [[nodiscard]] bool                             InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out);
+    [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;

@@ -110,6 +110,7 @@ namespace OSF::Seamless
 
         struct LiveDockedProbeContext
         {
+            ShipTransitionDirection direction{ ShipTransitionDirection::kNone };
             ShipEligibilityResult result{};
             std::uint32_t         homeShipFormId{ 0 };
             std::uint32_t         destShipFormId{ 0 };

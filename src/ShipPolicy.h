@@ -351,6 +351,14 @@ namespace OSF::Seamless
         bool hasNativeNoFade{ false };
     };
 
+    [[nodiscard]] constexpr ShipTransitionDirection ResolveDockedDirection(
+        ShipTransitionDirection requested, bool destinationIsHome) noexcept
+    {
+        // Cockpit requests already have an explicit direction.
+        return requested == ShipTransitionDirection::kDockedBoardDoor && destinationIsHome
+                   ? ShipTransitionDirection::kDockedReturnDoor : requested;
+    }
+
     // Whether the way leads from one ship into the one it is docked to. A station's own doors do not, because they have the
     // station on both sides.
     [[nodiscard]] constexpr bool LeadsToDockedShip(const DockedShipProbe& probe) noexcept

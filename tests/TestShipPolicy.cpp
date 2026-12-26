@@ -137,6 +137,12 @@ void TestLandedShipEligibility()
 
 void TestDockedShipEligibility()
 {
+    using enum ShipTransitionDirection;
+    CHECK(ResolveDockedDirection(kDockedBoardDoor, false) == kDockedBoardDoor);
+    CHECK(ResolveDockedDirection(kDockedBoardDoor, true) == kDockedReturnDoor);
+    CHECK(ResolveDockedDirection(kDockedBoardCockpit, true) == kDockedBoardCockpit);
+    CHECK(ResolveDockedDirection(kDockedReturnCockpit, false) == kDockedReturnCockpit);
+
     ShipTransitionConfig cfg{};
 
     for (auto dir : { ShipTransitionDirection::kDockedBoardDoor, ShipTransitionDirection::kDockedBoardCockpit,

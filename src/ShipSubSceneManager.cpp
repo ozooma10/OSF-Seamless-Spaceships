@@ -228,7 +228,6 @@ namespace OSF::Seamless
         const auto&            cfg = ConfigManager::GetSingleton().Get();
 
         DockedShipProbe probe{};
-        probe.direction = direction;
 
         if (const auto* ui = RE::UI::GetSingleton(); ui) {
             probe.spaceshipEditorOpen = ui->IsMenuOpen("SpaceshipEditorMenu");
@@ -263,10 +262,15 @@ namespace OSF::Seamless
         const auto destShip = Engine::GetShipOfCell(destCell);
         const auto formIdOf = [](const RE::TESObjectREFR* ref) { return ref ? ref->GetFormID() : 0u; };
 
+        // A door can lead either way. Use the same live owners for direction and eligibility.
+        ctx.direction = ResolveDockedDirection(direction, homeShip && destShip == homeShip);
+        probe.direction = ctx.direction;
         probe.sourceShipFormId = formIdOf(sourceShip.get());
         probe.destShipFormId = formIdOf(destShip.get());
         probe.sourceDockedToFormId = formIdOf(Engine::GetDockedPartnerShipRef(sourceShip.get()));
-        probe.destDockedToFormId = formIdOf(Engine::GetDockedPartnerShipRef(destShip.get()));
+        if (!LeadsToDockedShip(probe)) {
+            probe.destDockedToFormId = formIdOf(Engine::GetDockedPartnerShipRef(destShip.get()));
+        }
 
         ctx.homeShipFormId = formIdOf(homeShip.get());
         ctx.destShipFormId = probe.destShipFormId;
@@ -329,13 +333,10 @@ namespace OSF::Seamless
         // kSpaceshipDungeon come through here as well and are refused, which leaves them to the game.
         if (!info.isExteriorDest &&
             (playerKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kSpaceshipInterior)) {
-            const auto homeShip = Engine::GetPlayerHomeShipSafe(player);
             out.isShipCandidate = true;
             out.isDocked = true;
-            out.direction = (homeShip && Engine::GetShipOfCell(info.destCell) == homeShip)
-                                ? ShipTransitionDirection::kDockedReturnDoor
-                                : ShipTransitionDirection::kDockedBoardDoor;
-            const auto ctx = EvaluateLiveDockedProbe(out.direction, player, &info, nullptr);
+            const auto ctx = EvaluateLiveDockedProbe(ShipTransitionDirection::kDockedBoardDoor, player, &info, nullptr);
+            out.direction = ctx.direction;
             out.eligible = ctx.result.eligible;
             out.rejectReason = ctx.result.reason;
             return out;
@@ -914,20 +915,10 @@ namespace OSF::Seamless
         if (main->isGameMenuPaused) {
             return;
         }
-        if (ui && ui->IsMenuOpen("LoadingMenu") &&
-            ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
+        const bool loading = ui && ui->IsMenuOpen("LoadingMenu");
+        if (loading && ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
             return;
         }
-
-        bool blockingUi = Engine::ReadGlobalLoadingScreenActive() != 0u;
-        if (ui) {
-            blockingUi = blockingUi ||
-                         ui->IsMenuOpen("SpaceshipEditorMenu") ||
-                         ui->IsMenuOpen("LoadingMenu") ||
-                         ui->IsMenuOpen("FaderMenu") ||
-                         ui->IsMenuOpen("DialogueMenu");
-        }
-        const bool inSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
 
         // 1. Service active approach pre-mount lifecycle & hysteresis first.
         ManagedSubSceneMode      curMode = ManagedSubSceneMode::kNone;
@@ -944,18 +935,21 @@ namespace OSF::Seamless
             curDoorId = m_managedApproachDoorFormId;
         }
 
-        if (curMode == ManagedSubSceneMode::kApproach) {
-            const bool playerInsideManaged =
-                (player != nullptr && player->parentCell != nullptr && player->parentCell->GetFormID() == curCellId);
-            if (playerInsideManaged) {
-                OnShipBoardCommitComplete(curCellId);
-                return;
-            }
-            // The player may be about to walk into the interior that is loaded ahead.
-            if (walkThroughBusy) {
-                return;
-            }
+        if (curMode == ManagedSubSceneMode::kApproach && player && player->parentCell &&
+            player->parentCell->GetFormID() == curCellId) {
+            OnShipBoardCommitComplete(curCellId);
+            return;
+        }
+        // A held bay neither cancels its approach nor starts a new one.
+        if (walkThroughBusy) {
+            return;
+        }
 
+        const bool blockingUi = loading || Engine::ReadGlobalLoadingScreenActive() != 0u ||
+                                (ui && (ui->IsMenuOpen("SpaceshipEditorMenu") ||
+                                        ui->IsMenuOpen("FaderMenu") || ui->IsMenuOpen("DialogueMenu")));
+        const bool inSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
+        if (curMode == ManagedSubSceneMode::kApproach) {
             const bool featureEnabled = cfg.enabled && IsApproachEnabled(curKind, cfg.ship);
 
             bool  stillValidState = false;
@@ -1012,7 +1006,7 @@ namespace OSF::Seamless
         }
 
         // 2. Do not mount a new approach target while another managed sub-scene, walk-through, or cooldown is active.
-        if (HasAnyManagedSubScene() || walkThroughBusy || !cfg.enabled ||
+        if (HasAnyManagedSubScene() || !cfg.enabled ||
             blockingUi || inSpaceCombat || !player || !player->parentCell || player->IsDead()) {
             return;
         }

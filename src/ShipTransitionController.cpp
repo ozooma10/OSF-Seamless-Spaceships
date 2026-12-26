@@ -464,14 +464,14 @@ namespace OSF::Seamless
         RE::PlayerCharacter*    player,
         double                  nowMs)
     {
-        if (!doorRef || !player || !player->parentCell || IsLandingHatch(info.baseFormId) || !Engine::HasDoorAnimGraph(doorRef)) {
+        if (!doorRef || !player || !player->parentCell ||
+            !IsOpenableHorizontalShipDoor(info.baseFormId) || !Engine::HasDoorAnimGraph(doorRef)) {
             return false;
         }
 
         const auto wtCtx = ShipSubSceneManager::GetSingleton().EvaluateWalkThroughForDoor(info, player);
         if (!wtCtx.eligible) {
-            if (wtCtx.rejectReason != ShipWalkThroughRejectReason::kDisabledByConfig &&
-                IsOpenableHorizontalShipDoor(info.baseFormId)) {
+            if (wtCtx.rejectReason != ShipWalkThroughRejectReason::kDisabledByConfig) {
                 LogBayHoldSkip(info, ToString(wtCtx.rejectReason));
             }
             return false;
@@ -686,15 +686,13 @@ namespace OSF::Seamless
                 REX::INFO("[Ship] Bay FAR_DOOR_HIDDEN doorB=0x{:08X} afterMs={:.0f}", snap.hiddenDoorBFormId, nextElapsedMs);
             }
 
-            auto* const      doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
-            Engine::DoorInfo info{};
-            const bool       inspected =
-                (doorRef && doorRef == snap.doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
-                 Engine::InspectDoor(doorRef, info));
+            auto* const        doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
+            RE::TESObjectCELL* destination = nullptr;
+            const bool inspected = doorRef && doorRef == snap.doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
+                                   Engine::ResolveBayDestination(*doorRef, destination);
 
             const bool shipSubMounted =
-                snap.isBoard && inspected && info.destCell != nullptr &&
-                Engine::CellHasMountedSubScene(info.destCell);
+                snap.isBoard && inspected && destination && Engine::CellHasMountedSubScene(destination);
             const bool shipSubPending =
                 snap.isBoard && !shipSubMounted && nextElapsedMs < kShipLoadTimeoutMs &&
                 ShipSubSceneManager::GetSingleton().HasManagedSubSceneForCell(snap.destCellFormId);
@@ -896,12 +894,12 @@ namespace OSF::Seamless
                 snap.flippedFrame.valid &&
                 cfg.enabled && cfg.ship.landedEnabled && cfg.ship.horizontalBayWalkThrough &&
                 !player->IsDead()) {
-                Engine::DoorInfo revInfo{};
-                const bool       inspected = Engine::InspectDoor(doorBRef, revInfo);
-                const bool       destReady =
+                RE::TESObjectCELL* destination = nullptr;
+                const bool inspected = Engine::ResolveBayDestination(*doorBRef, destination);
+                const bool destReady =
                     inspected &&
                     (wayBackBoards
-                         ? (revInfo.destCell != nullptr && Engine::CellHasMountedSubScene(revInfo.destCell))
+                         ? (destination && Engine::CellHasMountedSubScene(destination))
                          : (snap.partnerWorldSpaceFormId != 0u));
 
                 const auto openState = Engine::GetDoorOpenState(doorBRef);
@@ -921,14 +919,14 @@ namespace OSF::Seamless
                         crossing.doorBFormId = snap.partnerDoorFormId;
                         crossing.hiddenDoorBFormId = snap.hiddenPartnerDoorFormId;
                         crossing.sourceWorldSpaceFormId = snap.worldSpaceFormId;
-                        crossing.destCellFormId = wayBackBoards ? revInfo.destCellFormId : 0u;
+                        crossing.destCellFormId = wayBackBoards && destination ? destination->GetFormID() : 0u;
                         crossing.shipHandle = snap.shipHandle;
                         crossing.shipFormId = snap.shipFormId;
 
                         std::scoped_lock lock{ m_stateMutex };
                         if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                             m_pendingCrossing = crossing;
-                            wayBack = { openCloseSelf, doorBRef, wayBackBoards ? revInfo.destCell : nullptr };
+                            wayBack = { openCloseSelf, doorBRef, wayBackBoards ? destination : nullptr };
                             m_arrivalDoor = ArrivalDoorWatch{};
                         }
                     }
