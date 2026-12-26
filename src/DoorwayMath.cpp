@@ -408,6 +408,12 @@ namespace OSF::Seamless
         return isClear(playerPos) && isClear(cameraPos);
     }
 
+    bool IsBehindOuterWall(const DoorwayFrame& outsideFrame, Vec3 cameraPos) noexcept
+    {
+        constexpr float kClearOfWallMeters = 1.50f;  // the wall of the Stroud bays stands up to 1 m out
+        return outsideFrame.valid && SamplePlayerAtDoorA(outsideFrame, cameraPos).signedDist < kClearOfWallMeters;
+    }
+
     float ShutDoorClearanceMeters(bool atSeam) noexcept
     {
         // A plane without a known seam already lies clear of the leaf. The seam lies behind it, by up to 1.25 m.

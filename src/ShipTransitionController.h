@@ -112,7 +112,8 @@ namespace OSF::Seamless
         void SnapCloseAllOpenBayDoorsForSave(const char* reason);
 
         // Stroud-Eklund Stability Pro bays have a solid outer hull shell across the doorway. It has to be passable while
-        // the bay is open, and hidden as well while the player sees its back from inside.
+        // the bay is open, and hidden as well while the camera sees its back. In third person that is still so after the
+        // player has walked out.
         void OpenStroudBayHullNearDoor(
             RE::TESWorldSpace* ws, const Vec3& extDoorPos, bool viewedFromInside, const char* reason);
         void SetStroudBayHullHidden(bool hidden);

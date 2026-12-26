@@ -193,6 +193,16 @@ void TestCrossingAtSeam()
         CHECK(isClear(5.0f, 3.0f));
         CHECK(isClear(3.0f, 5.5f));
 
+        // Walking out in third person, the camera is still inside and then in the doorway when the player is through.
+        const auto walkOut = FlipDoorwayFrame(walkBack);
+        CHECK(IsBehindOuterWall(walkOut, seam(-0.10f, 0.55f)) == IsBehindOuterWall(boarding, seam(-0.10f, 0.55f)));
+        const auto isBehindWall = [&](float cameraOut) { return IsBehindOuterWall(boarding, bay.ToWorld(seam(-cameraOut, 0.55f))); };
+        CHECK(isBehindWall(-2.5f));
+        CHECK(isBehindWall(0.0f));
+        CHECK(isBehindWall(1.0f));
+        CHECK(!isBehindWall(2.0f));
+        CHECK(!IsBehindOuterWall(DoorwayFrame{}, seam(0.0f, 0.55f)));
+
         // Walking back out lands exactly where the player came from, and so does opening the door from inside.
         const Vec3 outsideAgain = bay.ToWorld(seam(-0.10f, 0.55f));
         const Vec3 leavingFrom = TransformPointAcrossDoorway(boarding, outsideAgain).posB;

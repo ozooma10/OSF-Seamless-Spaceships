@@ -212,6 +212,10 @@ namespace OSF::Seamless
         Vec3                playerPos,
         Vec3                cameraPos) noexcept;
 
+    // Whether the camera could see the back of a wall that stands just outside the doorway of a bay. From farther out only its
+    // front is seen. Door A has to be the one outside.
+    [[nodiscard]] bool IsBehindOuterWall(const DoorwayFrame& outsideFrame, Vec3 cameraPos) noexcept;
+
     // How far from a crossing plane a player has to be before the door next to it may shut without catching them.
     [[nodiscard]] float ShutDoorClearanceMeters(bool atSeam) noexcept;
 

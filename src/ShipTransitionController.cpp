@@ -1004,6 +1004,10 @@ namespace OSF::Seamless
             const double nextElapsedMs = snap.elapsedActiveMs + dt;
             const auto   pPos = snap.isExterior ? KeepOnBayFloor(player, snap.flippedFrame) : player->GetPosition();
 
+            if (snap.isExterior) {
+                SetStroudBayHullHidden(IsBehindOuterWall(snap.flippedFrame, GetCameraPos(*player)));
+            }
+
             auto* const doorBRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
             // Being solid again is also what lets the player press it shut.
             if (doorBRef &&
@@ -1683,10 +1687,7 @@ namespace OSF::Seamless
                 if (!crossing.isBoard && crossing.doorBFormId != 0u) {
                     const bool shipReturnRetained = ShipSubSceneManager::GetSingleton().ConsumeExitReturnBayRetained();
                     const bool openedB = ctrl.KeepDoorsOpen(crossing, shipReturnRetained);
-                    if (openedB) {
-                        // Seen from outside the Stroud hull shell looks right again, but the way back in still leads through it.
-                        ctrl.SetStroudBayHullHidden(false);
-                    } else {
+                    if (!openedB) {
                         ctrl.RestoreStroudBayHull("ship exit arrival");
                     }
                     if (shipReturnRetained && !openedB) {
