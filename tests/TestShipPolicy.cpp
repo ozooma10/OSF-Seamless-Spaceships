@@ -458,6 +458,27 @@ void TestLandedApproachKinds()
 void TestAutosaveNpcAndVisualSnapPolicies()
 {
     // Deferred travel autosave
+    DeferredTravelAutosaveState save{};
+    CHECK(!save.TryBeginFlush(20000, false, false, false, false));
+    save.Arm(100);
+    CHECK(!save.TryBeginFlush(200, false, false, false, false));
+    CHECK(!save.TryBeginFlush(799, false, false, false, false));
+    CHECK(!save.TryBeginFlush(800, true, false, false, false));
+    CHECK(!save.TryBeginFlush(900, false, false, false, false));
+    CHECK(!save.TryBeginFlush(1500, false, false, true, false));
+    CHECK(!save.TryBeginFlush(1501, false, false, false, true));
+    CHECK(save.TryBeginFlush(1502, false, false, false, false));
+    CHECK(!save.pending && save.flushingNow);
+    CHECK(!save.TryBeginFlush(1503, false, false, false, false));
+    save.Arm(2000);
+    CHECK(save.pending && !save.flushingNow && save.doorwayClearSinceMs == 0);
+    CHECK(!save.TryBeginFlush(16999, true, false, false, false));
+    CHECK(!save.TryBeginFlush(17000, true, true, false, false));
+    CHECK(save.TryBeginFlush(17001, true, false, false, false));
+    save.Arm(18000);
+    save = {};  // reset between the initial check and the locked flush decision
+    CHECK(!save.TryBeginFlush(34000, true, false, false, false));
+
     CHECK(EvaluateDeferredTravelAutosave(true, false, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, false, 700.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);

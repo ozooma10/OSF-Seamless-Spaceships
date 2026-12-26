@@ -12,7 +12,7 @@ import struct
 import sys
 
 KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull open timer autosave "
-         "menu hatch use_hatch clear_way clear_bay").split()
+         "menu hatch use_hatch clear_way clear_bay save_idle").split()
 STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked"}
 MOD = "OSF Seamless Spaceships"
 EVENT = struct.Struct("<qII")
@@ -215,8 +215,11 @@ def score(path):
                     f"Wrong airlock destination {key}")
         if mode == "Profile":
             us = m["us"]
-            require(all(k in us for k in ("frame", "walk", "arrival", "scene", "menu", "autosave", "timer")),
+            require(all(k in us for k in ("frame", "walk", "arrival", "scene", "autosave", "timer")),
                     f"Missing timing scope in {key}")
+            # Idle saves leave before querying the UI. Other services may also check menus.
+            polls = us.get("menu", {}).get("n", 0) + us.get("save_idle", {}).get("n", 0)
+            require(polls >= us["autosave"]["n"] - 1, f"Incomplete autosave coverage in {key}")
             require(abs(us["frame"]["n"] - m["tickMs"]["n"]) <= max(4, .05*m["tickMs"]["n"]),
                     f"Poor OnFrame coverage in {key}")
         rows[key] = m

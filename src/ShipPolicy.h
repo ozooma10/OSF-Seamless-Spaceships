@@ -907,6 +907,41 @@ namespace OSF::Seamless
         return DeferredTravelAutosaveAction::kWait;
     }
 
+    // Protected by the controller's state mutex. Engine queries and the save request run outside it.
+    struct DeferredTravelAutosaveState
+    {
+        bool   pending{ false };
+        bool   flushingNow{ false };
+        double armedAtMs{ 0.0 };
+        double doorwayClearSinceMs{ 0.0 };
+
+        constexpr void Arm(double nowMs) noexcept
+        {
+            *this = { .pending = true, .armedAtMs = nowMs };
+        }
+
+        [[nodiscard]] constexpr bool TryBeginFlush(
+            double nowMs, bool doorwayActive, bool playerInDoorway, bool inMenuOrLoading, bool playerDead) noexcept
+        {
+            if (!pending) {
+                return false;
+            }
+            if (doorwayActive) {
+                doorwayClearSinceMs = 0.0;
+            } else if (doorwayClearSinceMs <= 0.0) {
+                doorwayClearSinceMs = nowMs;
+            }
+            const double msSinceClear = doorwayClearSinceMs > 0.0 ? nowMs - doorwayClearSinceMs : 0.0;
+            if (EvaluateDeferredTravelAutosave(doorwayActive, playerInDoorway, msSinceClear, nowMs - armedAtMs,
+                    inMenuOrLoading, playerDead) != DeferredTravelAutosaveAction::kFlushNow) {
+                return false;
+            }
+            pending = false;
+            flushingNow = true;
+            return true;
+        }
+    };
+
     // What an exit does while the world outside is still loading.
     enum class ExitWaitAction : std::uint8_t
     {

@@ -1066,6 +1066,16 @@ namespace OSF::Seamless
 #ifdef OSF_SHIP_PROFILE
         const Bench::Scope saveTime{ Bench::Kind::kAutosave };
 #endif
+        // Most updates have nothing to defer. Never hold the mutex across UI or player queries.
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            if (!m_deferredAutosave.pending) {
+#ifdef OSF_SHIP_PROFILE
+                Bench::Record({ Bench::Now(), 0, Bench::Kind::kSaveIdle });
+#endif
+                return;
+            }
+        }
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());
@@ -1076,29 +1086,11 @@ namespace OSF::Seamless
         bool flushNow = false;
         {
             std::scoped_lock lock{ m_stateMutex };
-            if (!m_deferredAutosave.pending) {
-                return;
-            }
             const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || DockedHatch::IsLidMoving();
             const bool playerInDoorway =
                 playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
-            if (doorwayActive) {
-                m_deferredAutosave.doorwayClearSinceMs = 0.0;
-            } else if (m_deferredAutosave.doorwayClearSinceMs <= 0.0) {
-                m_deferredAutosave.doorwayClearSinceMs = nowMs;
-            }
-            const double msSinceClear =
-                (!doorwayActive && m_deferredAutosave.doorwayClearSinceMs > 0.0)
-                    ? (nowMs - m_deferredAutosave.doorwayClearSinceMs)
-                    : 0.0;
-            const double totalElapsed = nowMs - m_deferredAutosave.armedAtMs;
-            if (EvaluateDeferredTravelAutosave(
-                    doorwayActive, playerInDoorway, msSinceClear, totalElapsed,
-                    inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow) {
-                m_deferredAutosave.pending = false;
-                m_deferredAutosave.flushingNow = true;
-                flushNow = true;
-            }
+            // A load or reset can have cancelled the request while we were sampling the engine.
+            flushNow = m_deferredAutosave.TryBeginFlush(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead);
         }
 
         if (flushNow) {
@@ -2128,10 +2120,7 @@ namespace OSF::Seamless
             if ((!hadAutosaveBefore || wasFlushingAutosave) && Engine::IsSaveLoadManagerAutosavePending()) {
                 if (Engine::ClearSaveLoadManagerPendingAutosave()) {
                     std::scoped_lock lock{ m_stateMutex };
-                    m_deferredAutosave.pending = true;
-                    m_deferredAutosave.flushingNow = false;
-                    m_deferredAutosave.armedAtMs = endMs;
-                    m_deferredAutosave.doorwayClearSinceMs = 0.0;
+                    m_deferredAutosave.Arm(endMs);
                 }
             }
 

@@ -170,14 +170,6 @@ namespace OSF::Seamless
             int           framesLeft{ 0 };
         };
 
-        struct DeferredTravelAutosaveState
-        {
-            bool   pending{ false };
-            bool   flushingNow{ false };
-            double armedAtMs{ 0.0 };
-            double doorwayClearSinceMs{ 0.0 };
-        };
-
         mutable std::mutex          m_stateMutex;
         WalkThroughSession          m_walkThrough{};
         std::optional<BayCrossing>  m_pendingCrossing;  // from the last step up to the move itself
