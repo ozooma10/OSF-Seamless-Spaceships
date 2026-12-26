@@ -1492,7 +1492,13 @@ namespace OSF::Seamless
                 auto&        ctrl = GetSingleton();
                 const double t0 = Engine::NowMs();
                 ArrivalWaits::ArriveInside(cell);
+#ifdef OSF_SHIP_PROFILE
+                Bench::StartParts();
+#endif
                 Original(player, pos, rot, cell, a5, a6, a7, a8, a9);
+#ifdef OSF_SHIP_PROFILE
+                Bench::EndPart(Bench::Kind::kMoveToEnd);
+#endif
                 ctrl.m_moveIntMsInPos += (Engine::NowMs() - t0);
 
                 if (!ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) || !cell) {
@@ -1647,6 +1653,7 @@ namespace OSF::Seamless
             static void Modified(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag)
             {
 #ifdef OSF_SHIP_PROFILE
+                Bench::EndPart(Bench::Kind::kMoveToSwitch);
                 const Bench::Scope switchTime{ Bench::Kind::kSwitchInterior };
 #endif
                 auto& ctrl = GetSingleton();
@@ -1728,6 +1735,9 @@ namespace OSF::Seamless
         {
             static void Modified(RE::PlayerCharacter* player)
             {
+#ifdef OSF_SHIP_PROFILE
+                Bench::EndPart(Bench::Kind::kMoveToCamera);
+#endif
                 auto& ctrl = GetSingleton();
                 if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
                     ActiveCommitContext snapCopy{};

@@ -36,6 +36,8 @@ Bay | 1 | Taiyo walk-in bay. Hold it open, step across the plane using console p
 Dock | 3 | Dock the generated home ship with The Eye. Visit the station through the airlock and return through its partner.
 Ladder | 2 | Requires explicit input authorization and -Interactive. Verify gameplay ownership and foreground before each bounded W or S hold. Check climb and dismount logs, destination cells and closure.
 
+-ShipList takes another ship list with the same kind of door. For the walk-in bay in the trailer use -ShipList 00055FBC.
+
 The route starts with five seconds of settling after the harness is ready. Steady windows last ten seconds by default. The harness visits pad marker 00023604 and uses BEDebug quest 002C0FD8 to instantiate a home ship from 00055FC0 or 00055FBF. Generated reference IDs vary. Compare the selected ship base and door type. Landed runs sample a distant position, approach twice with an unload between, and allow eight seconds after repositioning before the first door activation. Action windows include command dispatch, state observation and four seconds of recovery. The longest gap in a window can come from unrelated work. A successful queue job confirms capture only.
 
 ## Score, archive and compare
@@ -84,6 +86,8 @@ exit_ready | Exterior readiness evaluations, including the attached grid
 attach_loads | Processing completed loads between readiness evaluations
 exit_sleep | Actual elapsed time in requested one-millisecond sleeps, including scheduler delay
 game_wait | The original game wait when the shortcut cannot be used
+move_to_switch, move_to_paths, move_to_loads, move_to_camera, move_to_end | The move into an interior in order, each part from the end of the one before: up to the cell switch, the wait for path searches, the wait for loads, the camera update, and the end. move_to_paths includes switch_interior.
+cell_queue | Attaching and detaching outdoor cells, in every update where it is not left out
 
 The autosave timer includes the initial lock and pending check. The zero-duration save_idle marker counts returns before engine queries. Other services can also call the menu check. A lower menu count does not by itself indicate missing coverage.
 

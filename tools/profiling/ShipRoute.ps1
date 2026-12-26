@@ -171,8 +171,7 @@ function Invoke-ShipRoute {
     Start-Sleep -Seconds 5
     Send-ShipCommand 'startquest 002C0FD8'
     Start-Sleep -Seconds 1
-    $vendor = if ($Route -eq 'Bay') { '00055FBF' } else { '00055FC0' }
-    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $vendor"
+    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $($Run.bench.shipList)"
     Start-Sleep -Seconds 5
     $ship = Get-ShipBay
     $Run.bench.ship = $ship

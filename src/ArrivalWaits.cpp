@@ -99,6 +99,11 @@ namespace OSF::Seamless::ArrivalWaits
         {
             static void Modified(void* loader, std::uint32_t priority)
             {
+#ifdef OSF_SHIP_PROFILE
+                if constexpr (Caller == Engine::IDs::MovePlayerToInteriorCell) {
+                    Bench::EndPart(Bench::Kind::kMoveToLoads);
+                }
+#endif
                 // A ship that was not loaded ahead only starts loading after the first of these waits.
                 if (!CanLeaveOutWait([&] { return g_arrival->worldSpace ? FinishLoadingOutside(loader) : IsArrivalPlaceLoaded(); })) {
 #ifdef OSF_SHIP_PROFILE
@@ -117,6 +122,9 @@ namespace OSF::Seamless::ArrivalWaits
         {
             static void Modified(void* pathingManager)
             {
+#ifdef OSF_SHIP_PROFILE
+                Bench::EndPart(Bench::Kind::kMoveToPaths);
+#endif
                 if (!CanLeaveOutWait(IsArrivalPlaceLoaded)) {
                     Original(pathingManager);
                 }
@@ -137,6 +145,9 @@ namespace OSF::Seamless::ArrivalWaits
                 if (finishAll && inside && inside == g_boardedShip) {
                     return true;  // this frame's share was attached just before this call
                 }
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope queueTime{ Bench::Kind::kCellQueue };
+#endif
                 return Original(queue, finishAll);
             }
 

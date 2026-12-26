@@ -9,7 +9,8 @@ namespace Bench
         kTick, kFrame, kWalk, kArrival, kScene, kApproach, kLandedScan, kDockedScan, kHull, kOpen, kTimer,
         kAutosave, kMenu, kHatch, kUseHatch, kClearWay, kClearBay, kSaveIdle,
         kPositionHook, kPositionEngine, kSwitchInterior, kFinalize, kDockedProbe,
-        kExitReady, kAttachLoads, kExitSleep, kGameWait
+        kExitReady, kAttachLoads, kExitSleep, kGameWait,
+        kMoveToSwitch, kMoveToPaths, kMoveToLoads, kMoveToCamera, kMoveToEnd, kCellQueue
     };
 
     struct Event
@@ -82,4 +83,19 @@ namespace Bench
             Record({ start, static_cast<std::uint32_t>(Now() - start), kind });
         }
     };
+
+    // The parts of one move into an interior, each from the end of the part before it. Game thread only.
+    inline std::int64_t g_partStart = 0;
+
+    inline void StartParts() noexcept
+    {
+        g_partStart = Now();
+    }
+
+    inline void EndPart(Kind kind) noexcept
+    {
+        const auto now = Now();
+        Record({ g_partStart, static_cast<std::uint32_t>(now - g_partStart), kind });
+        g_partStart = now;
+    }
 }

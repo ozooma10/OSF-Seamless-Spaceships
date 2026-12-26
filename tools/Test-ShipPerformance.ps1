@@ -4,6 +4,7 @@ param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
     [ValidateSet('Hatch','Bay','Dock','Ladder')][string]$Route = 'Hatch',
     [ValidateRange(1,12)][int]$Rounds = 4,
+    [ValidatePattern('^[0-9A-Fa-f]{8}$')][string]$ShipList,  # one with the door type of the route, or its usual one
     [ValidateRange(4,60)][int]$Seconds = 10,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
@@ -15,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $project 'build\windows\x64\releasedbg'
 $modName = 'OSF Seamless Spaceships'
+if (!$ShipList) { $ShipList = if ($Route -eq 'Bay') { '00055FBF' } else { '00055FC0' } }
 $asset = Join-Path $project "assets\$modName.ini"
 if ($PinnedBuild) {
     if (!$SkipBuild) { throw 'An archived build requires -SkipBuild.' }
@@ -205,7 +207,7 @@ try {
     $dir = Start-RunArtifacts "Ship-$Route-$Mode"
     Write-Host "Benchmark $dir"
     $Run.bench = @{
-        schema=2; build=$build; mode=$Mode; route=$Route; seconds=$Seconds; rounds=$Rounds
+        schema=2; build=$build; mode=$Mode; route=$Route; shipList=$ShipList; seconds=$Seconds; rounds=$Rounds
         frequency=[Diagnostics.Stopwatch]::Frequency; runner=Get-Digest $PSCommandPath
         workload=Get-Digest "$PSScriptRoot\profiling\ShipRoute.ps1"
         cpu=(Get-CimInstance Win32_Processor).Name
