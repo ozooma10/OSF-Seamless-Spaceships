@@ -7,13 +7,14 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - **Landed ships:** board and leave with no fade and no loading screen, whether the ship is yours or not. The same goes for the ways straight to and from the cockpit.
 - **Walk-in landing bays** (Taiyo Ship Bed 200 and Stroud-Eklund Stability Pro): the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
 - **Ladder bays** (Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4): the hatch opens and you climb the ladder with the game's own animations, up or down. You can also boost up or drop through the open hatch.
-- **Docked ships and starstations:** go through the airlock, or from cockpit to cockpit, with no loading screen.
+- **Docked ships and starstations:** go through the airlock, or from cockpit to cockpit, with no loading screen. A hatch in the ceiling or floor opens before it takes you across, which adds about half a second, and the one you arrive at shuts behind you.
 - Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
 ## Limits
 
 - **Some doors take you aboard or out at once**, without a walk or a climb: airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, bay doors the mod does not know, and ladder hatches when the game cannot start the climb.
+- **Docking doors in walls only unlatch** before they take you across, as in the game itself, because there is solid wall right behind them. A docking hatch in the floor also stays shut while you stand on it.
 - **You only climb in third person**, as on the game's other ladders. If you play in first person, that comes back when you step off.
 - **A shut bay is not walk-in during a fight.** Its door or hatch takes you straight aboard or out, still without a loading screen. A bay door that was already open stays open and walk-in. An open hatch shuts, unless you are on its ladder. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.
 - **Space battles and conversations bring the loading screen back** for all ship doors and cockpit prompts.
