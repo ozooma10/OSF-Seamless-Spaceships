@@ -40,7 +40,7 @@ class Scoring(unittest.TestCase):
                                            bench=self.bench))
         self.json_file("fixture.json", dict(files=[dict(sha256="save")]))
         self.json_file("session.json", dict(pid=1))
-        self.events = []
+        self.events = [dict(kind="input", name="status", data=dict(clientWidth=1920, clientHeight=1049))]
         for i, (name, index) in enumerate([("idle", 0), ("far", 0), ("approach", 0), ("near", 0), ("depart", 0),
                                            ("approach", 1), ("board", 1), ("interior", 0), ("exit", 1)]):
             start = 5000*i+500
@@ -120,14 +120,20 @@ class Scoring(unittest.TestCase):
         bench = dict(route="Ladder", session=1)
         data = dict(vk=87, holdMs=700, ok=True, released=True, keyDownAfter=False,
                     foreground=True, foregroundPid=1, pid=1)
-        events = [dict(kind="start", name="board", data=dict(round=1)),
+        events = [self.events[0], dict(kind="start", name="board", data=dict(round=1)),
                   dict(kind="input", name="key", data=data),
                   dict(kind="window", name="board", data=dict(round=1)), self.events[-1]]
         score.verify_input(events, bench)
         self.assertEqual(bench["holds"], {"board.1": 1})
         for key, invalid in (("foregroundPid", 2), ("keyDownAfter", True), ("vk", 83)):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "ladder input"):
-                score.verify_input([events[0], dict(events[1], data={**data, key: invalid}), *events[2:]], bench)
+                score.verify_input([*events[:2], dict(events[2], data={**data, key: invalid}), *events[3:]], bench)
+
+    def test_resized_client(self):
+        self.events[0]["data"]["clientWidth"] = 2560
+        self.write_events()
+        with self.assertRaisesRegex(ValueError, "Game client changed"):
+            score.score(self.path)
 
     def test_missing_release(self):
         with self.assertRaisesRegex(ValueError, "input cleanup"):

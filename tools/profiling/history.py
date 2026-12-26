@@ -70,7 +70,8 @@ def details(run, previous):
             if flag.startswith("Over 50 ms"):
                 out.append("<p>" + escape(flag) + "</p>")
     trips = int(b["rounds"])
-    out.append(f'<p>{escape(b["cpu"].strip())} · Starfield {escape(b["runtime"])} · '
+    width, height = map(int, b["clientPx"])
+    out.append(f'<p>{escape(b["cpu"].strip())} · Starfield {escape(b["runtime"])} · {width} × {height} · '
                f'{trips} round trip{"s" if trips != 1 else ""}</p>')
     for old in previous:
         try:

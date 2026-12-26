@@ -74,8 +74,14 @@ def verify_input(events, bench):
     holds = {}
     active = None
     released = False
+    client = None
     for event in events:
         kind, name, data = event["kind"], event["name"], event["data"]
+        if kind == "input" and data.get("clientWidth") and data.get("clientHeight"):
+            size = [data["clientWidth"], data["clientHeight"]]
+            if client is None and name == "status":
+                client = size
+            require(client == size, f"Game client changed from {client} to {size}")
         if kind == "start" and bench["route"] == "Ladder" and name in ("board", "exit"):
             active = (name, data["round"])
         elif kind == "window" and active:
@@ -91,7 +97,8 @@ def verify_input(events, bench):
         elif kind == "input" and name == "release":
             released = (data["ok"] and data["released"] and data["ownedHeldInputs"] == 0 and
                         data["pid"] == bench["session"])
-            bench["clientPx"] = [data["clientWidth"], data["clientHeight"]]
+            require(client and client == [data["clientWidth"], data["clientHeight"]], "Missing game client bounds")
+            bench["clientPx"] = client
     require(released, "Missing final input cleanup")
     if holds:
         bench["holds"] = {f"{name}.{i}": count for (name, i), count in holds.items()}
@@ -258,7 +265,7 @@ def score(path):
             review.append(f"Over 50 ms on #{move['id']}")
     for key, m in rows.items():
         if m["over50"]:
-            review.append(f"{key} had {m['over50']} tick gaps over 50 ms")
+            review.append(f"{key} had {m['over50']} tick gap{'s' if m['over50'] != 1 else ''} over 50 ms")
     timed = {}
     for action in ("board", "exit", "station", "return"):
         peaks = [m["tickMs"]["max"] for key, m in rows.items() if key.startswith(action + ".")]
