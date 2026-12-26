@@ -105,6 +105,9 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t Player_UpdateCrosshairPick = 102684;         // RVA 0x1A34F30
         inline constexpr std::uint64_t Prompt_PlaceOnScreen = 86172;                // RVA 0x1468DB0
 
+        // Landing ramps
+        inline constexpr std::uint64_t Spaceship_GetExteriorRefOwner = 57351;       // RVA 0x92F200
+
         // The game's own ladder climbs, which it calls traversals
         inline constexpr std::uint64_t TraversalManagerPtr = 937620;                // RVA 0x5FD9C80
         inline constexpr std::uint64_t TraversalCheckRoute = 50110;                 // RVA 0x6CC3C0
@@ -185,8 +188,11 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kUpdateLightingImageSpaceCall = 0x08D6;     // ID 99415 + 0x08D6 -> ID 127268 (ImageSpaceToSceneLighting)
         inline constexpr std::ptrdiff_t kPushLightingColorGradeCall = 0x078A;       // ID 127249 + 0x078A -> ID 127244 (PushColorGrade)
 
-        // Ladder hatches and the climb
+        // Landing ramps, and the crosshair they share with the ladder hatches
         inline constexpr std::ptrdiff_t kUpdateCrosshairPickCall = 0x02D8;          // ID 102684 + 0x02D8 -> ID 82620 (CrosshairPickData_Pick)
+        inline constexpr std::size_t    kActiGetActivateTextVtableSlot = 122;       // ID 411455 slot 122 -> ID 61094 (ActiGetActivateText)
+
+        // Ladder hatches and the climb
         inline constexpr std::ptrdiff_t kPlacePromptToScreenCall = 0x03B6;          // ID 86172 + 0x03B6 -> ID 91184 (WorldToScreen)
         inline constexpr std::ptrdiff_t kCheckRouteDataCall = 0x0318;               // ID 50110 + 0x0318 -> ID 50111 (TraversalCheckRouteData)
         inline constexpr std::ptrdiff_t kPlaceCameraKeepClearCall = 0x03BF;         // ID 113493 + 0x03BF -> ID 113497 (ThirdPersonKeepClear)
@@ -372,6 +378,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] RE::Setting* FindPapyrusPostLoadUpdateSetting() noexcept;
     // Whether a teleport waits, for up to 6 s, until the navigation data around the player has been built again.
     [[nodiscard]] RE::Setting* FindNavMeshWaitSetting() noexcept;
+    // How many metres away the crosshair still finds something to use.
+    [[nodiscard]] RE::Setting* FindCrosshairReachSetting() noexcept;
     [[nodiscard]] std::uint8_t ReadGlobalSkipLoadingScreen() noexcept;
     void                       WriteGlobalSkipLoadingScreen(std::uint8_t value) noexcept;
     [[nodiscard]] std::uint8_t ReadGlobalLoadingScreenActive() noexcept;
@@ -481,6 +489,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] std::uint32_t                    LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept;
     // The ship or starstation that the cell is part of, which includes kSpaceshipDungeon
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetShipOfCell(const RE::TESObjectCELL* cell) noexcept;
+    // The ship that a ramp, engine or other part outside belongs to. Null for anything else.
+    [[nodiscard]] RE::TESObjectREFR*               GetShipOfOutsidePart(const RE::TESObjectREFR& part) noexcept;
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool                             IsPlayerInSpaceCombatSafe() noexcept;
     // The game says no as soon as a ship starts to take off, before it has moved. True without a ship.

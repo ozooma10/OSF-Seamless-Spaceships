@@ -611,51 +611,7 @@ namespace OSF::Seamless::LadderHatch
             return true;
         }
 
-        // ---- Prompt and crosshair ----
-
-        struct LookedAtHatch
-        {
-            std::uint32_t handle;
-            bool          hasPrompt;
-        };
-
-        // The open hatch on the player's side.
-        [[nodiscard]] std::optional<LookedAtHatch> LookAtOpenHatch(
-            const RE::PlayerCharacter& player, const RE::NiPoint3& viewPos, const RE::NiPoint3& viewDir)
-        {
-            const auto view = GetView();
-            if (!view || !view->isReady) {
-                return std::nullopt;
-            }
-            const bool isInside = IsInside(view->pair, player);
-            return LookedAtHatch{
-                .handle = isInside ? view->pair.insideHandle : view->pair.outsideHandle,
-                .hasPrompt = IsLookingAtLadder(view->shaft, ToVec3(player.GetPosition()), isInside, ToVec3(viewPos), ToVec3(viewDir))
-            };
-        }
-
-        // The lid is out of the way, so the open hatch is used by looking at its ladder instead.
-        struct CrosshairPick
-        {
-            static void Modified(Engine::CrosshairPickView* pick, void* world, const RE::NiPoint3* viewPos, const RE::NiPoint3* viewDir,
-                std::uint32_t layer, bool isScanner)
-            {
-                Original(pick, world, viewPos, viewDir, layer, isScanner);
-                const auto* const player = RE::PlayerCharacter::GetSingleton();
-                const auto        hatch = isScanner || !player ? std::nullopt : LookAtOpenHatch(*player, *viewPos, *viewDir);
-                if (!hatch) {
-                    return;
-                }
-                const RE::BSAutoWriteLock lock{ pick->lock };
-                if (pick->pickedHandle == 0u && hatch->hasPrompt) {
-                    pick->pickedHandle = hatch->handle;
-                } else if (pick->pickedHandle == hatch->handle && !hatch->hasPrompt) {
-                    pick->pickedHandle = 0u;
-                }
-            }
-
-            static inline REL::THook Original{ REL::ID(Engine::IDs::Player_UpdateCrosshairPick), Engine::Offsets::kUpdateCrosshairPickCall, Modified };
-        };
+        // ---- Prompt ----
 
         // Works out where on the screen a prompt goes. Behind the camera, where the depth (z) is not above 0, there is none.
         struct PromptToScreen
@@ -681,7 +637,21 @@ namespace OSF::Seamless::LadderHatch
 
     bool AreHooksInstalled()
     {
-        return Engine::AreInstalled<CrosshairPick, PromptToScreen>();
+        return Engine::AreInstalled<PromptToScreen>();
+    }
+
+    std::optional<LookedAtHatch> LookAtOpenHatch(
+        const RE::PlayerCharacter& player, const RE::NiPoint3& viewPos, const RE::NiPoint3& viewDir)
+    {
+        const auto view = GetView();
+        if (!view || !view->isReady) {
+            return std::nullopt;
+        }
+        const bool isInside = IsInside(view->pair, player);
+        return LookedAtHatch{
+            .handle = isInside ? view->pair.insideHandle : view->pair.outsideHandle,
+            .hasPrompt = IsLookingAtLadder(view->shaft, ToVec3(player.GetPosition()), isInside, ToVec3(viewPos), ToVec3(viewDir))
+        };
     }
 
     bool Holds(std::uint32_t doorId)

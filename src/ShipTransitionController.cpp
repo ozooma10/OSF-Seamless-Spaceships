@@ -3,9 +3,11 @@
 #include "ArrivalWaits.h"
 #include "CompanionArrival.h"
 #include "Config.h"
+#include "Crosshair.h"
 #include "DockedHatch.h"
 #include "LadderClimb.h"
 #include "LadderHatch.h"
+#include "LandingRamp.h"
 #include "LightingBlend.h"
 #include "OSF/LocomotionAPI.h"
 #include "ShipSubSceneManager.h"
@@ -240,7 +242,8 @@ namespace OSF::Seamless
         // SFSE::Init has already put them in. They only work together, so it is all of them or none.
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
-            !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled()) {
+            !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !LandingRamp::AreHooksInstalled() ||
+            !Crosshair::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;
@@ -251,6 +254,7 @@ namespace OSF::Seamless
 
     void ShipTransitionController::OnDataLoaded()
     {
+        LandingRamp::OnDataLoaded();
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
         }
@@ -359,6 +363,7 @@ namespace OSF::Seamless
         CompanionArrival::Forget();
         DockedHatch::Forget();
         LadderHatch::Forget();
+        LandingRamp::Forget();
         ShipSubSceneManager::GetSingleton().OnWorldTeardown(nowMs, reason ? reason : "reset");
     }
 
@@ -547,6 +552,7 @@ namespace OSF::Seamless
         ServiceArrivalDoor(nowMs);
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
+        LandingRamp::OnFrame(nowMs);
         if (auto* const hatch = DockedHatch::OnFrame(nowMs)) {
             GoThroughDoor(Engine::GetDoorOpenCloseForm(hatch), hatch, RE::PlayerCharacter::GetSingleton(), false);
         }

@@ -33,6 +33,15 @@ namespace OSF::Seamless
         return state == DoorOpenState::kOpening || state == DoorOpenState::kClosing;
     }
 
+    // Which way the game sends a door or a landing ramp that somebody uses.
+    [[nodiscard]] constexpr bool OpensWhenUsed(DoorOpenState state) noexcept
+    {
+        return state == DoorOpenState::kClosed || state == DoorOpenState::kClosing;
+    }
+
+    // Whether the view passes within radius of a spot, up to reach metres from the camera.
+    [[nodiscard]] bool IsViewNear(Vec3 viewPos, Vec3 viewDir, Vec3 spot, float radiusMeters, float reachMeters) noexcept;
+
     // The way through a door leads along this axis of its own.
     enum class DoorThinAxis : std::uint8_t
     {

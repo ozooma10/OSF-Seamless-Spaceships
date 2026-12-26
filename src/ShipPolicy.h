@@ -68,6 +68,7 @@ namespace OSF::Seamless
         bool horizontalBayWalkThrough{ true };
         bool ladderHatchClimb{ true };
         bool keepBayOpenWhileNearShip{ true };
+        bool landingRampPrompt{ true };
     };
 
     // The physical memory that has to be free before a ship interior is loaded ahead.

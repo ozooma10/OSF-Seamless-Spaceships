@@ -21,6 +21,7 @@ void TestConfigParsing()
         "bHorizontalBayWalkThrough = 0\n"
         "bLadderHatchClimb = 0\n"
         "bKeepBayOpenWhileNearShip = 0\n"
+        "bLandingRampPrompt = 0\n"
     };
 
     RuntimeConfig cfg{};
@@ -35,6 +36,7 @@ void TestConfigParsing()
     CHECK(!cfg.ship.horizontalBayWalkThrough);
     CHECK(!cfg.ship.ladderHatchClimb);
     CHECK(!cfg.ship.keepBayOpenWhileNearShip);
+    CHECK(!cfg.ship.landingRampPrompt);
 
     // Anything that is not a yes or no leaves the default
     {
@@ -67,4 +69,5 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
     CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
     CHECK(fromIni.ship.keepBayOpenWhileNearShip == defaults.ship.keepBayOpenWhileNearShip);
+    CHECK(fromIni.ship.landingRampPrompt == defaults.ship.landingRampPrompt);
 }

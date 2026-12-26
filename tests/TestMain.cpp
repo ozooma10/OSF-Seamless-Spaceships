@@ -19,6 +19,7 @@ int main()
     TestArrivalDoorAutoCloseAndCameraTransform();
     TestCompanionEntrance();
     TestShipDoorAnimGraphRedirect();
+    TestLandingRampUse();
 
     TestHatchShaft();
     TestOpenHatch();

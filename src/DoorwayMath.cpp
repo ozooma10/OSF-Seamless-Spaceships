@@ -514,6 +514,18 @@ namespace OSF::Seamless
         };
     }
 
+    bool IsViewNear(Vec3 viewPos, Vec3 viewDir, Vec3 spot, float radiusMeters, float reachMeters) noexcept
+    {
+        const float length = std::hypot(viewDir.x, viewDir.y, viewDir.z);
+        if (!IsFiniteVec3(viewPos) || !IsFiniteVec3(spot) || !std::isfinite(length) || length < 1.0e-3f) {
+            return false;
+        }
+        const Vec3  toSpot{ spot.x - viewPos.x, spot.y - viewPos.y, spot.z - viewPos.z };
+        const float along = (toSpot.x * viewDir.x + toSpot.y * viewDir.y + toSpot.z * viewDir.z) / length;
+        const float nearest = std::clamp(along, 0.0f, reachMeters) / length;
+        return std::hypot(toSpot.x - viewDir.x * nearest, toSpot.y - viewDir.y * nearest, toSpot.z - viewDir.z * nearest) <= radiusMeters;
+    }
+
     const char* ResolveRedirectedShipDoorGraphPath(const char* path) noexcept
     {
         if (!path || path[0] == '\0') {
