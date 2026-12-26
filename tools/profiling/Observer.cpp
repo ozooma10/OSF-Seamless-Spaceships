@@ -57,32 +57,42 @@ namespace
         return false;
     }
 
+    // A permanent task runs several times per frame. Coalesce as in the
+    // plugin and timestamp only work actually executed in the game drain.
+    std::atomic<bool> g_pending{ false };
+    using Queue = RE::BSService::TaskQueue;
+
     void Observe() noexcept
     {
-        Bench::Record({ Bench::Now(), 0, Bench::Kind::kTick });
-        auto& request = Bench::g_capture->request;
-        if (InterlockedCompareExchange(&request, 2, 1) != 1) {
-            return;
-        }
-        using Queue = RE::BSService::TaskQueue;
         auto* const queue = Queue::GetSingleton();
-        if (!queue || !Queue::IsQueueEnabled() || Queue::GetDrainOwnerThreadID() == GetCurrentThreadId()) {
-            InterlockedExchange(&request, -1);
+        if (!queue || !Queue::IsQueueEnabled() || Queue::GetDrainOwnerThreadID() == GetCurrentThreadId() ||
+            g_pending.exchange(true)) {
             return;
         }
         try {
             queue->AddTask([]() noexcept {
+                struct Reset
+                {
+                    ~Reset() { g_pending = false; }
+                } reset;
+                if (Queue::GetDrainOwnerThreadID() != GetCurrentThreadId()) {
+                    return;
+                }
+                Bench::Record({ Bench::Now(), 0, Bench::Kind::kTick });
                 auto& capture = *Bench::g_capture;
+                if (InterlockedCompareExchange(&capture.request, 2, 1) != 1) {
+                    return;
+                }
                 try {
-                    const bool found = Queue::GetDrainOwnerThreadID() == GetCurrentThreadId() && FindBay(capture);
-                    InterlockedExchange(&capture.request, found ? 3 : -1);
+                    InterlockedExchange(&capture.request, FindBay(capture) ? 3 : -1);
                 } catch (const std::exception& error) {
                     REX::ERROR("[Bench] Bay lookup failed: {}", error.what());
                     InterlockedExchange(&capture.request, -2);
                 }
             });
         } catch (const std::bad_alloc&) {
-            InterlockedExchange(&request, -2);
+            InterlockedExchange(&Bench::g_capture->request, -2);
+            g_pending = false;
         }
     }
 }
@@ -93,10 +103,12 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     if (!Bench::Start(L"ShipObserver")) {
         return false;
     }
-    const auto* tasks = SFSE::GetTaskInterface();
-    if (!tasks) {
-        return false;
-    }
-    tasks->AddPermanentTask(Observe);
-    return true;
+    const auto* messaging = SFSE::GetMessagingInterface();
+    return messaging && messaging->RegisterListener([](SFSE::MessagingInterface::Message* message) {
+        if (message && message->type == SFSE::MessagingInterface::kPostPostDataLoad) {
+            if (const auto* tasks = SFSE::GetTaskInterface()) {
+                tasks->AddPermanentTask(Observe);
+            }
+        }
+    });
 }

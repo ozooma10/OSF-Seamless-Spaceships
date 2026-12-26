@@ -1050,6 +1050,9 @@ namespace OSF::Seamless
 
     bool ShipTransitionController::IsInMenuOrLoading() const
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope menuTime{ Bench::Kind::kMenu };
+#endif
         const auto* const main = RE::Main::GetSingleton();
         const auto* const ui = RE::UI::GetSingleton();
         return !main || main->quitGame || main->resetGame || main->isGameMenuPaused ||
@@ -1060,6 +1063,9 @@ namespace OSF::Seamless
 
     void ShipTransitionController::ServiceDeferredTravelAutosave(double nowMs)
     {
+#ifdef OSF_SHIP_PROFILE
+        const Bench::Scope saveTime{ Bench::Kind::kAutosave };
+#endif
         const auto* const player = RE::PlayerCharacter::GetSingleton();
         const bool        inMenuOrLoading = IsInMenuOrLoading();
         const bool        playerDead = (!player || player->IsDead());

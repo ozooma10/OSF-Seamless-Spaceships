@@ -6,7 +6,8 @@ namespace Bench
 {
     enum class Kind : std::uint32_t
     {
-        kTick, kFrame, kWalk, kArrival, kScene, kApproach, kLandedScan, kDockedScan, kHull, kOpen, kTimer
+        kTick, kFrame, kWalk, kArrival, kScene, kApproach, kLandedScan, kDockedScan, kHull, kOpen, kTimer,
+        kAutosave, kMenu
     };
 
     struct Event
