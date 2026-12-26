@@ -972,8 +972,9 @@ namespace OSF::Seamless
             armed = false;
         }
 
-        // Expire stale deferred exit detach (> 4 s). The exit itself may still be waiting for a message box to close.
-        if (!armed) {
+        // Expire stale deferred exit detach (> 4 s). The exit itself may still be waiting for a message box to close. The game
+        // can also run this in the middle of the move, which is no longer armed then.
+        if (!armed && !ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
             std::scoped_lock lock{ m_managedMutex };
             if (m_deferExitDetachActive && (nowMs - m_deferExitDetachArmedMs) > 4000.0) {
                 ClearDeferExitTrackingLocked();
