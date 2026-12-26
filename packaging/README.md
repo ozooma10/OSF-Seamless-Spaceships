@@ -53,18 +53,16 @@ fade or speed up the moment somebody goes through a door, because that moment is
 
 ## Before publishing
 
-1. **The ladder climb has to work in the release build.** The page describes it, and on 2026-12-26 it was still being built. To
-   release without it:
+1. **The ladder climb has to work in the release build.** The page describes it, and nobody has played it in this mod yet. To
+   release without it, set `bLadderHatchClimb` to 0 and change the page:
    - Summary: replace "climb the ladder hatch" with "go up through the ladder hatch".
    - What changes: replace the "Ladder bays" text with "The hatch takes you aboard at once."
    - Your landing bay: replace "Climb the ladder. As on [...] third person." with "The hatch takes you aboard at once."
    - What still loads and Settings: take out "or climb" and "or climbing". In "Companions", take out "or climb".
-2. `tools/package-release.ps1` packs only the DLL, the INI and the texts. The climb also needs `assets/Meshes` and
-   `assets/Geometries`.
-3. Those are loose files. Try the archive on a setup that does not load loose files, and see what an open hatch looks like there.
-4. The archive has no notices for spdlog and CommonLibSSE. OSF Locomotion ships them in `packaging/licenses`.
-5. Bring the repository's `README.md` in line. It says that ladder bays are not climbed.
-6. Install, update and remove the mod in the middle of a save once, because the page says that this is safe.
-7. Try it together with a seamless take-off or landing mod. People will ask, and the page says nothing about it yet.
-8. Make the GitHub repository public, because the page links to it.
-9. Upload the pictures and replace every `{{...}}` in `nexus-page.bbcode`.
+2. The models in `Meshes` and `Geometries` are loose files. Try the archive on a setup that does not load loose files, and see
+   what an open hatch looks like there.
+3. The archive has no notices for spdlog and CommonLibSSE. OSF Locomotion ships them in `packaging/licenses`.
+4. Install, update and remove the mod in the middle of a save once, because the page says that this is safe.
+5. Try it together with a seamless take-off or landing mod. People will ask, and the page says nothing about it yet.
+6. Make the GitHub repository public, because the page links to it.
+7. Upload the pictures and replace every `{{...}}` in `nexus-page.bbcode`.

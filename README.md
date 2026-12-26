@@ -6,17 +6,19 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 
 - **Landed ships:** board and leave with no fade and no loading screen, whether the ship is yours or not. The same goes for the ways straight to and from the cockpit.
 - **Walk-in landing bays** (Taiyo Ship Bed 200 and Stroud-Eklund Stability Pro): the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
+- **Ladder bays** (Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4): the hatch opens and you climb the ladder with the game's own animations, up or down. You can also boost up or drop through the open hatch.
 - **Docked ships and starstations:** go through the airlock, or from cockpit to cockpit, with no loading screen.
-- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at ladder hatches and airlocks. Loading them earlier would start their boarding encounter before you are aboard.
+- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
 ## Limits
 
-- **Ladder bays are not walk-in.** Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4 bays take you aboard or out at once, without a climb. So do airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, and bay doors the mod does not know.
-- **A shut bay is not walk-in during a fight.** Its door opens and takes you straight aboard or out, still without a loading screen. A bay that was already open stays open and walk-in. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.
+- **Some doors take you aboard or out at once**, without a walk or a climb: airlocks, the cockpit prompts, walk-in bays with a docking door on the inside, bay doors the mod does not know, and ladder hatches when the game cannot start the climb.
+- **You only climb in third person**, as on the game's other ladders. If you play in first person, that comes back when you step off.
+- **A shut bay is not walk-in during a fight.** Its door or hatch takes you straight aboard or out, still without a loading screen. A bay door that was already open stays open and walk-in. An open hatch shuts, unless you are on its ladder. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.
 - **Space battles and conversations bring the loading screen back** for all ship doors and cockpit prompts.
 - **Doors inside a starstation keep their loading screen.** So do the airlocks of some quest ships and stations, such as the UC Vigilance, the Siren of the Stars and SY-920. The game unloads space when you enter those and loads it again when you leave.
-- **Walking in needs 1 GB of free memory** while the ship is not loaded yet. With less, a walk-in bay takes you aboard at once, still without a loading screen.
+- **Walking or climbing in needs 1 GB of free memory** while the ship is not loaded yet. With less, the bay takes you aboard at once, still without a loading screen.
 - **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.
 
 ## Requirements
@@ -25,7 +27,15 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - [SFSE](https://www.nexusmods.com/starfield/mods/106)
 - Address Library for SFSE Plugins with `versionlib-1-16-244-0.bin`
 
-Install it with a mod manager, or copy the `SFSE` folder into `Data`.
+Install it with a mod manager, or copy the `SFSE`, `Meshes` and `Geometries` folders into `Data`.
+
+The game has to load loose files, or part of the ladder and the walls around it are missing while a hatch is open. Mod Organizer 2 can see to that by itself ("Automatic Archive Invalidation" in the profile). Otherwise put this into `Documents\My Games\Starfield\StarfieldCustom.ini`:
+
+```ini
+[Archive]
+bInvalidateOlderFiles=1
+sResourceDataDirsFinal=
+```
 
 ## Settings
 
@@ -43,7 +53,7 @@ xmake test -v
 python tools/audit-hygiene.py
 ```
 
-If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin there.
+If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
 
 ## License
 
