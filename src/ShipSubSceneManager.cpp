@@ -800,12 +800,9 @@ namespace OSF::Seamless
         ArmTransition(direction, Engine::NowMs());
     }
 
-    bool ShipSubSceneManager::IsScopedDockedCockpitActive(
-        std::uint32_t& outDoorId,
-        bool&          outPreserveAutosave) const noexcept
+    bool ShipSubSceneManager::IsScopedDockedCockpitActive(std::uint32_t& outDoorId) const noexcept
     {
         outDoorId = m_scopedDockedCockpitDoorId;
-        outPreserveAutosave = m_scopedDockedCockpitPreserveAutosave;
         return m_scopedDockedCockpitActive;
     }
 
@@ -1388,52 +1385,8 @@ namespace OSF::Seamless
                 auto&       self = GetSingleton();
                 const auto& cfg = ConfigManager::GetSingleton().Get();
 
-                struct ScopedFlagGuard
-                {
-                    ShipSubSceneManager&                  mgr;
-                    RE::DoorTeleportData*                 teleport{ nullptr };
-                    decltype(RE::DoorTeleportData::flags) origFlags{};
-                    bool                                  injected{ false };
-                    bool                                  prevActive{ false };
-                    std::uint32_t                         prevDoorId{ 0 };
-                    bool                                  prevAutosave{ true };
-
-                    ScopedFlagGuard(
-                        ShipSubSceneManager&  mgrRef,
-                        RE::DoorTeleportData* teleportData,
-                        bool                  inject,
-                        std::uint32_t         doorId,
-                        bool                  preserveAutosave) noexcept
-                        : mgr(mgrRef)
-                        , teleport(teleportData)
-                        , injected(inject && teleportData != nullptr)
-                        , prevActive(mgrRef.m_scopedDockedCockpitActive)
-                        , prevDoorId(mgrRef.m_scopedDockedCockpitDoorId)
-                        , prevAutosave(mgrRef.m_scopedDockedCockpitPreserveAutosave)
-                    {
-                        if (injected) {
-                            origFlags = teleport->flags;
-                            teleport->flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
-                            mgr.m_scopedDockedCockpitActive = true;
-                            mgr.m_scopedDockedCockpitDoorId = doorId;
-                            mgr.m_scopedDockedCockpitPreserveAutosave = preserveAutosave;
-                        }
-                    }
-
-                    ~ScopedFlagGuard() noexcept
-                    {
-                        if (injected) {
-                            teleport->flags = origFlags;
-                            mgr.m_scopedDockedCockpitActive = prevActive;
-                            mgr.m_scopedDockedCockpitDoorId = prevDoorId;
-                            mgr.m_scopedDockedCockpitPreserveAutosave = prevAutosave;
-                        }
-                    }
-                };
-
                 RE::DoorTeleportData* teleport = nullptr;
                 std::uint32_t         doorId = 0u;
-                bool                  inject = false;
 
                 if (cfg.enabled && doorRefHandle != 0u) {
                     if (auto doorRef = Engine::ResolveLinkedDoor(doorRefHandle); doorRef) {
@@ -1445,7 +1398,6 @@ namespace OSF::Seamless
                             if (ctx.result.eligible) {
                                 teleport = info.teleportData;
                                 doorId = info.doorFormId;
-                                inject = true;
                                 self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
                                 REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
                                     doorId, ctx.destShipFormId, ctx.destCellFormId);
@@ -1456,8 +1408,19 @@ namespace OSF::Seamless
                     }
                 }
 
-                ScopedFlagGuard guard{ self, teleport, inject, doorId, cfg.preserveTravelAutosave };
+                if (!teleport) {
+                    Original(baseDoor, doorRefHandle);
+                    return;
+                }
+
+                const auto flagsBefore = teleport->flags;
+                teleport->flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
+                self.m_scopedDockedCockpitActive = true;
+                self.m_scopedDockedCockpitDoorId = doorId;
                 Original(baseDoor, doorRefHandle);
+                teleport->flags = flagsBefore;
+                self.m_scopedDockedCockpitActive = false;
+                self.m_scopedDockedCockpitDoorId = 0u;
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::TakeoffMenu_BoardDocked), Engine::Offsets::kDockedBoardDoorTeleportCall, Modified };

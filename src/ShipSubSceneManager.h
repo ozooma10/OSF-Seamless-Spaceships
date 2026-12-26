@@ -75,7 +75,7 @@ namespace OSF::Seamless
         void                                  ArmTransition(ShipTransitionDirection direction, double nowMs) noexcept;
         [[nodiscard]] ShipTransitionDirection TakeArmedTransition() noexcept;
         void                                  DisarmTransition() noexcept;
-        [[nodiscard]] bool                    IsScopedDockedCockpitActive(std::uint32_t& outDoorId, bool& outPreserveAutosave) const noexcept;
+        [[nodiscard]] bool                    IsScopedDockedCockpitActive(std::uint32_t& outDoorId) const noexcept;
         void                                  OnPositionPlayerCompleted(
             double nowMs,
             bool   wasSeamlessShip,
@@ -151,7 +151,6 @@ namespace OSF::Seamless
         // Game-thread scoped handoff from the docked boarding hook to the controller's SwapTeleportRequest hook
         bool          m_scopedDockedCockpitActive{ false };
         std::uint32_t m_scopedDockedCockpitDoorId{ 0 };
-        bool          m_scopedDockedCockpitPreserveAutosave{ true };
 
         std::atomic<ShipTransitionDirection> m_armedDirection{ ShipTransitionDirection::kNone };
         std::atomic<double>                  m_armedMs{ 0.0 };

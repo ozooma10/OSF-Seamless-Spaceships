@@ -1301,13 +1301,10 @@ namespace OSF::Seamless
 
                 if (localReq) {
                     std::uint32_t scopedDockedDoorId = 0u;
-                    bool          scopedDockedAutosave = true;
-                    const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(
-                        scopedDockedDoorId, scopedDockedAutosave);
-                    const bool anyScopedNoFade = ctrl.m_inScopedNoFadeActivation || scopedDocked;
-                    const bool anyPreserveAutosave = ctrl.m_inScopedNoFadeActivation ? ctrl.m_scopedPreserveAutosave : scopedDockedAutosave;
+                    const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(scopedDockedDoorId);
+                    const bool    anyScopedNoFade = ctrl.m_inScopedNoFadeActivation || scopedDocked;
 
-                    if (anyScopedNoFade && anyPreserveAutosave &&
+                    if (anyScopedNoFade && ConfigManager::GetSingleton().Get().preserveTravelAutosave &&
                         localReq->skipLoadingScreen != 0u && localReq->allowTravelAutosave == 0u) {
                         localReq->allowTravelAutosave = 1u;
                     }
@@ -1582,40 +1579,24 @@ namespace OSF::Seamless
             {
                 auto& ctrl = GetSingleton();
 
-                // ScopedSyncShipPackInGuard: temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
+                // Temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
                 // for seamless SpaceshipInterior boarding so native synchronous PackIn hydration completes before
                 // PositionPlayer seats the player in the pilot chair ([R] Cockpit) or renders hab interiors.
-                struct ScopedSyncShipPackInGuard
-                {
-                    ShipTransitionController& ctrlRef;
-                    bool                      active{ false };
-
-                    ScopedSyncShipPackInGuard(ShipTransitionController& c, bool enable) noexcept
-                        : ctrlRef(c)
-                        , active(enable && Engine::ReadGlobalLoadingScreenActive() == 0u)
-                    {
-                        if (active) {
-                            ctrlRef.m_syncShipPackInActive.store(true, std::memory_order_release);
-                            Engine::WriteGlobalLoadingScreenActive(1u);
-                        }
-                    }
-
-                    ~ScopedSyncShipPackInGuard() noexcept
-                    {
-                        if (active) {
-                            Engine::WriteGlobalLoadingScreenActive(0u);
-                            ctrlRef.m_syncShipPackInActive.store(false, std::memory_order_release);
-                        }
-                    }
-                };
-
                 const bool syncShipPackIn =
                     ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire) &&
                     cell != nullptr &&
-                    Engine::ClassifyInteriorCell(cell) == InteriorCellKind::kSpaceshipInterior;
+                    Engine::ClassifyInteriorCell(cell) == InteriorCellKind::kSpaceshipInterior &&
+                    Engine::ReadGlobalLoadingScreenActive() == 0u;
 
-                ScopedSyncShipPackInGuard syncGuard{ ctrl, syncShipPackIn };
+                if (syncShipPackIn) {
+                    ctrl.m_syncShipPackInActive.store(true, std::memory_order_release);
+                    Engine::WriteGlobalLoadingScreenActive(1u);
+                }
                 Original(tes, cell, pos, flag);
+                if (syncShipPackIn) {
+                    Engine::WriteGlobalLoadingScreenActive(0u);
+                    ctrl.m_syncShipPackInActive.store(false, std::memory_order_release);
+                }
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntSwitchCellCall, Modified };
@@ -1818,8 +1799,7 @@ namespace OSF::Seamless
             return;
         }
 
-        const auto& cfg = ConfigManager::GetSingleton().Get();
-        const auto  eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
+        const auto eval = ShipSubSceneManager::GetSingleton().EvaluateDoorTransition(info, player);
         if (!eval.isShipCandidate || !eval.eligible) {
             if (eval.isShipCandidate) {
                 REX::INFO("[Ship] Door REJECT dir={} door=0x{:08X} reason={}",
@@ -1829,36 +1809,18 @@ namespace OSF::Seamless
             return;
         }
 
-        struct ScopedNoFadeFlag
-        {
-            ShipTransitionController&             ctrlRef;
-            RE::DoorTeleportData&                 teleport;
-            decltype(RE::DoorTeleportData::flags) origFlags;
-
-            ScopedNoFadeFlag(ShipTransitionController& c, RE::DoorTeleportData& teleportData, bool preserveAutosave) noexcept
-                : ctrlRef(c)
-                , teleport(teleportData)
-                , origFlags(teleportData.flags)
-            {
-                teleport.flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
-                ctrlRef.m_inScopedNoFadeActivation = true;
-                ctrlRef.m_scopedPreserveAutosave = preserveAutosave;
-            }
-
-            ~ScopedNoFadeFlag() noexcept
-            {
-                teleport.flags = origFlags;
-                ctrlRef.m_inScopedNoFadeActivation = false;
-            }
-        };
-
         ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
         REX::INFO("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
             ToString(eval.direction), doorRef->GetFormID(), walkThroughCommit);
 
-        ScopedNoFadeFlag noFadeGuard{ *this, *info.teleportData, cfg.preserveTravelAutosave };
+        auto&      teleport = *info.teleportData;
+        const auto flagsBefore = teleport.flags;
+        teleport.flags.set(RE::DoorTeleportData::Flag::kNoLoadScreen);
+        m_inScopedNoFadeActivation = true;
         Hooks::DoorHandleOpen::Original(self, doorRef, player);
+        teleport.flags = flagsBefore;
+        m_inScopedNoFadeActivation = false;
     }
 
     bool ShipTransitionController::HandlePositionPlayer(

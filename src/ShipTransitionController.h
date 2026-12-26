@@ -182,7 +182,6 @@ namespace OSF::Seamless
 
         // Scoped HandleOpen -> SwapTeleportRequest flags (game thread only)
         bool          m_inScopedNoFadeActivation{ false };
-        bool          m_scopedPreserveAutosave{ true };
         std::uint32_t m_swappedDoorFormId{ 0 };
         bool          m_swappedSkipLoading{ false };
 
