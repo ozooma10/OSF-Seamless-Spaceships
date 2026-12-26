@@ -301,6 +301,23 @@ void TestHatchDeparture()
         CHECK(Near(stuckTrip.gaveUpSec - stuckTrip.switchedSec, 3.0f, 0.05f));
     }
 
+    // Somebody on the ladder has all the time they want. The switch comes as soon as they are up, or after they were refused.
+    {
+        HatchDeparture hatch{ HatchLidMotion{} };
+        hatch.SetClimbing(true);
+        const auto climbing = travel(hatch, 0.5f);
+        CHECK(climbing.switchedSec < 0.0f && climbing.gaveUpSec < 0.0f);
+        CHECK(hatch.Lid().IsOpen());
+        hatch.SetClimbing(false);
+        CHECK(hatch.Advance(kFrameSec) == Step::kSwitch);
+
+        HatchDeparture refused{ HatchLidMotion{} };
+        refused.SetClimbing(true);
+        (void)travel(refused, 0.0f, 0.5f);
+        refused.SetClimbing(false);
+        CHECK(Near(travel(refused, 0.0f, 2.0f).switchedSec, 0.48f, 0.06f));  // once the lid is out of the way
+    }
+
     // Back through a hatch that is still closing: the lid turns around where it is.
     {
         HatchLidMotion closing;

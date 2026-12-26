@@ -553,8 +553,11 @@ namespace OSF::Seamless
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
         LandingRamp::OnFrame(nowMs);
-        if (auto* const hatch = DockedHatch::OnFrame(nowMs)) {
+        const auto dockingHatch = DockedHatch::OnFrame(nowMs);
+        if (auto* const hatch = dockingHatch.goThrough) {
             GoThroughDoor(Engine::GetDoorOpenCloseForm(hatch), hatch, RE::PlayerCharacter::GetSingleton(), false);
+        } else if (dockingHatch.shut) {
+            ShutHeldDoor(dockingHatch.shut, false, true);
         }
         ShowArrivalDoorOnceOpen();
         ServiceDeferredTravelAutosave(nowMs);

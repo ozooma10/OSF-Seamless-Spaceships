@@ -167,6 +167,20 @@ void TestOpenHatch()
         CHECK(isClear(0.0f, 1.6f));
     }
 
+    // Nobody is pulled through a ladder that stands free, whichever way the hatch is turned
+    for (const float yaw : { 0.0f, 1.5708f, 4.0f }) {
+        const Vec3 hatch{ 12.0f, -30.0f, 4.0f };
+        const auto isInFront = [&](float right, float ahead) { return IsInFrontOfLadder(hatch, yaw, PlaceFrom(hatch, yaw, { right, ahead, 0.0f })); };
+        CHECK(isInFront(0.0f, 0.0f));
+        CHECK(isInFront(0.0f, -1.2f));  // where the game puts whoever arrives
+        CHECK(isInFront(1.5f, 0.2f));
+        CHECK(!isInFront(0.0f, 0.6f));
+        CHECK(!isInFront(0.0f, 1.6f));
+        CHECK(!isInFront(-1.5f, 1.0f));
+        CHECK(IsClearOfLadder(hatch, yaw, hatch));
+        CHECK(!IsClearOfLadder(hatch, yaw, PlaceFrom(hatch, yaw, { 0.0f, 0.4f, 0.0f })));
+    }
+
     // Turning the hatch's collision leaves the ladder where it is and takes the lid off the opening
     {
         // A hatch turned 90 degrees somewhere in the bay: its x axis is -Y, its y axis +X

@@ -62,7 +62,7 @@ namespace OSF::Seamless
     };
 
     // A docking hatch between E and the switch to the other side. The game is ready as soon as its own clip has unlatched the
-    // lid. The switch then waits until the lid is out of the way.
+    // lid. The switch then waits until the lid is out of the way, and until the player is up the ladder if there is one.
     class HatchDeparture
     {
     public:
@@ -77,6 +77,8 @@ namespace OSF::Seamless
         explicit HatchDeparture(const HatchLidMotion& lid) noexcept;
 
         void                                SetGameReady() noexcept { m_isGameReady = true; }
+        // They may take as long as they like.
+        void                                SetClimbing(bool isClimbing) noexcept { m_isClimbing = isClimbing; }
         [[nodiscard]] Step                  Advance(float dtSec) noexcept;
         [[nodiscard]] bool                  IsSwitching() const noexcept { return m_isSwitching; }
         [[nodiscard]] const HatchLidMotion& Lid() const noexcept { return m_lid; }
@@ -85,6 +87,7 @@ namespace OSF::Seamless
         HatchLidMotion m_lid;
         float          m_waitedSec{ 0.0f };
         bool           m_isGameReady{ false };
+        bool           m_isClimbing{ false };
         bool           m_isSwitching{ false };
     };
 }

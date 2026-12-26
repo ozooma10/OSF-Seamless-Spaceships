@@ -174,6 +174,10 @@ namespace OSF::Seamless
     HatchDeparture::Step HatchDeparture::Advance(float dtSec) noexcept
     {
         m_lid.Advance(dtSec);
+        if (m_isClimbing) {
+            m_waitedSec = 0.0f;
+            return Step::kWait;
+        }
         m_waitedSec += dtSec;
         if (!m_isSwitching && m_isGameReady && m_lid.WillBeOpenBy(kOutOfTheWayMeters, 0.0f)) {
             m_isSwitching = true;
