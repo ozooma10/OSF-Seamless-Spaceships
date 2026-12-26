@@ -1003,12 +1003,16 @@ namespace OSF::Seamless
             m_pendingUnloads.clear();
             return;
         }
+        // Nobody goes anywhere while the game is paused. Saving, loading and the ship builder unload the ship by themselves.
+        if (main->isGameMenuPaused) {
+            return;
+        }
         if (ui && ui->IsMenuOpen("LoadingMenu") &&
             ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
             return;
         }
 
-        bool blockingUi = (main->isGameMenuPaused || Engine::ReadGlobalLoadingScreenActive() != 0u);
+        bool blockingUi = Engine::ReadGlobalLoadingScreenActive() != 0u;
         if (ui) {
             blockingUi = blockingUi ||
                          ui->IsMenuOpen("SpaceshipEditorMenu") ||
