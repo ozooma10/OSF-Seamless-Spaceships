@@ -1514,7 +1514,7 @@ namespace OSF::Seamless
                                          localReq->sourceDoorRef->GetFormID() == crossing->doorAFormId)) {
                             localReq->position = ToNiPoint3(crossing->target);
                             // Only the heading: the game would lean the body by the pitch as well as look there, so the view
-                            // would tip twice as far. MoveIntUpdateCamera sets where they look.
+                            // would tip twice as far. MoveIntSetAimPitch keeps them looking where they did.
                             localReq->rotation = RE::NiPoint3{ 0.0f, 0.0f, crossing->heading };
                             // The game would play it even though the door they come out of stays open.
                             localReq->playCloseSound = nullptr;
@@ -1733,6 +1733,26 @@ namespace OSF::Seamless
             static inline REL::THookVFT Original{ RE::VTABLE::LoadScreenRenderingEventHandler[3], Engine::Offsets::kLoadScreenPlayerMovedVtableSlot, Modified };
         };
 
+        // The game has the player look where the rotation of the move says, which is straight ahead for someone who walks or
+        // climbs through. It puts the first-person body there later in the move, and the first picture after it shows that
+        // body's view, so the look has to be right from here on.
+        struct MoveIntSetAimPitch
+        {
+            static void Modified(RE::Actor* actor, float pitch)
+            {
+                auto& ctrl = GetSingleton();
+                if (ctrl.m_seamlessShipInFlight.load(std::memory_order_acquire)) {
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    if (ctrl.m_activeCommit.active) {
+                        pitch = ctrl.m_activeCommit.crossing.aimPitch;
+                    }
+                }
+                Original(actor, pitch);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntSetAimPitchCall, Modified };
+        };
+
         struct MoveIntSwitchCell
         {
             static void Modified(void* tes, RE::TESObjectCELL* cell, RE::NiPoint3* pos, bool flag)
@@ -1831,9 +1851,6 @@ namespace OSF::Seamless
                     {
                         std::scoped_lock lock{ ctrl.m_stateMutex };
                         snapCopy = ctrl.m_activeCommit;
-                    }
-                    if (snapCopy.active) {
-                        Engine::SetAimPitch(*player, snapCopy.crossing.aimPitch);
                     }
                     const bool useContinuous = snapCopy.active && snapCopy.crossing.camSnap.valid;
                     if (Engine::SyncThirdPersonCameraForSeamlessArrival(
@@ -1957,7 +1974,8 @@ namespace OSF::Seamless
             Hooks::PositionPlayer<MainPositionPlayerCaller2, kMainCaller2PositionCall>,
             Hooks::PosPlayerForceLoadExt, Hooks::MovePlayerToInteriorCell, Hooks::MovePlayerToExteriorWorldSpace,
             Hooks::EndLoadingScreen, Hooks::LoadScreenPlayerMoved,
-            Hooks::MoveIntSwitchCell, Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall>, Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall2>,
+            Hooks::MoveIntSetAimPitch, Hooks::MoveIntSwitchCell,
+            Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall>, Hooks::MoveIntFloorSnap<kMoveIntFloorSnapSetPosCall2>,
             Hooks::FallToGround, Hooks::MoveIntUpdateCamera, Hooks::MoveIntResetCamRigidBody,
             Hooks::SaveInternal, Hooks::EvictDestroyCell, Hooks::CacheEvictUnload3D,
             Hooks::RefMoveTo<RefMoveToCaller1, kRefMoveToCall1>, Hooks::RefMoveTo<RefMoveToCaller2, kRefMoveToCall2>,

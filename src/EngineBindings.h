@@ -48,7 +48,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t PlayerControlsPtr = 938464;                  // RVA 0x61E23E0
         inline constexpr std::uint64_t Camera1st3rdSwitchDelay = 925959;            // RVA 0x5F55448
         inline constexpr std::uint64_t Actor_SetPosition = 101055;                  // RVA 0x193B410
-        inline constexpr std::uint64_t Actor_SetAimPitch = 101069;                  // RVA 0x193CC80, what RE::Actor::GetAimPitch reads
         inline constexpr std::uint64_t PlayerCameraResetRigidBody = 113416;         // RVA 0x1E8EA50
         inline constexpr std::uint64_t SnapCellFadeNodes = 62823;                   // RVA 0xB0C2D0
         inline constexpr std::uint64_t BGSLODManagerPtr = 937607;                   // RVA 0x5FD9C20 (+0xE9 loadingFlag)
@@ -176,6 +175,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kPosPlayerMoveInteriorCall = 0x1EBB;        // ID 102632 + 0x1EBB -> ID 102642 (MovePlayerToInteriorCell)
         inline constexpr std::ptrdiff_t kPosPlayerMoveExteriorCall = 0x1E51;        // ID 102632 + 0x1E51 -> ID 102644 (MovePlayerToExteriorWorldSpace)
         inline constexpr std::ptrdiff_t kPosPlayerEndLoadingCall = 0x2ED5;          // ID 102632 + 0x2ED5 -> ID 46056 (EndLoadingScreen)
+        inline constexpr std::ptrdiff_t kMoveIntSetAimPitchCall = 0x0676;           // ID 102642 + 0x0676 -> ID 101069 (Actor_SetAimPitch)
         inline constexpr std::ptrdiff_t kMoveIntSwitchCellCall = 0x124C;            // ID 102642 + 0x124C -> ID 46037 (SwitchInteriorCell)
         inline constexpr std::ptrdiff_t kCellQueueFinishAllCall = 0x01E2;           // ID 46021 + 0x01E2 -> ID 48998 (CellAttachDetachQueue_Step)
         inline constexpr std::ptrdiff_t kSwitchExtLoadingWaitCall1 = 0x060D;        // ID 46038 + 0x060D -> ID 127112 (SyncStreamingFlush)
@@ -529,8 +529,6 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
     // Moves the body along and stops the player where they are put.
     [[nodiscard]] bool                SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept;
-    // How far down the player looks. The body stays upright.
-    void                              SetAimPitch(RE::Actor& actor, float pitch) noexcept;
     // The key that keeps the player walking the way they look.
     void                              SetPlayerAutoMove(bool isOn) noexcept;
 
