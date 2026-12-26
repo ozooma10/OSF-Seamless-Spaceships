@@ -57,6 +57,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t CreationRendererPtr = 939226;                // RVA 0x61EEDE8
 
         // Horizontal bay walk-through doors, locks, DCSH close audio, and SetAppCulled visual hiding
+        inline constexpr std::uint64_t DoorActivate = 61390;                        // RVA 0xA8C060
         inline constexpr std::uint64_t DoorSendAnimGraphOpenClose = 47127;          // RVA 0x5CC380
         inline constexpr std::uint64_t DoorGetOpenState = 47134;                    // RVA 0x5CDC70
         inline constexpr std::uint64_t DoorSetOpenStateFlag = 63377;                // RVA 0xB47420
@@ -102,6 +103,7 @@ namespace OSF::Seamless::Engine
     {
         inline constexpr std::size_t    kDoorHandleOpenVtableSlot = 3;              // ID 411721 slot 3 -> ID 61401 (DoorHandleOpen)
         inline constexpr std::size_t    kDoorActivateVtableSlot = 84;               // ID 411733 slot 84 -> ID 61390 (DoorActivate)
+        inline constexpr std::ptrdiff_t kDoorActivateSetOpenStateCall = 0x0746;     // ID 61390 + 0x0746 -> ID 47130 (DoorSetOpenState)
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;

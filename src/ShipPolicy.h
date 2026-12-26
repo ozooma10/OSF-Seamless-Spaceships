@@ -873,23 +873,26 @@ namespace OSF::Seamless
         return DeferredTravelAutosaveAction::kWait;
     }
 
-    // Suppress NPC activation of a ship bay door currently held open for walk-through or return view.
-    [[nodiscard]] constexpr bool ShouldSuppressNpcDoorActivate(
-        std::uint32_t activatedDoorId,
-        bool          walkThroughActive,
-        std::uint32_t walkThroughDoorAId,
-        std::uint32_t walkThroughDoorBId,
-        bool          arrivalDoorActive,
-        std::uint32_t arrivalDoorBId) noexcept
+    // Both sides of a landing bay that the plugin holds open, 0 where there is none.
+    struct OpenBayDoors
     {
-        if (activatedDoorId == 0u) {
-            return false;
+        std::uint32_t ahead{ 0 };          // the open door in front of the player
+        std::uint32_t aheadFarSide{ 0 };
+        std::uint32_t behind{ 0 };         // the open door the player came out of
+        std::uint32_t behindFarSide{ 0 };  // shut, and hidden if possible
+
+        [[nodiscard]] constexpr bool Contains(std::uint32_t doorId) const noexcept
+        {
+            return doorId != 0u && (doorId == ahead || doorId == aheadFarSide || doorId == behind || doorId == behindFarSide);
         }
-        if (walkThroughActive &&
-            (activatedDoorId == walkThroughDoorAId || activatedDoorId == walkThroughDoorBId)) {
-            return true;
-        }
-        return arrivalDoorActive && activatedDoorId == arrivalDoorBId;
+    };
+
+    // Whether the game can move somebody other than the player through one of these doors. Companions cross with the player,
+    // so they must not come a second time. Those who were left behind can still follow through the far side.
+    [[nodiscard]] constexpr bool CanOthersPassOpenBay(
+        const OpenBayDoors& doors, std::uint32_t doorId, bool isActor, bool isCompanion) noexcept
+    {
+        return doorId == doors.behindFarSide || (isActor && !isCompanion);
     }
 
     // Engine-free 1-2 frame countdown tracker for Frame-0 exposure / shadow / GI arrival snap.

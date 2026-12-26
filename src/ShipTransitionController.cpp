@@ -1026,6 +1026,38 @@ namespace OSF::Seamless
     // A struct inside the class, so that the hooks can use its private state.
     struct ShipTransitionController::Hooks
     {
+        [[nodiscard]] static OpenBayDoors GetOpenBayDoors()
+        {
+            auto&            ctrl = GetSingleton();
+            std::scoped_lock lock{ ctrl.m_stateMutex };
+            OpenBayDoors     doors{};
+            if (ctrl.m_walkThrough.active) {
+                doors.ahead = ctrl.m_walkThrough.doorFormId;
+                doors.aheadFarSide = ctrl.m_walkThrough.linkedDoorFormId;
+            }
+            if (ctrl.m_arrivalDoor.active) {
+                doors.behind = ctrl.m_arrivalDoor.doorFormId;
+                doors.behindFarSide = ctrl.m_arrivalDoor.partnerDoorFormId;
+            }
+            return doors;
+        }
+
+        // Using a door opens or shuts it before the game moves anyone but the player. That would shut a bay that the plugin
+        // holds open, or open its hidden far side. The game does not look at the door again after this, so it moves them all
+        // the same.
+        struct ToggleUsedDoor
+        {
+            static void Modified(RE::TESObjectREFR* door, RE::TESObjectREFR* activator)
+            {
+                const bool isByOthers = activator && activator != RE::PlayerCharacter::GetSingleton();
+                if (!isByOthers || !GetOpenBayDoors().Contains(door->GetFormID())) {
+                    Original(door, activator);
+                }
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::DoorActivate), Engine::Offsets::kDoorActivateSetOpenStateCall, Modified };
+        };
+
         struct DoorActivate
         {
             static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
@@ -1035,14 +1067,15 @@ namespace OSF::Seamless
                 auto* doorRef = params ? params->doorRef : nullptr;
                 auto* activator = params ? params->activator : nullptr;
 
-                // 1. Suppress NPC activation of bay doors currently held open for walk-through or return view.
+                // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
-                    std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ShouldSuppressNpcDoorActivate(
-                            doorRef->GetFormID(),
-                            ctrl.m_walkThrough.active, ctrl.m_walkThrough.doorFormId, ctrl.m_walkThrough.linkedDoorFormId,
-                            ctrl.m_arrivalDoor.active, ctrl.m_arrivalDoor.doorFormId)) {
-                        return false;
+                    const std::uint32_t doorId = doorRef->GetFormID();
+                    if (const auto doors = GetOpenBayDoors(); doors.Contains(doorId)) {
+                        const auto* const actor = activator->As<RE::Actor>();
+                        const bool        isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+                        const bool        isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
+                        REX::DEBUG("[Ship] 0x{:08X} uses the open bay door 0x{:08X}: {}", activator->GetFormID(), doorId, isUsed);
+                        return isUsed;
                     }
                 }
 
@@ -1681,7 +1714,7 @@ namespace OSF::Seamless
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
         return Engine::AreInstalled<
-            Hooks::DoorActivate, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
+            Hooks::DoorActivate, Hooks::ToggleUsedDoor, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
             Hooks::SwapTeleportRequest, Hooks::MainWaitPumpMessages, Hooks::MainUpdateStartLoadingScreen,
             Hooks::PositionPlayer<MainPositionPlayerCaller1, kMainCaller1PositionCall>,
             Hooks::PositionPlayer<MainPositionPlayerCaller2, kMainCaller2PositionCall>,

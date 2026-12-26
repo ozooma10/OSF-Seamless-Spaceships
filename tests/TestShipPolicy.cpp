@@ -359,11 +359,21 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(EvaluateDeferredTravelAutosave(true, false, 1000.0, 20000.0, true, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, true, 0.0, 0.0, false, false) == DeferredTravelAutosaveAction::kFlushNow);
 
-    // NPC door activation suppression
-    CHECK(ShouldSuppressNpcDoorActivate(0x100u, true, 0x100u, 0x200u, false, 0u));
-    CHECK(ShouldSuppressNpcDoorActivate(0x200u, true, 0x100u, 0x200u, false, 0u));
-    CHECK(ShouldSuppressNpcDoorActivate(0x300u, false, 0u, 0u, true, 0x300u));
-    CHECK(!ShouldSuppressNpcDoorActivate(0x400u, true, 0x100u, 0x200u, true, 0x300u));
+    // Others at a bay that is held open: ahead of the player, or behind them
+    constexpr OpenBayDoors ahead{ .ahead = 0x100u, .aheadFarSide = 0x200u };
+    constexpr OpenBayDoors behind{ .behind = 0x300u, .behindFarSide = 0x400u };
+    CHECK(ahead.Contains(0x100u) && ahead.Contains(0x200u) && !ahead.Contains(0x300u));
+    CHECK(behind.Contains(0x300u) && behind.Contains(0x400u) && !behind.Contains(0x100u));
+    CHECK(!ahead.Contains(0u) && !OpenBayDoors{}.Contains(0u));
+
+    for (const auto doorId : { 0x100u, 0x200u }) {
+        CHECK(CanOthersPassOpenBay(ahead, doorId, /*isActor=*/true, /*isCompanion=*/false));
+        CHECK(!CanOthersPassOpenBay(ahead, doorId, /*isActor=*/true, /*isCompanion=*/true));
+        CHECK(!CanOthersPassOpenBay(ahead, doorId, /*isActor=*/false, /*isCompanion=*/false));
+    }
+    CHECK(CanOthersPassOpenBay(behind, 0x300u, /*isActor=*/true, /*isCompanion=*/false));
+    CHECK(!CanOthersPassOpenBay(behind, 0x300u, /*isActor=*/true, /*isCompanion=*/true));
+    CHECK(CanOthersPassOpenBay(behind, 0x400u, /*isActor=*/true, /*isCompanion=*/true));
 
     // VisualSnapTracker countdown & back-to-back arm safety
     VisualSnapTracker tracker{};
