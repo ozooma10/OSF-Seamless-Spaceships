@@ -368,7 +368,7 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] RE::TESObjectREFR*               GetDockedPartnerShipRef(const RE::TESObjectREFR* shipRef) noexcept;
     [[nodiscard]] bool                             IsStarstation(RE::TESObjectREFR& ship);
     [[nodiscard]] std::uint32_t                    LookupSpaceshipHandleByCellPtr(const RE::TESObjectCELL* cell) noexcept;
-    // The ship or starstation that the cell is the inside of. A station's ordinary interiors belong to none.
+    // The ship or starstation that the cell is part of, which includes kSpaceshipDungeon
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetShipOfCell(const RE::TESObjectCELL* cell) noexcept;
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool                             IsPlayerInSpaceCombatSafe() noexcept;

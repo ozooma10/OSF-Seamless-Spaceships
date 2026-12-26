@@ -16,6 +16,9 @@ namespace OSF::Seamless
         kNotInterior,
         kStandardInterior,
         kSpaceshipInterior,
+        // Part of a ship or starstation that the game goes to as if it were any other place: it unloads what is around the ship
+        // on the way in and loads it again on the way out. Some quest ships and stations have these.
+        kSpaceshipDungeon,
         kSpaceshipExterior,
         kSpaceCell,
         kPackInStorage
@@ -41,7 +44,7 @@ namespace OSF::Seamless
             return InteriorCellKind::kPackInStorage;
         }
         if (st == 5u) {
-            return InteriorCellKind::kSpaceshipInterior;
+            return InteriorCellKind::kSpaceshipDungeon;
         }
         if (st == 1u) {
             return ((cellFlags & 0x8000u) != 0u)
@@ -333,8 +336,7 @@ namespace OSF::Seamless
         bool playerDead{ false };
         bool playerInDialogue{ false };
 
-        // The ships that the two cells belong to, and the ones those are docked to. 0 means none, as for a station's
-        // ordinary interiors.
+        // The ships that the two cells belong to, and the ones those are docked to. 0 means none.
         std::uint32_t sourceShipFormId{ 0 };
         std::uint32_t destShipFormId{ 0 };
         std::uint32_t sourceDockedToFormId{ 0 };
@@ -346,20 +348,16 @@ namespace OSF::Seamless
         bool shipInSpace{ false };
         bool shipLanded{ false };
 
-        bool sourceCellValid{ false };
-        bool destCellValid{ false };
-        bool sourceCellAllowedKind{ false };
-        bool destCellAllowedKind{ false };
-        bool destIsExterior{ false };
-        bool sameCell{ false };
+        bool sourceIsSpaceshipInterior{ false };
+        bool destIsSpaceshipInterior{ false };
         bool hasTargetFurnHandle{ false };
         bool doorLocked{ false };
         bool hasTransitionCell{ false };
         bool hasNativeNoFade{ false };
     };
 
-    // Whether the way leads from one ship into the one it is docked to. A station's own doors do not: they have the same ship
-    // on both sides, or none on one of them.
+    // Whether the way leads from one ship into the one it is docked to. A station's own doors do not, because they have the
+    // station on both sides.
     [[nodiscard]] constexpr bool LeadsToDockedShip(const DockedShipProbe& probe) noexcept
     {
         if (probe.sourceShipFormId == 0u || probe.destShipFormId == 0u || probe.sourceShipFormId == probe.destShipFormId) {
@@ -407,9 +405,7 @@ namespace OSF::Seamless
         if (isReturnCockpit && !probe.hasTargetFurnHandle) {
             return { false, ShipRejectReason::kInvalidCellKind };
         }
-        if (!probe.sourceCellValid || !probe.destCellValid ||
-            !probe.sourceCellAllowedKind || !probe.destCellAllowedKind ||
-            probe.destIsExterior || probe.sameCell) {
+        if (!probe.sourceIsSpaceshipInterior || !probe.destIsSpaceshipInterior) {
             return { false, ShipRejectReason::kInvalidCellKind };
         }
 

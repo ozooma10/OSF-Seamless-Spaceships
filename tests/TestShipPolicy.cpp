@@ -49,10 +49,8 @@ namespace
         p.destDockedToFormId = kSourceShip;
         p.shipHas3D = true;
         p.shipInSpace = true;
-        p.sourceCellValid = true;
-        p.destCellValid = true;
-        p.sourceCellAllowedKind = true;
-        p.destCellAllowedKind = true;
+        p.sourceIsSpaceshipInterior = true;
+        p.destIsSpaceshipInterior = true;
         p.hasTargetFurnHandle = (dir == ShipTransitionDirection::kDockedReturnCockpit);
         return p;
     }
@@ -63,7 +61,7 @@ void TestCellClassification()
     CHECK(ClassifyCellFlagsAndSubtype(0x0000u, false, 0u) == InteriorCellKind::kNotInterior);
     CHECK(ClassifyCellFlagsAndSubtype(0x0001u, false, 0u) == InteriorCellKind::kStandardInterior);
     CHECK(ClassifyCellFlagsAndSubtype(0x0001u, true, 4u) == InteriorCellKind::kStandardInterior);
-    CHECK(ClassifyCellFlagsAndSubtype(0x0001u, true, 5u) == InteriorCellKind::kSpaceshipInterior);
+    CHECK(ClassifyCellFlagsAndSubtype(0x0001u, true, 5u) == InteriorCellKind::kSpaceshipDungeon);
     CHECK(ClassifyCellFlagsAndSubtype(0x8001u, true, 1u) == InteriorCellKind::kSpaceshipInterior);
     CHECK(ClassifyCellFlagsAndSubtype(0x0001u, true, 1u) == InteriorCellKind::kSpaceshipExterior);
     CHECK(ClassifyCellFlagsAndSubtype(0x4001u, true, 0u) == InteriorCellKind::kSpaceCell);
@@ -193,21 +191,34 @@ void TestDockedShipEligibility()
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
     }
 
-    // A station's own doors, also while a ship is docked to it: into and out of an ordinary interior, and within the station
+    // Into and out of an interior that the game unloads space for, at the airlock and in the cockpit
+    for (auto dir : { ShipTransitionDirection::kDockedBoardDoor, ShipTransitionDirection::kDockedBoardCockpit,
+                      ShipTransitionDirection::kDockedReturnDoor, ShipTransitionDirection::kDockedReturnCockpit }) {
+        auto p = MakeValidDockedProbe(dir);
+        p.destIsSpaceshipInterior = false;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
+
+        p = MakeValidDockedProbe(dir);
+        p.sourceIsSpaceshipInterior = false;
+        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
+    }
+
+    // A side that belongs to no ship
     {
         auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
         p.destShipFormId = 0u;
         p.destDockedToFormId = 0u;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
-        p.sourceDockedToFormId = kOtherShip;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
 
         p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
         p.sourceShipFormId = 0u;
         p.destDockedToFormId = 0u;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
+    }
 
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
+    // A station's own doors, also while a ship is docked to it
+    {
+        auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
         p.destShipFormId = kSourceShip;
         p.sourceDockedToFormId = kOtherShip;
         p.destDockedToFormId = kOtherShip;

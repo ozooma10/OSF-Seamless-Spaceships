@@ -270,18 +270,8 @@ namespace OSF::Seamless
 
         const auto* sourceCell = player ? player->parentCell : nullptr;
         const auto* destCell = doorInfo ? doorInfo->destCell : (directReq ? directReq->interiorCell : nullptr);
-        const auto  sourceKind = Engine::ClassifyInteriorCell(sourceCell);
-        const auto  destKind = Engine::ClassifyInteriorCell(destCell);
-        auto        isAllowedKind = [](InteriorCellKind k) noexcept {
-            return k == InteriorCellKind::kSpaceshipInterior || k == InteriorCellKind::kStandardInterior;
-        };
-
-        probe.sourceCellValid = (sourceCell != nullptr);
-        probe.destCellValid = (destCell != nullptr);
-        probe.sourceCellAllowedKind = isAllowedKind(sourceKind);
-        probe.destCellAllowedKind = isAllowedKind(destKind);
-        probe.destIsExterior = doorInfo ? doorInfo->isExteriorDest : (directReq ? (directReq->worldSpace != nullptr) : true);
-        probe.sameCell = (sourceCell != nullptr && sourceCell == destCell);
+        probe.sourceIsSpaceshipInterior = (Engine::ClassifyInteriorCell(sourceCell) == InteriorCellKind::kSpaceshipInterior);
+        probe.destIsSpaceshipInterior = (Engine::ClassifyInteriorCell(destCell) == InteriorCellKind::kSpaceshipInterior);
 
         ctx.destCellFormId = destCell ? destCell->GetFormID() : 0u;
 
@@ -361,8 +351,8 @@ namespace OSF::Seamless
             return out;
         }
 
-        // Case 3: From a ship or starstation into the one it is docked to. A station's own doors come through here as well and
-        // are refused, which leaves them to the game.
+        // Case 3: From a ship or starstation into the one it is docked to. A station's own doors and airlocks to a
+        // kSpaceshipDungeon come through here as well and are refused, which leaves them to the game.
         if (!info.isExteriorDest &&
             (playerKind == InteriorCellKind::kSpaceshipInterior || info.destCellKind == InteriorCellKind::kSpaceshipInterior)) {
             const auto homeShip = Engine::GetPlayerHomeShipSafe(player);
@@ -1221,8 +1211,7 @@ namespace OSF::Seamless
         }
 
         // 4. Case B — Docked in-space home ship <-> partner vessel / starstation
-        if ((playerCellKind == InteriorCellKind::kSpaceshipInterior ||
-             playerCellKind == InteriorCellKind::kStandardInterior) &&
+        if (playerCellKind == InteriorCellKind::kSpaceshipInterior &&
             cfg.ship.dockedEnabled && cfg.ship.dockedApproachPreMount) {
             if (hs->IsSpaceshipLanded() || !hs->IsSpaceshipDocked() || !hs->IsInSpace(true)) {
                 return;
