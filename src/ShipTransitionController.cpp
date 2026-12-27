@@ -245,13 +245,18 @@ namespace OSF::Seamless
             return true;
         }
 
+        void ReleaseOpenDoor(std::uint32_t formId)
+        {
+            OpenedDoors::Remove(formId);
+            g_passableRefs.Remove(formId);
+        }
+
         void SnapCloseDoorRef(RE::TESObjectREFR* doorRef, bool instant, bool playSfx)
         {
             if (!doorRef || doorRef->IsDisabled() || doorRef->IsDeleted()) {
                 return;
             }
-            OpenedDoors::Remove(doorRef->GetFormID());
-            g_passableRefs.Remove(doorRef->GetFormID());
+            ReleaseOpenDoor(doorRef->GetFormID());
             const auto state = Engine::GetDoorOpenState(doorRef);
             if (IsDoorMoving(state)) {
                 (void)Engine::ClearDoorAnimInProgress(doorRef);
@@ -873,10 +878,26 @@ namespace OSF::Seamless
                     m_walkThrough = WalkThroughSession{};
                 }
             } else {
+                // Snapping the exterior leaf open against the player can throw them backwards. Let the swing finish
+                // out of sight with collision off. Crossing still waits for the seam.
+                if (step.action == WalkThroughAction::kClearSwing && !snap.swingHandled &&
+                    shipSubMounted && snap.farDoor.state != FarDoor::State::kShut) {
+                    snap.swingHandled = true;
+                    if (g_passableRefs.Add(doorRef)) {
+                        OpenedDoors::HideWhileOpening(*doorRef);
+                    }
+                } else if (snap.swingHandled && openState == DoorOpenState::kOpen &&
+                           IsClearOfDoorLeaf(snap.frame, ToVec3(doorRef->GetPosition()), ToVec3(pPos), GetCameraPos(*player))) {
+                    // The player backed out. Restore the door so they can press it shut.
+                    g_passableRefs.Remove(snap.doorFormId);
+                    snap.swingHandled = false;
+                }
+
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
                     m_walkThrough.lastTickMs = nowMs;
                     m_walkThrough.elapsedActiveMs = nextElapsedMs;
+                    m_walkThrough.swingHandled = snap.swingHandled;
                 }
             }
         }
@@ -886,6 +907,9 @@ namespace OSF::Seamless
                 LogBarredBay(snap.doorFormId);
             }
             ShutFarSide(snap.linkedDoorFormId, closeInstant, "bay walk-through cancel");
+            if (!doorToClose) {
+                ReleaseOpenDoor(snap.doorFormId);
+            }
         }
         if (detachShipOnCancel) {
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
@@ -1142,8 +1166,7 @@ namespace OSF::Seamless
                 LogBarredBay(snap.doorFormId);
             }
             ShutFarSide(snap.partnerDoorFormId, closeInstant, "arrival Door B auto-close");
-            OpenedDoors::Remove(snap.doorFormId);
-            g_passableRefs.Remove(snap.doorFormId);
+            ReleaseOpenDoor(snap.doorFormId);
         }
         if (doorToClose) {
             if (playerOnThisSide) {

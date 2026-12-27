@@ -92,6 +92,7 @@ namespace OSF::Seamless
     enum class WalkThroughAction : std::uint8_t
     {
         kWait = 0,
+        kClearSwing,  // in reach of the opening leaf, still short of the seam
         kCommit,
         kCancelAndCloseDoor,
         kCancelKeepDoorState

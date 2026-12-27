@@ -193,6 +193,14 @@ void TestCrossingAtSeam()
         // Between leaf and seam, too.
         CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true, BaySide::kExterior).action ==
               WalkThroughAction::kWait);
+        // A sprint catches the swinging door before reaching the seam. Clearing it must not commit the crossing early.
+        const auto opening = [&](float past, float side) {
+            return EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(past, side)), DoorOpenState::kOpening, true, BaySide::kExterior).action;
+        };
+        CHECK(opening(-1.70f, 0.0f) == WalkThroughAction::kWait);
+        CHECK(opening(-1.20f, 1.70f) == WalkThroughAction::kWait);
+        CHECK(opening(-1.20f, 0.0f) == WalkThroughAction::kClearSwing);
+        CHECK(opening(0.08f, 0.0f) == WalkThroughAction::kCommit);
         const auto inside = ComputeContinuousArrival(boarding, outside, headingOutside);
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
         CHECK(Near(inside.position.y, inSeam.y, 0.03f));
@@ -257,6 +265,8 @@ void TestCrossingAtSeam()
         CHECK(Near(WrapAnglePi(back.heading - headingOutside), 0.0f, 0.01f));
         DoorwayFrame leaving{};
         CHECK(bay.Align(leaving, false));
+        CHECK(EvaluateWalkThroughStep(leaving, seam(1.20f, 0.0f), DoorOpenState::kOpening, true, BaySide::kInterior).action ==
+              WalkThroughAction::kWait);
         const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.heading);
         CHECK(Near(out.position.x, outsideAgain.x, 0.01f) && Near(out.position.y, outsideAgain.y, 0.01f));
 

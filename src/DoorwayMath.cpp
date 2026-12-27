@@ -403,7 +403,10 @@ namespace OSF::Seamless
             return res;
         }
 
-        res.action = WalkThroughAction::kWait;
+        if (side == BaySide::kExterior && openState == DoorOpenState::kOpening && frame.atSeam &&
+            IsInOpening(res.sample, ShutDoorClearanceMeters(frame.atSeam))) {
+            res.action = WalkThroughAction::kClearSwing;
+        }
         return res;
     }
 

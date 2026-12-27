@@ -137,6 +137,7 @@ namespace OSF::Seamless
         struct WalkThroughSession
         {
             bool               active{ false };
+            bool               swingHandled{ false };
             std::uint32_t      doorFormId{ 0 };
             std::uint32_t      linkedDoorFormId{ 0 };
             FarDoor            farDoor{};

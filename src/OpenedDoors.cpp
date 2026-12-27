@@ -157,6 +157,7 @@ namespace OSF::Seamless::OpenedDoors
 
             auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(formId);
             const auto  model = ref && !ref->IsDisabled() && !ref->IsDeleted() ? ref->Get3D(false) : nullptr;
+            const bool  opening = model && Engine::GetDoorOpenState(ref) == DoorOpenState::kOpening;
 
             Door          released{};
             std::uint64_t partsToShow = 0;
@@ -166,7 +167,7 @@ namespace OSF::Seamless::OpenedDoors
                 if (door == g_doors.end()) {
                     return;
                 }
-                if (door->hiddenFramesLeft != 0 && (!model || --door->hiddenFramesLeft == 0)) {
+                if (door->hiddenFramesLeft != 0 && (!model || (!opening && --door->hiddenFramesLeft == 0))) {
                     door->hiddenFramesLeft = 0;
                     partsToShow = std::exchange(door->hiddenParts, 0);
                 }
@@ -204,10 +205,18 @@ namespace OSF::Seamless::OpenedDoors
             ModelUpdate<kFadeNodeUpdateRigidVtableSlot>>();
     }
 
-    bool Open(RE::TESObjectREFR& ref)
+    void HideWhileOpening(RE::TESObjectREFR& ref)
     {
         constexpr int kHiddenFrames = 2;
+        const auto       hiddenParts = Engine::SetRefPartsHidden(&ref, true);
+        std::scoped_lock lock{ g_mutex };
+        auto&            door = GetDoorLocked(ref.GetFormID());
+        door.hiddenParts |= hiddenParts;
+        door.hiddenFramesLeft = kHiddenFrames;
+    }
 
+    bool Open(RE::TESObjectREFR& ref)
+    {
         const bool isHeld = Hold(ref);  // first, because opening it can already update the model
         (void)Engine::ClearDoorAnimInProgress(&ref);
         if (Engine::GetDoorOpenState(&ref) == DoorOpenState::kOpen) {
@@ -223,12 +232,8 @@ namespace OSF::Seamless::OpenedDoors
                 Engine::UpdateNow(*model);  // see ModelUpdate
             }
         } else {
-            const auto       hiddenParts = Engine::SetRefPartsHidden(&ref, true);
-            std::scoped_lock lock{ g_mutex };
-            auto&            door = GetDoorLocked(ref.GetFormID());
-            door.hiddenParts |= hiddenParts;
-            door.hiddenFramesLeft = kHiddenFrames;
-            REX::DEBUG("[Ship] Bay door 0x{:08X} is hidden for {} frames, as its open look is not known", ref.GetFormID(), kHiddenFrames);
+            HideWhileOpening(ref);
+            REX::DEBUG("[Ship] Bay door 0x{:08X} is hidden until its open look is known", ref.GetFormID());
         }
         return true;
     }
