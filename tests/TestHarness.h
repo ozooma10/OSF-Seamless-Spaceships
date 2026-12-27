@@ -51,5 +51,8 @@ void TestLadderRoutes();
 void TestLadderApproach();
 void TestLadderCamera();
 
+void TestAirlockCycle();
+void TestBayRamps();
+
 void TestConfigParsing();
 void TestShippedIniDefaultParity();

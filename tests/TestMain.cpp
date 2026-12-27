@@ -32,6 +32,9 @@ int main()
     TestLadderApproach();
     TestLadderCamera();
 
+    TestAirlockCycle();
+    TestBayRamps();
+
     TestConfigParsing();
     TestShippedIniDefaultParity();
 
