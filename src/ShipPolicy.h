@@ -236,7 +236,7 @@ namespace OSF::Seamless
         bool destIsSpaceshipInterior{ false };
         bool linkedDoorInSpaceshipExterior{ false };
         bool hasTargetFurnHandle{ false };
-        bool doorLocked{ false };
+        bool doorBarred{ false };
         bool hasTransitionCell{ false };
         bool hasNativeNoFade{ false };
     };
@@ -269,7 +269,7 @@ namespace OSF::Seamless
             return { false, ShipRejectReason::kPlayerBusyOrSpaceCombat };
         }
 
-        if (isDoor && (probe.doorLocked || probe.hasTransitionCell || probe.hasNativeNoFade)) {
+        if (isDoor && (probe.doorBarred || probe.hasTransitionCell || probe.hasNativeNoFade)) {
             return { false, ShipRejectReason::kDoorLockedOrFlagged };
         }
         if (isBoard) {
@@ -349,7 +349,7 @@ namespace OSF::Seamless
         bool sourceIsSpaceshipInterior{ false };
         bool destIsSpaceshipInterior{ false };
         bool hasTargetFurnHandle{ false };
-        bool doorLocked{ false };
+        bool doorBarred{ false };
         bool hasTransitionCell{ false };
         bool hasNativeNoFade{ false };
     };
@@ -399,7 +399,7 @@ namespace OSF::Seamless
             return { false, ShipRejectReason::kPlayerBusyOrSpaceCombat };
         }
 
-        if (usesDoorTeleport && (probe.doorLocked || probe.hasTransitionCell || probe.hasNativeNoFade)) {
+        if (usesDoorTeleport && (probe.doorBarred || probe.hasTransitionCell || probe.hasNativeNoFade)) {
             return { false, ShipRejectReason::kDoorLockedOrFlagged };
         }
         if (isReturnCockpit && !probe.hasTargetFurnHandle) {
@@ -781,7 +781,7 @@ namespace OSF::Seamless
     {
         ShipApproachPreMountKind kind{ ShipApproachPreMountKind::kNone };
         bool                     playerBusy{ false };
-        bool                     doorLocked{ false };
+        bool                     doorBarred{ false };
         bool                     destIsStarstation{ false };
         bool                     destAlreadyMounted{ false };
         float                    distMeters{ 999.0f };
@@ -820,7 +820,7 @@ namespace OSF::Seamless
         if (input.playerBusy) {
             return { false, ShipApproachRejectReason::kPlayerBusy };
         }
-        if (input.doorLocked) {
+        if (input.doorBarred) {
             return { false, ShipApproachRejectReason::kDoorLocked };
         }
         // To the quests for boarding a ship, its cockpit loading means that the player has come aboard: they sound the

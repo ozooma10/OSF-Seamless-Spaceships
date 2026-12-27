@@ -93,7 +93,8 @@ namespace OSF::Seamless
             return pos;
         }
 
-        // Closing a door on the player shoves them through it and under the floor. Call this before closing one at once.
+        // Closing a door on the player shoves them through it and under the floor. Call this before. It does nothing for
+        // anyone who is clear of it.
         void MoveOutOfDoorway(RE::PlayerCharacter& player, const DoorwayFrame& frame)
         {
             const auto pos = player.GetPosition();
@@ -117,6 +118,19 @@ namespace OSF::Seamless
                 return false;
             }
             return outdoorWorldId != 0u ? GetOutdoorWorldId(*cell) == outdoorWorldId : cell->GetFormID() == cellFormId;
+        }
+
+        // A quest can bar a door while it stands open. The game only looks at that when somebody uses the door, so the bay has
+        // to shut.
+        [[nodiscard]] bool IsBarred(std::uint32_t doorFormId)
+        {
+            const auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorFormId);
+            return door && Engine::IsDoorBarred(*door);
+        }
+
+        void LogBarredBay(std::uint32_t doorFormId)
+        {
+            REX::INFO("[Ship] Bay shuts again, door 0x{:08X} is locked or a quest has blocked it", doorFormId);
         }
 
         [[nodiscard]] bool IsSaveLoad(RE::SaveLoadEvent::OpType operation)
@@ -781,15 +795,17 @@ namespace OSF::Seamless
 
         const bool shipStillLanded = Engine::IsShipStillLanded(snap.shipFormId);
         const bool playerOnThisSide = IsStillThere(player, snap.sourceWorldSpaceFormId, snap.sourceCellFormId);
+        const bool doorIsBarred = IsBarred(snap.doorFormId);
 
-        if (!playerOnThisSide || !shipStillLanded) {
+        if (!playerOnThisSide || !shipStillLanded || doorIsBarred) {
             {
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
                     detachShipOnCancel = m_walkThrough.isBoard;
                     holdEnded = true;
-                    closeInstant = true;
-                    if (!shipStillLanded) {
+                    closeInstant = !playerOnThisSide || !shipStillLanded;
+                    playCloseSfx = !closeInstant;
+                    if (!shipStillLanded || doorIsBarred) {
                         doorToClose = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_walkThrough.doorFormId);
                     }
                     m_walkThrough = WalkThroughSession{};
@@ -890,6 +906,9 @@ namespace OSF::Seamless
         }
 
         if (holdEnded) {
+            if (doorIsBarred) {
+                LogBarredBay(snap.doorFormId);
+            }
             ShutFarSide(snap.linkedDoorFormId, closeInstant, "bay walk-through cancel");
         }
         if (detachShipOnCancel) {
@@ -897,7 +916,7 @@ namespace OSF::Seamless
                 snap.doorFormId, "bay walk-through cancel", true);
         }
         if (doorToClose) {
-            if (closeInstant && playerOnThisSide) {
+            if (playerOnThisSide) {
                 MoveOutOfDoorway(*player, snap.frame);
             }
             ShutHeldDoor(doorToClose, closeInstant, playCloseSfx);
@@ -995,6 +1014,7 @@ namespace OSF::Seamless
 
         const bool shipStillLanded = Engine::IsShipStillLanded(snap.shipFormId);
         const bool playerOnThisSide = IsStillThere(player, snap.worldSpaceFormId, snap.cellFormId);
+        const bool doorIsBarred = IsBarred(snap.doorFormId);
 
         RE::TESObjectREFR* doorToClose = nullptr;
         bool               closeInstant = false;
@@ -1010,14 +1030,15 @@ namespace OSF::Seamless
             RE::TESObjectCELL* shipCell{ nullptr };  // when boarding
         } wayBack{};
 
-        if (!playerOnThisSide || !shipStillLanded) {
+        if (!playerOnThisSide || !shipStillLanded || doorIsBarred) {
             std::scoped_lock lock{ m_stateMutex };
             if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
-                closeInstant = true;
-                if (!shipStillLanded) {
+                closeInstant = !playerOnThisSide || !shipStillLanded;
+                if (!shipStillLanded || doorIsBarred) {
                     doorToClose = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_arrivalDoor.doorFormId);
                 }
                 detachShipOnClose = m_arrivalDoor.detachShipSubSceneOnClose;
+                allowDemoteOnClose = !closeInstant;
                 watchEnded = true;
                 m_arrivalDoor = ArrivalDoorWatch{};
             }
@@ -1143,12 +1164,15 @@ namespace OSF::Seamless
         }
 
         if (watchEnded) {
+            if (doorIsBarred) {
+                LogBarredBay(snap.doorFormId);
+            }
             ShutFarSide(snap.partnerDoorFormId, closeInstant, "arrival Door B auto-close");
             OpenedDoors::Remove(snap.doorFormId);
             g_passableRefs.Remove(snap.doorFormId);
         }
         if (doorToClose) {
-            if (closeInstant && playerOnThisSide) {
+            if (playerOnThisSide) {
                 MoveOutOfDoorway(*player, snap.flippedFrame);
             }
             SnapCloseDoorRef(doorToClose, closeInstant, !closeInstant);

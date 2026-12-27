@@ -101,7 +101,7 @@ void TestLandedShipEligibility()
         { [](auto& p) { p.playerInSpaceCombat = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
         { [](auto& p) { p.playerDead = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
         { [](auto& p) { p.playerInDialogue = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat, doors },
-        { [](auto& p) { p.doorLocked = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
+        { [](auto& p) { p.doorBarred = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
         { [](auto& p) { p.hasTransitionCell = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
         { [](auto& p) { p.hasNativeNoFade = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
         { [](auto& p) { p.playerInExterior = false; }, ShipRejectReason::kInvalidCellKind, waysIn },
@@ -186,7 +186,7 @@ void TestDockedShipEligibility()
         { [](auto& p) { p.playerInSpaceCombat = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
         { [](auto& p) { p.playerDead = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
         { [](auto& p) { p.playerInDialogue = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
-        { [](auto& p) { p.doorLocked = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
+        { [](auto& p) { p.doorBarred = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
         { [](auto& p) { p.hasTransitionCell = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
         { [](auto& p) { p.hasNativeNoFade = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
         { [](auto& p) { p.hasTargetFurnHandle = false; }, ShipRejectReason::kInvalidCellKind, { kDockedReturnCockpit } },
@@ -385,13 +385,13 @@ void TestApproachPreMountAndHysteresis()
     in.kind = ShipApproachPreMountKind::kLandedHorizontalBay;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
 
-    // Not in combat or a conversation, and not for a locked door
+    // Not in combat or a conversation, and not for a door that is locked or that a quest has blocked
     in.playerBusy = true;
     CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kPlayerBusy);
     in.playerBusy = false;
-    in.doorLocked = true;
+    in.doorBarred = true;
     CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kDoorLocked);
-    in.doorLocked = false;
+    in.doorBarred = false;
 
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
 

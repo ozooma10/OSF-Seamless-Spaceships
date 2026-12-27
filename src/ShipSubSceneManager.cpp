@@ -119,7 +119,7 @@ namespace OSF::Seamless
         probe.playerInSpaceshipInterior = (playerCellKind == InteriorCellKind::kSpaceshipInterior);
 
         if (doorInfo) {
-            probe.doorLocked = doorInfo->isLocked;
+            probe.doorBarred = doorInfo->isBarred;
             probe.hasTransitionCell = (doorInfo->transitionCell != nullptr);
             probe.hasNativeNoFade = doorInfo->skipsLoadScreen;
             probe.destIsSpaceshipInterior = (!doorInfo->isExteriorDest && doorInfo->destCellKind == InteriorCellKind::kSpaceshipInterior);
@@ -249,7 +249,7 @@ namespace OSF::Seamless
         ctx.destCellFormId = destCell ? destCell->GetFormID() : 0u;
 
         if (doorInfo) {
-            probe.doorLocked = doorInfo->isLocked;
+            probe.doorBarred = doorInfo->isBarred;
             probe.hasTransitionCell = (doorInfo->transitionCell != nullptr);
             probe.hasNativeNoFade = doorInfo->skipsLoadScreen;
         }
@@ -1037,7 +1037,7 @@ namespace OSF::Seamless
             ShipApproachPreMountInput in{};
             in.kind = kind;
             in.playerBusy = Engine::IsPlayerInCombat(player) || Engine::IsPlayerInDialogue();
-            in.doorLocked = doorInfo.isLocked;
+            in.doorBarred = doorInfo.isBarred;
             in.destIsStarstation = Engine::IsStarstation(*targetShip);
             in.destAlreadyMounted = Engine::CellHasMountedSubScene(doorInfo.destCell);
             in.distMeters = distMeters;
@@ -1157,12 +1157,12 @@ namespace OSF::Seamless
                 }
             }
 
-            // A locked entrance only counts when there is no other.
+            // One that is barred only counts when there is no other.
             std::optional<Entrance> nearest;
             const auto              consider = [&](RE::TESObjectREFR* ref) {
                 const auto entrance = inspectEntrance(ref);
-                if (entrance && (!nearest || std::pair{ entrance->door.isLocked, entrance->distMeters } <
-                                                 std::pair{ nearest->door.isLocked, nearest->distMeters })) {
+                if (entrance && (!nearest || std::pair{ entrance->door.isBarred, entrance->distMeters } <
+                                                 std::pair{ nearest->door.isBarred, nearest->distMeters })) {
                     nearest = entrance;
                 }
                 return entrance.has_value();

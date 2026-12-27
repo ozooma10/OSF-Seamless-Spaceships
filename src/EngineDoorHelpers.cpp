@@ -17,12 +17,19 @@ namespace OSF::Seamless::Engine
     }
 
     // During an open hold only the destination has to resolve. GoThroughDoor checks the
-    // lock, partner and all eligibility flags again at the actual crossing.
+    // partner and all eligibility flags again at the actual crossing.
     bool ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell)
     {
         const auto* const teleport = TeleportOf(door);
         cell = teleport ? teleport->GetCell() : nullptr;
         return cell || (teleport && teleport->GetWorldSpace());
+    }
+
+    bool IsDoorBarred(const RE::TESObjectREFR& door)
+    {
+        using isActivationBlocked_t = bool (*)(const RE::TESObjectREFR*);
+        static REL::Relocation<isActivationBlocked_t> isActivationBlocked{ REL::ID(IDs::RefIsActivationBlocked) };
+        return door.IsLocked() || isActivationBlocked(&door);
     }
 
     bool InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out)
@@ -47,7 +54,7 @@ namespace OSF::Seamless::Engine
         out.doorPos = doorRef->GetPosition();
         out.doorRot = doorRef->GetAngle();
         out.destPos = teleport->position;
-        out.isLocked = doorRef->IsLocked();  // goes by the door on the other side as well
+        out.isBarred = IsDoorBarred(*doorRef);
 
         out.destCell = teleport->GetCell();
         out.destWorldSpace = teleport->GetWorldSpace();
@@ -294,7 +301,7 @@ namespace OSF::Seamless::Engine
         outLinkedDoorFormId = 0u;
 
         if (doorInfo.linkedDoorHandle == 0u ||
-            doorInfo.isLocked ||
+            doorInfo.isBarred ||
             doorInfo.transitionCell != nullptr ||
             doorInfo.skipsLoadScreen) {
             return false;

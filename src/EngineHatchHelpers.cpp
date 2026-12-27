@@ -95,7 +95,7 @@ namespace OSF::Seamless::Engine
         constexpr float kSamePlaceMeters = 15.0f;
         const auto      other = ResolveLinkedDoor(hatch.linkedDoorHandle);
         DoorInfo        otherInfo{};
-        const auto      isPlain = [](const DoorInfo& door) { return !door.isLocked && !door.transitionCell && !door.skipsLoadScreen; };
+        const auto      isPlain = [](const DoorInfo& door) { return !door.isBarred && !door.transitionCell && !door.skipsLoadScreen; };
         if (!hatch.doorRef || !other || other->IsDisabled() || other->IsDeleted() || !other->parentCell || !InspectDoor(other.get(), otherInfo) ||
             !IsLandingHatchPair(hatch.baseFormId, otherInfo.baseFormId) || !isPlain(hatch) || !isPlain(otherInfo) ||
             otherInfo.linkedDoorHandle == 0u) {

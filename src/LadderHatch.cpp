@@ -245,6 +245,16 @@ namespace OSF::Seamless::LadderHatch
             }
         }
 
+        // For a hatch that nobody is climbing through.
+        [[nodiscard]] const char* FindReasonToShut(const RE::PlayerCharacter& player)
+        {
+            if (Engine::IsPlayerInCombat(&player)) {
+                return "a fight";
+            }
+            const auto* const nearHatch = FindRef(g_hatch->HatchOn(g_hatch->isPlayerInside));
+            return nearHatch && Engine::IsDoorBarred(*nearHatch) ? "a quest has barred it" : nullptr;
+        }
+
         // ---- What is in the way ----
 
         void HidePlates(RE::TESObjectREFR& hatch, const HatchParts& parts)
@@ -605,8 +615,8 @@ namespace OSF::Seamless::LadderHatch
             if (hatch.isCrossing || hatch.state == State::kOpening || LadderClimb::IsRequested() || LadderClimb::IsUnderWay()) {
                 return true;
             }
-            if (IsDeadOrInSpaceCombat(player) || Engine::IsPlayerInCombat(&player)) {
-                Shut("used in a fight", false);
+            if (const char* const reason = IsDeadOrInSpaceCombat(player) ? "dead or in space combat" : FindReasonToShut(player)) {
+                Shut(reason, false);
                 return false;
             }
             if (isClimbSkipped) {
@@ -736,9 +746,11 @@ namespace OSF::Seamless::LadderHatch
             Shut("dead or in space combat", false);
             return;
         }
-        if (hatch.state == State::kOpen && Engine::IsPlayerInCombat(player) && !IsPlayerOnTheWay()) {
-            StartShutting("a fight", false);
-            return;
+        if (hatch.state == State::kOpen && !IsPlayerOnTheWay()) {
+            if (const char* const reason = FindReasonToShut(*player)) {
+                StartShutting(reason, false);
+                return;
+            }
         }
 
         const double elapsedSec = std::clamp((nowMs - std::exchange(hatch.lastFrameMs, nowMs)) / 1000.0, 0.0, kLongestFrameSec);

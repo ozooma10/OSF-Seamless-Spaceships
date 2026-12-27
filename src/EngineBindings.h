@@ -76,6 +76,7 @@ namespace OSF::Seamless::Engine
 
         // Horizontal bay walk-through doors and DCSH close audio
         inline constexpr std::uint64_t DoorActivate = 61390;                        // RVA 0xA8C060
+        inline constexpr std::uint64_t RefIsActivationBlocked = 63640;              // RVA 0xB6D970
         inline constexpr std::uint64_t DoorSendAnimGraphOpenClose = 47127;          // RVA 0x5CC380
         inline constexpr std::uint64_t DoorGetOpenState = 47134;                    // RVA 0x5CDC70
         inline constexpr std::uint64_t DoorSetOpenStateFlag = 63377;                // RVA 0xB47420
@@ -333,7 +334,7 @@ namespace OSF::Seamless::Engine
         std::uint32_t         destWorldSpaceFormId{ 0 };
         bool                  skipsLoadScreen{ false };
         std::uint32_t         linkedDoorHandle{ 0 };
-        bool                  isLocked{ false };
+        bool                  isBarred{ false };
         bool                  isExteriorDest{ false };
         InteriorCellKind      sourceCellKind{ InteriorCellKind::kUnknown };
         InteriorCellKind      destCellKind{ InteriorCellKind::kUnknown };
@@ -464,6 +465,8 @@ namespace OSF::Seamless::Engine
     // Door inspection, animation, lock, audio, and visual hiding (EngineDoorHelpers.cpp)
     [[nodiscard]] bool                             InspectDoor(RE::TESObjectREFR* doorRef, DoorInfo& out);
     [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
+    // Whether the game turns away whoever uses the door: it is locked, on either side, or a quest has blocked it.
+    [[nodiscard]] bool                             IsDoorBarred(const RE::TESObjectREFR& door);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
