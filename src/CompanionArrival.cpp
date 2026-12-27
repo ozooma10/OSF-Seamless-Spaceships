@@ -1,9 +1,12 @@
 #include "CompanionArrival.h"
 
 #include "EngineBindings.h"
+#include "ShipPolicy.h"
 
 #include <algorithm>
 #include <atomic>
+#include <utility>
+#include <vector>
 
 namespace OSF::Seamless::CompanionArrival
 {
@@ -14,30 +17,66 @@ namespace OSF::Seamless::CompanionArrival
         using PlaceFollowersFn = void(
             RE::Actor*, RE::NiPoint3*, float, float, RE::TESObjectCELL*, RE::TESWorldSpace*, bool, bool);
 
+        enum class Moment
+        {
+            kOther,
+            kWalkingThrough,
+            kBringingIn
+        };
+
+        struct LeftBehind
+        {
+            RE::TESFormID id{ 0 };
+            FollowerPlace place;
+        };
+
         std::atomic<bool> g_waiting{ false };
         CompanionEntrance g_entrance;
         double            g_lastFrameMs{ 0.0 };
 
-        bool g_walkingThrough{ false };  // during such a move
-        bool g_leftBehind{ false };      // by that move
+        Moment                  g_moment{ Moment::kOther };
+        std::vector<LeftBehind> g_leftBehind;
 
-        // The game does this in two places, depending on where the player goes. One type per call site, so each keeps the
-        // call it replaced.
-        template <std::uint64_t Caller, std::ptrdiff_t Offset>
-        struct PlaceFollowers
+        [[nodiscard]] FollowerPlace FindPlace(const RE::Actor& follower, const RE::PlayerCharacter& player)
         {
-            static void Modified(
-                RE::Actor* leader, RE::NiPoint3* position, float yaw, float pitch,
-                RE::TESObjectCELL* cell, RE::TESWorldSpace* worldSpace, bool spaced, bool a8)
+            const auto* const cell = follower.parentCell;
+            const auto* const playerCell = player.parentCell;
+            const bool        isTogether = cell && playerCell &&
+                                    (cell == playerCell || (!cell->IsInterior() && !playerCell->IsInterior() && cell->cellWorldspace == playerCell->cellWorldspace));
+            return { .isAcross = !isTogether, .metersFromPlayer = follower.GetPosition().GetDistance(player.GetPosition()) };
+        }
+
+        // The game asks this before it puts everyone who follows the leader behind them.
+        struct CollectFollowers
+        {
+            static bool Modified(RE::Actor* leader, RE::BSScrapArray<RE::NiPointer<RE::Actor>>& followers)
             {
-                if (g_walkingThrough) {
-                    g_leftBehind = true;
-                    return;
+                const auto* const player = RE::PlayerCharacter::GetSingleton();
+                if (g_moment == Moment::kOther || !player || leader != player) {
+                    return Original(leader, followers);
                 }
-                Original(leader, position, yaw, pitch, cell, worldSpace, spaced, a8);
+
+                if (g_moment == Moment::kWalkingThrough) {
+                    (void)Original(leader, followers);
+                    for (const auto& follower : followers) {
+                        if (const auto place = FindPlace(*follower, *player); IsLeftBehind(place)) {
+                            g_leftBehind.push_back({ .id = follower->GetFormID(), .place = place });
+                        }
+                    }
+                    followers.clear();
+                    return false;
+                }
+
+                for (const auto& [id, place] : std::exchange(g_leftBehind, {})) {
+                    auto* const follower = RE::TESForm::LookupByID<RE::Actor>(id);
+                    if (follower && HasStillToCome(place, FindPlace(*follower, *player))) {
+                        followers.push_back(RE::NiPointer<RE::Actor>{ follower });
+                    }
+                }
+                return !followers.empty();
             }
 
-            static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
+            static inline REL::THook Original{ REL::ID(Engine::IDs::PlaceFollowersBehind), Engine::Offsets::kPlaceFollowersCollectCall, Modified };
         };
 
         // The game measures along the floor from the player to the spot and beyond. If there is no way it uses the spot itself.
@@ -56,7 +95,9 @@ namespace OSF::Seamless::CompanionArrival
             if (spacing) {
                 spacing->SetFloat(usualSpacing + (std::max)(place.metersFromPlayer - kUsualMeters, 0.0f));
             }
+            g_moment = Moment::kBringingIn;
             placeFollowers(&player, &position, place.yaw, 0.0f, cell, cell->IsInterior() ? nullptr : cell->cellWorldspace, true, true);
+            g_moment = Moment::kOther;
             if (spacing) {
                 spacing->SetFloat(usualSpacing);
             }
@@ -74,25 +115,23 @@ namespace OSF::Seamless::CompanionArrival
 
     bool AreHooksInstalled()
     {
-        using namespace Engine::IDs;
-        using namespace Engine::Offsets;
-        return Engine::AreInstalled<
-            PlaceFollowers<MovePlayerToInteriorCell, kMoveIntPlaceFollowersCall>, PlaceFollowers<PositionPlayer, kPosPlayerPlaceFollowersCall>>();
+        return Engine::AreInstalled<CollectFollowers>();
     }
 
     Scope::Scope(bool walksThrough, const std::optional<CompanionEntrance>& entrance) :
         m_entrance(entrance)
     {
-        g_walkingThrough = walksThrough;
-        g_leftBehind = false;
+        g_moment = walksThrough ? Moment::kWalkingThrough : Moment::kOther;
+        g_leftBehind.clear();
     }
 
     Scope::~Scope()
     {
-        g_walkingThrough = false;
-        // Someone who comes straight back is with their companions again.
-        const bool waiting = g_leftBehind && !g_waiting;
-        if (const auto* const player = RE::PlayerCharacter::GetSingleton(); waiting && player) {
+        g_moment = Moment::kOther;
+        // Nobody who was still on their way when the player turned back is left behind now.
+        const auto* const player = RE::PlayerCharacter::GetSingleton();
+        const bool        waiting = player && !g_leftBehind.empty();
+        if (waiting) {
             g_entrance = m_entrance.value_or(CompanionEntrance{ ToVec3(player->GetPosition()) });
             g_lastFrameMs = Engine::NowMs();
         }

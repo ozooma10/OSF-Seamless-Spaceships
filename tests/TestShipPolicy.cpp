@@ -562,6 +562,16 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(!CanOthersPassOpenBay(behind, 0x300u, /*isActor=*/true, /*isCompanion=*/true));
     CHECK(CanOthersPassOpenBay(behind, 0x400u, /*isActor=*/true, /*isCompanion=*/true));
 
+    // Who the game would have taken along when the player walked through, and who of them has still not come moments later
+    constexpr FollowerPlace across{ .isAcross = true, .metersFromPlayer = 2.0f };
+    constexpr FollowerPlace beside{ .isAcross = false, .metersFromPlayer = 2.0f };
+    constexpr FollowerPlace farOff{ .isAcross = false, .metersFromPlayer = 300.0f };
+    CHECK(IsLeftBehind(across) && IsLeftBehind(farOff) && !IsLeftBehind(beside));
+    CHECK(HasStillToCome(across, across) && HasStillToCome(farOff, farOff));
+    CHECK(!HasStillToCome(across, beside) && !HasStillToCome(farOff, beside));
+    // A quest has put them where it needs them, which may be a long way from the player
+    CHECK(!HasStillToCome(across, farOff));
+
     // VisualSnapTracker countdown & back-to-back arm safety
     VisualSnapTracker tracker{};
     tracker.Arm(true);

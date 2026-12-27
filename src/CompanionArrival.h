@@ -7,7 +7,8 @@
 // When the player changes cells the game puts everyone who follows them right behind them. In a doorway there is no floor
 // behind the player, so a companion ends up in the same spot, and the next picture is taken from inside them. A loading
 // screen hides that. When the player walks through, companions stay behind instead and come in a moment later, once there
-// is room for them and the camera looks elsewhere. The game still decides who follows.
+// is room for them and the camera looks elsewhere. The game still decides who follows, at the same moment as ever. Whoever
+// is with the player by then stays where they are, because a quest may have put them there.
 namespace OSF::Seamless::CompanionArrival
 {
     [[nodiscard]] bool AreHooksInstalled();

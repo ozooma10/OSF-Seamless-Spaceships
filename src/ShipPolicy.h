@@ -995,6 +995,26 @@ namespace OSF::Seamless
         return doorId == doors.behindFarSide || (isActor && !isCompanion);
     }
 
+    // Where someone who follows the player is.
+    struct FollowerPlace
+    {
+        bool  isAcross{ false };  // on the other side of a doorway, or anywhere else but in the same cell or outdoors
+        float metersFromPlayer{ 0.0f };
+    };
+
+    // When the player has just gone through a doorway. The others come along on foot.
+    [[nodiscard]] constexpr bool IsLeftBehind(const FollowerPlace& place) noexcept
+    {
+        constexpr float kWalksUpMeters = 50.0f;
+        return place.isAcross || place.metersFromPlayer > kWalksUpMeters;
+    }
+
+    // Moments later. Someone may have come by another door, or a quest may have moved them to where it needs them.
+    [[nodiscard]] constexpr bool HasStillToCome(const FollowerPlace& whenLeftBehind, const FollowerPlace& now) noexcept
+    {
+        return whenLeftBehind.isAcross ? now.isAcross : IsLeftBehind(now);
+    }
+
     // Engine-free 1-2 frame countdown tracker for Frame-0 exposure / shadow / GI arrival snap.
     struct VisualSnapTickPlan
     {
