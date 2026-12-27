@@ -25,7 +25,9 @@ Submit `OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1` twice through `S
 1. Use `-Mode Control` to fly without Seamless Spaceships.
 2. Use `-Mode Release -PackageRoot <unpacked mod directory>` to repeat with Seamless Spaceships. Pin its DLL too.
 
-The route chooses Cockpit at the Stroud bay in first person, takes off, waits for Max-Q to finish and holds Get Up. Compare `in-orbit` and `on-foot` screenshots in `artifacts/game-tests` across runs. The state check expects flight (8), then first or third person (0 or 20) in the ship. A correct state alone cannot prove the view looks right. Each run records camera samples in `events.jsonl`, DLL hashes in `result.json`, and fresh SFSE logs. Check that temporary cleanup finished. This route does not fly a landing.
+The route chooses Cockpit at the Stroud bay in first person, takes off, waits for Max-Q to finish and holds Get Up. First person (0) also works in flight. The check uses Max-Q's debug log to verify the player piloted the ship and left the seat. It checks the camera states and ship interior across those steps. This route does not fly a landing.
+
+Compare the `in-orbit` and `on-foot` screenshots in `artifacts/game-tests` across runs. A correct state alone cannot prove the view looks right. Check the loaded DLL hashes and temporary cleanup in `result.json`. To repeat the camera checks on an existing capture, dot-source `tools/profiling/Takeoff.ps1` and run `Test-FlightViews <run directory>`. This reads `events.jsonl`, the screenshots and the saved Max-Q log without touching the game.
 
 ## License
 
