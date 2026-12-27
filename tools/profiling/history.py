@@ -128,7 +128,7 @@ def history(runs):
     pages = [f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ship benchmark history</title><style>{STYLE}</style><main>
-<b>OSF SEAMLESS SPACESHIPS</b><h1>Ship benchmark history</h1>
+<b>SEAMLESS SPACESHIPS</b><h1>Ship benchmark history</h1>
 <p>Each bar shows the median of the longest game-thread intervals in each action window.
 Bars stop at 50 ms. The maximum includes four seconds of recovery. Lower is better.</p>
 <p>Control runs omit the mod. Release uses the normal DLL. Profile adds private timers.

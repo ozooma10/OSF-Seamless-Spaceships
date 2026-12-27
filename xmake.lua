@@ -2,7 +2,7 @@ includes("lib/commonlibsf")
 
 local version = "0.1.0"
 
-set_project("OSF Seamless Spaceships")
+set_project("Seamless Spaceships")
 set_version(version)
 set_license("GPL-3.0")
 set_languages("c++23")
@@ -12,9 +12,9 @@ add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 
 -- The target has the same name as the mod folder under XSE_SF_MODS_PATH.
-target("OSF Seamless Spaceships")
+target("Seamless Spaceships")
     add_rules("commonlibsf.plugin", {
-        name = "OSF Seamless Spaceships",
+        name = "Seamless Spaceships",
         author = "ozooma10",
         description = "Board and leave your ship without loading screens",
         email = "",
@@ -31,7 +31,7 @@ target("OSF Seamless Spaceships")
 
     -- CommonLibSF otherwise runs `xmake install` after every relink, which would overwrite a customized INI.
     set_values("commonlib.plugin.install", false)
-    add_installfiles("assets/OSF Seamless Spaceships.ini", { prefixdir = "SFSE/Plugins" })
+    add_installfiles("assets/Seamless Spaceships.ini", { prefixdir = "SFSE/Plugins" })
     add_installfiles("assets/settings/*.json", { prefixdir = "SFSE/Plugins/OSF/Settings/schemas" })
     add_installfiles("assets/(Meshes/**)", "assets/(Geometries/**)")
 
@@ -60,9 +60,9 @@ target("OSF Seamless Spaceships")
             path.join(plugindir, "OSF", "Settings", "schemas", "seamlessspaceships.json"))
 
         -- Changed settings survive a rebuild.
-        local ini = path.join(plugindir, "OSF Seamless Spaceships.ini")
+        local ini = path.join(plugindir, "Seamless Spaceships.ini")
         if not os.isfile(ini) then
-            os.cp(path.join(assets, "OSF Seamless Spaceships.ini"), ini)
+            os.cp(path.join(assets, "Seamless Spaceships.ini"), ini)
         end
         cprint("${green}[deploy] copied to %s", datadir)
     end)
@@ -71,10 +71,10 @@ target_end()
 -- The build that tools/package-release.ps1 packages. It leaves the details out of the log and never deploys.
 target("release")
     set_default(false)
-    set_basename("OSF Seamless Spaceships")
+    set_basename("Seamless Spaceships")
     set_targetdir("build/release-dll")
     add_rules("commonlibsf.plugin", {
-        name = "OSF Seamless Spaceships",
+        name = "Seamless Spaceships",
         author = "ozooma10",
         description = "Board and leave your ship without loading screens",
         email = "",
@@ -93,10 +93,10 @@ target_end()
 -- Private build for tools/airlock-proof, which puts a rough room behind a docking door. It never ships and never deploys.
 target("airlock-proof")
     set_default(false)
-    set_basename("OSF Seamless Spaceships")
+    set_basename("Seamless Spaceships")
     set_targetdir("build/airlock-proof")
     add_rules("commonlibsf.plugin", {
-        name = "OSF Seamless Spaceships",
+        name = "Seamless Spaceships",
         author = "ozooma10",
         description = "Private airlock test build",
         email = "",

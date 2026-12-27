@@ -45,7 +45,7 @@ void TestConfigParsing()
 
 void TestShippedIniDefaultParity()
 {
-    std::ifstream ini{ "assets/OSF Seamless Spaceships.ini" };
+    std::ifstream ini{ "assets/Seamless Spaceships.ini" };
     CHECK(ini.is_open());
     if (!ini.is_open()) {
         return;

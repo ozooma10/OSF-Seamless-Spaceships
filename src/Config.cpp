@@ -108,7 +108,7 @@ namespace OSF::Seamless
 #ifndef OSF_SEAMLESS_ENGINE_FREE
     void ConfigManager::LoadFromPluginDirectory()
     {
-        const auto    iniPath = GetCurrentModuleDirectory() / "OSF Seamless Spaceships.ini";
+        const auto    iniPath = GetCurrentModuleDirectory() / "Seamless Spaceships.ini";
         std::ifstream in{ iniPath };
         if (!in) {
             REX::INFO("[Config] No INI found at '{}'; using defaults", iniPath.string());

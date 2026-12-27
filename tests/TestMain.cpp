@@ -36,7 +36,7 @@ int main()
     TestShippedIniDefaultParity();
 
     if (OSF::Seamless::Tests::g_failures == 0) {
-        std::printf("ALL OSF SEAMLESS SPACESHIPS TESTS PASSED\n");
+        std::printf("ALL SEAMLESS SPACESHIPS TESTS PASSED\n");
         return 0;
     }
     std::fprintf(stderr, "%d TEST FAILURE(S)\n", OSF::Seamless::Tests::g_failures);

@@ -18,7 +18,7 @@ KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull op
          "pick held_door visual_boost").split()
 BAY_STATES = {"openBay": 1, "closed": 2, "detached": 3}
 STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked", *BAY_STATES}
-MOD = "OSF Seamless Spaceships"
+MOD = "Seamless Spaceships"
 EVENT = struct.Struct("<qII")
 COMPLETE = re.compile(
     r"Transition #(\d+) COMPLETE landedExit=(\w+) totalMs=([\d.]+) moveIntMs=([\d.]+) "

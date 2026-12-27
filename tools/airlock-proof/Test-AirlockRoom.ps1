@@ -19,7 +19,7 @@
 [CmdletBinding()]
 param(
     [string[]]$Step = @(),
-    [string]$PluginDll = (Join-Path $PSScriptRoot '..\..\build\airlock-proof\OSF Seamless Spaceships.dll'),
+    [string]$PluginDll = (Join-Path $PSScriptRoot '..\..\build\airlock-proof\Seamless Spaceships.dll'),
     [string]$HarnessRoot = '',
     [string]$ArtifactRoot = (Join-Path $PSScriptRoot '..\..\artifacts\airlock-proof')
 )
