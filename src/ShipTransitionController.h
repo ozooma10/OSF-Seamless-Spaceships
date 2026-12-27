@@ -200,9 +200,11 @@ namespace OSF::Seamless
         double                      m_bayIsShutAtMs{ 0.0 };  // 0 while no bay is swinging shut
 
         // Scoped HandleOpen -> SwapTeleportRequest flags (game thread only)
-        bool          m_inScopedNoFadeActivation{ false };
-        std::uint32_t m_swappedDoorFormId{ 0 };
-        bool          m_swappedSkipLoading{ false };
+        bool m_inScopedNoFadeActivation{ false };
+        bool m_swappedSkipLoading{ false };
+
+        // The door the player leaves by, until the game has moved them. A reset can clear it from another thread.
+        std::atomic<std::uint32_t> m_swappedDoorFormId{ 0 };
 
         // In-flight PositionPlayer flags (read from render pump & inner hooks)
         std::atomic<bool>          m_positionPlayerInFlight{ false };

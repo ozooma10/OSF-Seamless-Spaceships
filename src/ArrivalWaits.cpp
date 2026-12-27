@@ -235,4 +235,9 @@ namespace OSF::Seamless::ArrivalWaits
             g_arrival->position = position;
         }
     }
+
+    void Forget() noexcept
+    {
+        g_boardedShip = nullptr;
+    }
 }

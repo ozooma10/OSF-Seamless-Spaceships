@@ -26,4 +26,7 @@ namespace OSF::Seamless::ArrivalWaits
     // Where the player is about to arrive. Until one of these is called the game waits as usual.
     void ArriveInside(const RE::TESObjectCELL* ship);
     void ArriveOutside(RE::TESWorldSpace* worldSpace, const RE::NiPoint3& position);
+
+    // Before another world is loaded. Safe on any thread.
+    void Forget() noexcept;
 }

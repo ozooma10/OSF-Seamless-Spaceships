@@ -436,11 +436,13 @@ namespace OSF::Seamless
             m_suppressedStaleHandleOpenUntilMs = 0.0;
             m_bayIsShutAtMs = 0.0;
         }
+        m_swappedDoorFormId = 0u;
         m_openStroudBayHullFormId.store(0u, std::memory_order_release);
         OpenedDoors::Forget();
         g_passableRefs.Forget();
         VisualSnap::GetSingleton().RestoreNow(reason ? reason : "reset");
         LightingBlend::Stop();
+        ArrivalWaits::Forget();
         CompanionArrival::Forget();
         LadderHatch::Forget();
         ShipSubSceneManager::GetSingleton().OnWorldTeardown(nowMs, reason ? reason : "reset");
@@ -2259,8 +2261,8 @@ namespace OSF::Seamless
 
             (void)Engine::ClearPlayerPendingTravelAutosaveBit(player);
 
-            if (auto* const depDoor =
-                    m_swappedDoorFormId != 0u ? RE::TESForm::LookupByID<RE::TESObjectREFR>(m_swappedDoorFormId) : nullptr) {
+            const std::uint32_t depDoorId = m_swappedDoorFormId;
+            if (auto* const depDoor = depDoorId != 0u ? RE::TESForm::LookupByID<RE::TESObjectREFR>(depDoorId) : nullptr) {
                 const auto depBase = depDoor->GetBaseObject();
                 if (IsLandedDoorDirection(direction) && !walksThroughBay &&
                     depBase && IsOpenableHorizontalShipDoor(depBase->GetFormID())) {
