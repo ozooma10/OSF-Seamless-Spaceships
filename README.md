@@ -10,7 +10,7 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - **No time to climb?** Look at the hatch and press your Jump key (Space, or Y on a controller) instead of E, and the hatch takes you to the other side without the climb.
 - **Docked ships and starstations:** go through an airlock, or a docking hatch in the ceiling or floor, without a loading screen.
 - **Your ship's landing ramp:** look at it and press E to close or open it, from outside or from inside the bay. It still comes down by itself when you land.
-- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard.
+- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard. The Key, the Crimson Fleet's station, waits for you in the same way, because a scene plays in its hall when you first come in.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
 ## Limits

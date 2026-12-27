@@ -750,6 +750,7 @@ namespace OSF::Seamless
         kPlayerBusy,
         kDoorLocked,
         kNotStarstation,
+        kSceneWaitsInside,
         kOutOfTriggerRadius,
         kLowMemory,
         kAlreadyMounted
@@ -766,6 +767,8 @@ namespace OSF::Seamless
             return "DoorLocked";
         case ShipApproachRejectReason::kNotStarstation:
             return "NotStarstation";
+        case ShipApproachRejectReason::kSceneWaitsInside:
+            return "SceneWaitsInside";
         case ShipApproachRejectReason::kOutOfTriggerRadius:
             return "OutOfTriggerRadius";
         case ShipApproachRejectReason::kLowMemory:
@@ -776,6 +779,13 @@ namespace OSF::Seamless
         return "Unknown";
     }
 
+    // The first visit to the Key opens with a killing in its hall. The scene starts when the hall loads, and the game skips
+    // every part of it while the player is not there. So this hall, too, has to wait until the player goes through the door.
+    [[nodiscard]] constexpr bool DoesSceneWaitInside(std::uint32_t cellFormId) noexcept
+    {
+        return cellFormId == 0x00234E05u;  // StationTheKeyShipInterior
+    }
+
     // For a door that is known to lead into the ship, on a kind of approach that the settings allow.
     struct ShipApproachPreMountInput
     {
@@ -783,6 +793,7 @@ namespace OSF::Seamless
         bool                     playerBusy{ false };
         bool                     doorBarred{ false };
         bool                     destIsStarstation{ false };
+        std::uint32_t            destCellFormId{ 0 };
         bool                     destAlreadyMounted{ false };
         float                    distMeters{ 999.0f };
         std::uint64_t            availPhysMB{ 0 };
@@ -827,6 +838,9 @@ namespace OSF::Seamless
         // alarm and send the crew after the player. So that has to wait until the player goes through the door.
         if (input.kind == ShipApproachPreMountKind::kDockedBoardPartner && !input.destIsStarstation) {
             return { false, ShipApproachRejectReason::kNotStarstation };
+        }
+        if (DoesSceneWaitInside(input.destCellFormId)) {
+            return { false, ShipApproachRejectReason::kSceneWaitsInside };
         }
         // The engine mounts docked interiors itself, but never a landed ship's while the player is outside. One found
         // mounted there was left behind by an unload that came while it was still streaming in.

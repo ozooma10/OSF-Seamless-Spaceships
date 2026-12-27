@@ -1039,6 +1039,7 @@ namespace OSF::Seamless
             in.playerBusy = Engine::IsPlayerInCombat(player) || Engine::IsPlayerInDialogue();
             in.doorBarred = doorInfo.isBarred;
             in.destIsStarstation = Engine::IsStarstation(*targetShip);
+            in.destCellFormId = doorInfo.destCellFormId;
             in.destAlreadyMounted = Engine::CellHasMountedSubScene(doorInfo.destCell);
             in.distMeters = distMeters;
             in.availPhysMB = Engine::QueryAvailablePhysicalMemoryMB();
