@@ -436,13 +436,13 @@ namespace OSF::Seamless
         kStarbornSpecial
     };
 
-    // The two ends of the ladder shaft of a landing bay: ShipExtDoor_ShipCeilingLoadHatch and ShipFloorLoadHatch
-    inline constexpr std::uint32_t kFormIdOutsideHatch = 0x00144F86u;
-    inline constexpr std::uint32_t kFormIdInsideHatch = 0x00144F85u;
+    // The two ends of the ladder shaft of a landing bay
+    inline constexpr std::uint32_t kFormIdOutsideHatch = 0x00144F86u;  // ShipExtDoor_ShipCeilingLoadHatch
+    inline constexpr std::uint32_t kFormIdInsideHatch = 0x00144F85u;   // ShipFloorLoadHatch
 
-    // The hatches between docked ships: ShipDockingHatchCeiling01 and ShipDockingHatchFloor
-    inline constexpr std::uint32_t kFormIdDockingHatchCeiling = 0x00009CF4u;
-    inline constexpr std::uint32_t kFormIdDockingHatchFloor = 0x00205AA6u;
+    // The hatches between docked ships
+    inline constexpr std::uint32_t kFormIdDockingHatchCeiling = 0x00009CF4u;  // ShipDockingHatchCeiling01
+    inline constexpr std::uint32_t kFormIdDockingHatchFloor = 0x00205AA6u;    // ShipDockingHatchFloor
 
     [[nodiscard]] constexpr bool IsLandingHatch(std::uint32_t baseFormId) noexcept
     {
@@ -493,8 +493,8 @@ namespace OSF::Seamless
         { 0x0003E236u, ShipDoorGeometryClass::kStaticPlugDockingDoor },  // UC01_ExLg_DockingDoor01_Load
 
         // Vertical floor/ceiling ladder hatches (Nova NG-6, Deimos 120LD, Hope 4, top/bottom dockers)
-        { kFormIdInsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },   // ShipFloorLoadHatch
-        { kFormIdOutsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },  // ShipExtDoor_ShipCeilingLoadHatch
+        { kFormIdInsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },
+        { kFormIdOutsideHatch, ShipDoorGeometryClass::kVerticalLadderHatch },
         { kFormIdDockingHatchCeiling, ShipDoorGeometryClass::kVerticalLadderHatch },
         { kFormIdDockingHatchFloor, ShipDoorGeometryClass::kVerticalLadderHatch },
         { 0x00051CE8u, ShipDoorGeometryClass::kVerticalLadderHatch },          // ShipLDDoorFloor01

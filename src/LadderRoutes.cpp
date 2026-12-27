@@ -24,18 +24,18 @@ namespace OSF::Seamless
         constexpr Vec3 kTopRight{ kLadderSideMeters, 0.0f, 1.0f };
 
         constexpr LadderRouteSet kRoutes{ {
-            { 0x0001BD0Fu, kFoot, kTopLeft, kToRungs, kToLeft },
-            { 0x0001BD03u, kTopLeft, kFoot, kToRight, kFromRungs },
-            { 0x0001BD0Eu, kFoot, kTopRight, kToRungs, kToRight },
-            { 0x0001BD0Au, kTopRight, kFoot, kToLeft, kFromRungs },
-            { 0x0001BCFFu, kLeft, kTopLeft, kToRight, kToLeft },
-            { 0x0001BD01u, kLeft, kTopRight, kToRight, kToRight },
-            { 0x0001BD00u, kTopLeft, kLeft, kToRight, kToLeft },
-            { 0x0001BD02u, kTopLeft, kRight, kToRight, kToRight },
-            { 0x0001BD07u, kRight, kTopLeft, kToLeft, kToLeft },
-            { 0x0001BD06u, kRight, kTopRight, kToLeft, kToRight },
-            { 0x0001BD09u, kTopRight, kLeft, kToLeft, kToLeft },
-            { 0x0001BD08u, kTopRight, kRight, kToLeft, kToRight },
+            { 0x0001BD0Fu, kFoot, kTopLeft, kToRungs, kToLeft },     // TraversalLadderEnterBottomExitLeft
+            { 0x0001BD03u, kTopLeft, kFoot, kToRight, kFromRungs },  // TraversalLadderEnterLeftDownExitBottom
+            { 0x0001BD0Eu, kFoot, kTopRight, kToRungs, kToRight },   // TraversalLadderEnterBottomExitRight
+            { 0x0001BD0Au, kTopRight, kFoot, kToLeft, kFromRungs },  // TraversalLadderEnterRightDownExitBottom
+            { 0x0001BCFFu, kLeft, kTopLeft, kToRight, kToLeft },     // TraversalLadderEnterLeftUpExitLeft
+            { 0x0001BD01u, kLeft, kTopRight, kToRight, kToRight },   // TraversalLadderEnterLeftUpExitRight
+            { 0x0001BD00u, kTopLeft, kLeft, kToRight, kToLeft },     // TraversalLadderEnterLeftDownExitLeft
+            { 0x0001BD02u, kTopLeft, kRight, kToRight, kToRight },   // TraversalLadderEnterLeftDownExitRight
+            { 0x0001BD07u, kRight, kTopLeft, kToLeft, kToLeft },     // TraversalLadderEnterRightUpExitLeft
+            { 0x0001BD06u, kRight, kTopRight, kToLeft, kToRight },   // TraversalLadderEnterRightUpExitRight
+            { 0x0001BD09u, kTopRight, kLeft, kToLeft, kToLeft },     // TraversalLadderEnterRightDownExitLeft
+            { 0x0001BD08u, kTopRight, kRight, kToLeft, kToRight },   // TraversalLadderEnterRightDownExitRight
         } };
 
         [[nodiscard]] Vec3 PlaceOnLadder(Vec3 ladderPos, float ladderYaw, float ladderHeight, const Vec3& point) noexcept

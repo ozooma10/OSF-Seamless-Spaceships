@@ -75,8 +75,8 @@ namespace OSF::Seamless::LandingRamp
 
     void OnDataLoaded()
     {
-        constexpr RE::TESFormID kShipRampKeyword = 0x0023E014;
-        constexpr RE::TESFormID kStarbornWing = 0x0032AA4C;  // has that keyword too, as it moves whenever a ramp would
+        constexpr RE::TESFormID kShipRampKeyword = 0x0023E014;  // ShipRampKeyword
+        constexpr RE::TESFormID kStarbornWing = 0x0032AA4C;     // StarbornShipExtWingHelper, has that keyword too, as it moves whenever a ramp would
 
         auto* const data = RE::TESDataHandler::GetSingleton();
         auto* const settings = RE::GameSettingCollection::GetSingleton();

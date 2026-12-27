@@ -52,15 +52,15 @@ namespace OSF::Seamless
         case 0x00231E18u:  // SMOD_Plug_Hope_Bottom
         case 0x00237E5Cu:  // SMOD_Plug_Stroud_Bottom
         case 0x00223F5Bu:  // SMOD_Plug_Taiyo_Bottom
-        case 0x0002C701u:
-        case 0x0002C731u:
-        case 0x0002C733u:
-        case 0x0018A8A7u:
-        case 0x00231AC7u:
-        case 0x0031608Fu:
-        case 0x0014ACB9u:
-        case 0x001DE454u:
-        case 0x002A084Du:
+        case 0x0002C701u:  // SMOD_Plug_Nova_Bottom_NoRemove
+        case 0x0002C731u:  // SMOD_Plug_Hope_Cockpit_Bottom
+        case 0x0002C733u:  // SMOD_Plug_Stroud_Cockpit_Bottom
+        case 0x0018A8A7u:  // SMOD_Plug_Taiyo_Bottom_NoRemove
+        case 0x00231AC7u:  // SMOD_Plug_Stroud_Bottom_NoRemove
+        case 0x0031608Fu:  // SMOD_Plug_Deimos_Bottom_NoRemove
+        case 0x0014ACB9u:  // LMOD_Plug_Nova_Bottom
+        case 0x001DE454u:  // LMOD_Plug_Hope_Bottom
+        case 0x002A084Du:  // LMOD_Plug_Deimos_Bottom
             return true;
         default:
             return false;
@@ -116,11 +116,15 @@ namespace OSF::Seamless
     [[nodiscard]] constexpr std::optional<BayHull> FindBayHull(std::uint32_t baseFormId) noexcept
     {
         constexpr std::array kHulls{
-            BayHull{ .baseFormId = 0x00030211u, .collision = "Base" },                                               // SMOD_Bay_Nova_NG-6
-            BayHull{ .baseFormId = 0x0023BBD6u, .collision = "collisionHelper_c_SMOD_Bay_Deimos_120LD_Fore001" },
-            BayHull{ .baseFormId = 0x00239315u, .collision = "collisionHelper_c_SMOD_Bay_Deimos_120LD_Aft001" },
-            BayHull{ .baseFormId = 0x00059B2Cu, .collision = "collisionHelper_C_SMOD_Bay_Hope_Hope-4_Fore001", .roof = { "Main:129", "Object7194:119" } },
-            BayHull{ .baseFormId = 0x0005C760u }                                                                     // SMOD_LandBay_Hope_Interior
+            BayHull{ .baseFormId = 0x00030211u,  // SMOD_Bay_Nova_NG-6
+                .collision = "Base" },
+            BayHull{ .baseFormId = 0x0023BBD6u,  // SMOD_Bay_Deimos_120LD_Fore
+                .collision = "collisionHelper_c_SMOD_Bay_Deimos_120LD_Fore001" },
+            BayHull{ .baseFormId = 0x00239315u,  // SMOD_Bay_Deimos_120LD_Aft
+                .collision = "collisionHelper_c_SMOD_Bay_Deimos_120LD_Aft001" },
+            BayHull{ .baseFormId = 0x00059B2Cu,  // SMOD_Bay_Hope_Hope-4
+                .collision = "collisionHelper_C_SMOD_Bay_Hope_Hope-4_Fore001", .roof = { "Main:129", "Object7194:119" } },
+            BayHull{ .baseFormId = 0x0005C760u }  // SMOD_LandBay_Hope_Interior
         };
         for (const auto& hull : kHulls) {
             if (hull.baseFormId == baseFormId) {

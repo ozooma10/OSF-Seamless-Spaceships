@@ -3,9 +3,10 @@
 Checks the source and the release files of OSF Seamless Spaceships:
   1. Every Address Library ID in src/ exists in the Address Library for 1.16.244.0, and the address in its comment is right.
   2. The calls and table slots that src/EngineBindings.h names lead where their comments say, in Starfield.exe itself.
-  3. The settings file and src/Config.cpp know the same keys, with the same defaults. So do the page in OSF Settings and
+  3. Every form ID in src/ is the record of Starfield.esm that its comment names.
+  4. The settings file and src/Config.cpp know the same keys, with the same defaults. So do the page in OSF Settings and
      src/SettingsMenu.cpp.
-  4. Everything a release needs is there, with the models that the source loads.
+  5. Everything a release needs is there, with the models that the source loads.
 It also lists every place that patches code or a table of the game.
 """
 
@@ -13,10 +14,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import mmap
 import os
 import re
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 
@@ -226,6 +229,49 @@ def audit_targets(repo: Path, id_to_rva: dict[int, int], exe_path: Path) -> list
     return errors
 
 
+def read_editor_ids(esm_path: Path, wanted: set[int]) -> dict[int, str]:
+    """The editor IDs of those records of a master file that are no placed objects."""
+    found: dict[int, str] = {}
+    with esm_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        pos = 24 + struct.unpack_from("<I", data, 4)[0]
+        while pos < len(data):
+            _, group_size, label = struct.unpack_from("<4sI4s", data, pos)
+            end = pos + group_size
+            record = pos + 24
+            while record < end and label not in (b"CELL", b"WRLD"):
+                kind, size, flags, form_id = struct.unpack_from("<4sIII", data, record)
+                if kind == b"GRUP":  # what belongs to the record before it
+                    record += size
+                    continue
+                if form_id in wanted:
+                    body = data[record + 24:record + 24 + size]
+                    if flags & 0x40000:
+                        body = zlib.decompress(body[4:])
+                    if body[:4] == b"EDID":  # always the first
+                        found[form_id] = body[6:6 + struct.unpack_from("<H", body, 4)[0]].rstrip(b"\0").decode()
+                record += 24 + size
+            pos = end
+    return found
+
+
+def audit_forms(repo: Path, esm_path: Path) -> list[str]:
+    form_re = re.compile(r"\b0x(00[0-9A-Fa-f]{6})u?\b")
+    no_form = 0x00FFFFFF  # what physics uses for "no body"
+
+    named: list[tuple[str, int, str]] = []
+    for path in sorted((repo / "src").glob("*.[ch]*")):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code, _, comment = line.partition("//")
+            name = re.match(r"\s*([\w-]*)", comment)[1]
+            named += [(f"{path.name}:{lineno}", int(m[1], 16), name) for m in form_re.finditer(code) if int(m[1], 16) != no_form]
+
+    editor_ids = read_editor_ids(esm_path, {form_id for _, form_id, _ in named})
+    errors = [f"{place}: 0x{form_id:08X} is {editor_ids.get(form_id, 'no record')}, but its comment says '{name}'"
+              for place, form_id, name in named if editor_ids.get(form_id) != name]
+    print(f"[Forms]   Compared with {esm_path.name}: form IDs={len(named)} mismatches={len(errors)}")
+    return errors
+
+
 def audit_ini_parity(repo: Path) -> list[str]:
     errors: list[str] = []
     ini_path = repo / "assets" / "OSF Seamless Spaceships.ini"
@@ -388,6 +434,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="OSF Seamless Spaceships hygiene & AddrLib audit")
     parser.add_argument("--vlib", type=Path, default=None, help=f"Path to {VLIB_NAME}")
     parser.add_argument("--exe", type=Path, default=GAME_ROOT / "Starfield.exe", help="Path to Starfield.exe 1.16.244.0")
+    parser.add_argument("--esm", type=Path, default=GAME_ROOT / "Data" / "Starfield.esm", help="Path to Starfield.esm")
     args = parser.parse_args()
 
     repo = Path(__file__).resolve().parent.parent
@@ -398,12 +445,16 @@ def main() -> int:
     if not args.exe.is_file():
         print("ERROR: Could not locate Starfield.exe; pass --exe <path>", file=sys.stderr)
         return 2
+    if not args.esm.is_file():
+        print("ERROR: Could not locate Starfield.esm; pass --esm <path>", file=sys.stderr)
+        return 2
 
     id_to_rva = load_vlib(vlib_path)
 
     all_errors: list[str] = []
     all_errors.extend(audit_addrlib(repo, id_to_rva))
     all_errors.extend(audit_targets(repo, id_to_rva, args.exe))
+    all_errors.extend(audit_forms(repo, args.esm))
     all_errors.extend(audit_ini_parity(repo))
     all_errors.extend(audit_menu_parity(repo))
     all_errors.extend(audit_packaging(repo))
@@ -415,7 +466,7 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, call targets, INI and menu parity, and packaging.")
+    print("\nAUDIT PASSED: 0 errors across AddrLib bindings, call targets, form IDs, INI and menu parity, and packaging.")
     return 0
 
 
