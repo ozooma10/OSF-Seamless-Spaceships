@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff')][string]$Route = 'Hatch',
+    [string]$FlightPlugins,
+    [string]$PackageRoot,
     [ValidateRange(1,12)][int]$Rounds = 4,
     [ValidatePattern('^[0-9A-Fa-f]{8}$')][string]$ShipList,  # one with the door type of the route, or its usual one
     [ValidateRange(4,60)][int]$Seconds = 10,
@@ -25,10 +27,12 @@ if ($PinnedBuild) {
 }
 $manifest = Join-Path $bin 'benchmark.json'
 $targets = @('ShipObserver','ShipProfile',$modName)
-if ($Mode -eq 'Control' -and $Route -ne 'Hatch') { throw 'Only Hatch has a mod-absent control.' }
-if ($Interactive.IsPresent -ne ($Route -eq 'Ladder') -or ($Interactive -and $Mode -eq 'Build')) {
-    throw 'Only the live Ladder route requires and accepts -Interactive.'
+$takeoff = $Route -eq 'Takeoff'
+if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff') { throw 'Only Hatch and Takeoff have a mod-absent control.' }
+if ($Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff') -or ($Interactive -and $Mode -eq 'Build')) {
+    throw 'Only the live Ladder and Takeoff routes require and accept -Interactive.'
 }
+if (!$takeoff -and ($PackageRoot -or $FlightPlugins)) { throw 'Flight plugins and packaged builds are for Takeoff only.' }
 if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
 
 function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File).Hash }
@@ -41,7 +45,23 @@ function Get-ModelHashes([string]$Root) {
     return $models
 }
 
-if (!$SkipBuild) {
+if ($takeoff) {
+    $ShipList = '00055FBA'
+    $Rounds = 1
+    if (!$SkipBuild -or $PinnedBuild -or !$FlightPlugins -or $Mode -notin 'Control','Release' -or
+        [bool]$PackageRoot -ne ($Mode -eq 'Release')) {
+        throw 'Takeoff requires -SkipBuild, -FlightPlugins and either -Mode Control or -Mode Release -PackageRoot <mod folder>.'
+    }
+    $FlightPlugins = [IO.Path]::GetFullPath($FlightPlugins,$project)
+    $build = @{ hashes = @{ ShipObserver=Get-Digest "$bin\ShipObserver.dll" } }
+    if ($PackageRoot) {
+        $PackageRoot = [IO.Path]::GetFullPath($PackageRoot,$project)
+        $asset = "$PackageRoot\SFSE\Plugins\$modName.ini"
+        $build.hashes[$modName] = Get-Digest "$PackageRoot\SFSE\Plugins\$modName.dll"
+        $build.ini = Get-Digest $asset
+        $build.models = Get-ModelHashes $PackageRoot
+    }
+} elseif (!$SkipBuild) {
     # Keep the build step private even if the developer has automatic deployment enabled.
     $previousMods = $env:XSE_SF_MODS_PATH
     Push-Location $project
@@ -63,12 +83,14 @@ if (!$SkipBuild) {
         Pop-Location
     }
 }
-$build = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
-if ($build.schema -ne 2) { throw 'Rebuild with the game-drain sampler.' }
-foreach ($target in $targets) {
-    if ((Get-Digest "$bin\$target.dll") -ne $build.hashes[$target]) { throw "Unpinned $target.dll" }
+if (!$takeoff) {
+    $build = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+    if ($build.schema -ne 2) { throw 'Rebuild with the game-drain sampler.' }
+    foreach ($target in $targets) {
+        if ((Get-Digest "$bin\$target.dll") -ne $build.hashes[$target]) { throw "Unpinned $target.dll" }
+    }
+    if ((Get-Digest $asset) -ne $build.ini) { throw 'Unpinned INI' }
 }
-if ((Get-Digest $asset) -ne $build.ini) { throw 'Unpinned INI' }
 if ($Route -eq 'Ladder' -and !$build.ContainsKey('models')) { throw 'This build predates ladder climbing.' }
 if ($Mode -eq 'Build') { return }
 
@@ -77,6 +99,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Environment.ps1"
 . "$HarnessRoot\scripts\Reports.ps1"
 . "$PSScriptRoot\profiling\ShipRoute.ps1"
+. "$PSScriptRoot\profiling\Takeoff.ps1"
 
 $script:Config.TestProfile = 'OSF Ship Benchmark'
 $script:HarnessModName = 'OSF Ship Benchmark - Payload'
@@ -123,7 +146,11 @@ function Initialize-ShipBenchmark {
     $null = New-Item -ItemType Directory -Path $plugins,$loader
     Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
-    foreach ($name in $enabled) { Copy-Item -LiteralPath "$bin\$name.dll" $plugins }
+    foreach ($name in $enabled) {
+        $from = if ($PackageRoot -and $name -eq $modName) { "$PackageRoot\SFSE\Plugins" } else { $bin }
+        Copy-Item -LiteralPath "$from\$name.dll" $plugins
+    }
+    if ($takeoff) { Install-FlightPlugins $plugins }
     $Run.bench.staged = @{}
     foreach ($file in Get-ChildItem $plugins,$loader -Filter '*.dll') {
         $Run.bench.staged[$file.BaseName] = Get-Digest $file.FullName
@@ -132,7 +159,7 @@ function Initialize-ShipBenchmark {
         Copy-Item -LiteralPath $asset $plugins
         if ((Get-Digest "$plugins\$modName.ini") -ne $build.ini) { throw 'Wrong INI.' }
         if ($build.ContainsKey('models')) {
-            $root = Split-Path $asset
+            $root = if ($PackageRoot) { $PackageRoot } else { Split-Path $asset }
             foreach ($tree in 'Meshes','Geometries') { Copy-Tree "$root\$tree" "$ModRoot\$HarnessModName\$tree" }
             $models = Get-ModelHashes "$ModRoot\$HarnessModName"
             if ($models.Count -ne $build.models.Count) { throw 'Wrong number of staged models.' }
@@ -149,7 +176,7 @@ function Initialize-ShipBenchmark {
         }
         $Run.bench.effectiveIni = Get-Digest "$plugins\$modName.ini"
         Copy-Item -LiteralPath "$plugins\$modName.ini" -Destination $Run.path
-    } else {
+    } elseif (!$takeoff) {
         Copy-Item -LiteralPath $asset -Destination $Run.path
     }
     $Run.bench.address = Get-Digest "$ModRoot\$library\SFSE\Plugins\versionlib-1-16-244-0.bin"
@@ -164,9 +191,9 @@ function Connect-ShipBenchmark {
     if (!$game -or $game.SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Unexpected game session.' }
     $Run.bench.runtime = $game.MainModule.FileVersionInfo.FileVersion
     $Run.bench.loaded = @{}
-    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions'))) {
+    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions','MaxQ','SoftLanding'))) {
         $module = @($game.Modules | Where-Object ModuleName -EQ "$name.dll")
-        if ($name -notin $enabled -and $name -notin 'OSFTestHarness','AutoStartSFSE') {
+        if (!$Run.bench.staged.ContainsKey($name)) {
             if ($module.Count) { throw "Unexpected module $name" }
             continue
         }
@@ -174,7 +201,7 @@ function Connect-ShipBenchmark {
         $digest = Get-Digest $module[0].FileName
         $Run.bench.loaded[$name] = $digest
         if ($digest -ne $Run.bench.staged[$name]) { throw "Unexpected payload for $name" }
-        if ($name -in $enabled -and $digest -ne $build.hashes[$name]) { throw "Wrong loaded $name" }
+        if ($build.hashes.ContainsKey($name) -and $digest -ne $build.hashes[$name]) { throw "Wrong loaded $name" }
     }
     foreach ($name in $enabled | Where-Object { $_ -ne $modName }) {
         $map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting("Local\$name-$($game.Id)")
@@ -218,12 +245,18 @@ try {
     Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
-    Invoke-ShipRoute
+    if ($takeoff) {
+        Copy-Item "$PSScriptRoot\profiling\Takeoff.ps1" -Destination $dir
+        Invoke-Takeoff
+    } else {
+        Invoke-ShipRoute
+    }
     Start-Sleep -Milliseconds 500
     $outcome = 'passed'
-    $message = 'Capture complete. Score the trace separately.'
+    $message = if ($takeoff) { 'Check the view in orbit and on foot in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
+    if ($takeoff -and $message.StartsWith('[camera]')) { $outcome = 'failed' }
     Write-Warning $message
     if ($Session) {
         try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }
@@ -240,4 +273,5 @@ try {
         }
     } finally { if ($lock) { $lock.Dispose() } }
 }
+if ($outcome -eq 'failed') { exit 1 }
 if ($outcome -ne 'passed') { exit 2 }

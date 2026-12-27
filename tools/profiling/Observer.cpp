@@ -26,7 +26,7 @@ namespace
                 }
                 const auto base = ref->GetBaseObject();
                 if (!base || !base->Is(RE::FormType::kDOOR) ||
-                    (base->GetFormID() != 0x144F86 && base->GetFormID() != 0x1721E1)) {
+                    (base->GetFormID() != 0x144F86 && base->GetFormID() != 0x1721E1 && base->GetFormID() != 0x16C025)) {
                     return kContinue;
                 }
                 Engine::DoorInfo info;
@@ -62,6 +62,29 @@ namespace
     std::atomic<bool> g_pending{ false };
     using Queue = RE::BSService::TaskQueue;
 
+    // Sample only on request. The host never gets engine pointers.
+    void ReadCamera(Bench::Capture& capture)
+    {
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        if (!camera || !camera->currentState) {
+            InterlockedExchange(&capture.request, -1);
+            return;
+        }
+        const auto index = [camera](const void* state) {
+            for (std::uint32_t i = 0; i < RE::CameraState::kTotal; ++i) {
+                if (camera->cameraStates[i] == state) {
+                    return i;
+                }
+            }
+            return static_cast<std::uint32_t>(RE::CameraState::kTotal);
+        };
+        const auto stack = camera->stateStack.GetStates();
+        capture.camera = index(camera->currentState);
+        capture.stackDepth = static_cast<std::uint32_t>(stack.size());
+        capture.stackTop = stack.empty() ? RE::CameraState::kTotal : index(stack.back());
+        InterlockedExchange(&capture.request, 5);
+    }
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -80,7 +103,12 @@ namespace
                 }
                 Bench::Record({ Bench::Now(), 0, Bench::Kind::kTick });
                 auto& capture = *Bench::g_capture;
-                if (InterlockedCompareExchange(&capture.request, 2, 1) != 1) {
+                const auto request = InterlockedCompareExchange(&capture.request, 2, 1);
+                if (request == 4) {
+                    ReadCamera(capture);
+                    return;
+                }
+                if (request != 1) {
                     return;
                 }
                 try {
