@@ -10,8 +10,6 @@ namespace OSF::Seamless
     struct RuntimeConfig
     {
         bool                 enabled{ true };
-        bool                 preserveTravelAutosave{ true };
-        bool                 blendLighting{ true };
         ShipTransitionConfig ship{};
 
         bool operator==(const RuntimeConfig&) const = default;

@@ -52,9 +52,9 @@ With [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) installed, t
 - climbing ladders
 - opening and closing the landing ramp
 
-An open bay or hatch shuts when you change one of the first three. If you closed your ship's landing ramp, open it before you turn off the ramp or the mod. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
+An open bay or hatch shuts when you turn the mod, the walk or the climb on or off. If you closed your ship's landing ramp, open it before you turn off the ramp or the mod. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
 
-All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, each with a short explanation. They are read when the game starts. Those four only count there without OSF Settings.
+All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, which is read when the game starts. The ones above only count there without OSF Settings.
 
 ## Building
 

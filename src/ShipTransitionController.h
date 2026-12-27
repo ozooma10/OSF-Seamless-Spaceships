@@ -185,7 +185,6 @@ namespace OSF::Seamless
             std::uint32_t shipFormId{ 0 };
             Vec3          doorPos{};
             DoorwayFrame  flippedFrame{};
-            float         effectiveCloseDistMeters{ 4.5f };
             double        lastTickMs{ 0.0 };
             double        elapsedActiveMs{ 0.0 };
         };

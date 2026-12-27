@@ -158,7 +158,6 @@ namespace OSF::Seamless
         }
         ctx.shipHandle = shipHandle;
 
-        const auto         homeShip = Engine::GetPlayerHomeShipSafe(player);
         RE::TESWorldSpace* shipWs = nullptr;
 
         probe.shipRefValid = (shipRef != nullptr &&
@@ -167,7 +166,6 @@ namespace OSF::Seamless
             ctx.shipFormId = shipRef->GetFormID();
             probe.shipDisabledOrDeleted = (shipRef->IsDisabled() || shipRef->IsDeleted());
             probe.shipHas3D = static_cast<bool>(shipRef->Get3D(false));
-            probe.shipIsPlayerHomeShip = (homeShip && homeShip.get() == shipRef);
             probe.shipInSpace = shipRef->IsInSpace(true);
             probe.shipDocked = shipRef->IsSpaceshipDocked();
             probe.shipIsLanded = shipRef->IsSpaceshipLanded();
@@ -765,13 +763,10 @@ namespace OSF::Seamless
 
     void ShipSubSceneManager::ArmCockpitTransition(
         Engine::TeleportRequestView& request,
-        ShipTransitionDirection      direction,
-        bool                         preserveTravelAutosave) noexcept
+        ShipTransitionDirection      direction) noexcept
     {
         request.skipLoadingScreen = 1u;
-        if (preserveTravelAutosave && request.allowTravelAutosave == 0u) {
-            request.allowTravelAutosave = 1u;
-        }
+        request.allowTravelAutosave = 1u;
         ArmTransition(direction, Engine::NowMs());
     }
 
@@ -996,7 +991,7 @@ namespace OSF::Seamless
             }
 
             if (ShouldCancelShipApproachPreMount(
-                    curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, distMeters, cfg.ship)) {
+                    curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, distMeters)) {
                 (void)DetachManagedSubSceneIfNeeded(
                     !stillValidState ? "approach ship state changed"
                                      : (blockingUi ? "approach blocking UI"
@@ -1302,7 +1297,7 @@ namespace OSF::Seamless
                         const auto ctx = self.EvaluateLiveLandedProbe(
                             ShipTransitionDirection::kBoardCockpit, player, nullptr, localReq);
                         if (ctx.result.eligible) {
-                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit, cfg.preserveTravelAutosave);
+                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit);
                             REX::INFO("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
                                 ctx.shipFormId, ctx.shipCellFormId);
                         } else {
@@ -1312,7 +1307,7 @@ namespace OSF::Seamless
                         const auto ctx = self.EvaluateLiveDockedProbe(
                             ShipTransitionDirection::kDockedReturnCockpit, player, nullptr, localReq);
                         if (ctx.result.eligible) {
-                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit, cfg.preserveTravelAutosave);
+                            self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit);
                             REX::INFO("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
                                 ctx.homeShipFormId, ctx.destCellFormId);
                         } else {
@@ -1344,7 +1339,7 @@ namespace OSF::Seamless
                     const auto  ctx = self.EvaluateLiveLandedProbe(
                         ShipTransitionDirection::kExitCockpit, player, nullptr, localReq);
                     if (ctx.result.eligible) {
-                        self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit, cfg.preserveTravelAutosave);
+                        self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit);
                         REX::INFO("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
                             ctx.shipFormId, localReq->worldSpace->GetFormID());
                     } else {

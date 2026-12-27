@@ -88,21 +88,16 @@ void TestOpenHatch()
 {
     const auto shaft = MakeShaft();
 
-    // It never shuts on the player. Inside it does soon after, and outside it stays open near the ship if that is wanted.
+    // It never shuts on the player. Inside it does once they are 2 m away, and outside it stays open near the ship.
     for (const bool isInside : { false, true }) {
-        for (const bool keepOpen : { false, true }) {
-            CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.05f, 0.0f, 0.0f), isInside, 999.0f, keepOpen));
-            CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 0.0f, 0.0f, -3.0f), isInside, 999.0f, keepOpen));
-            CHECK(!ShouldShutHatch(shaft, Vec3{ NAN, 0.0f, 0.0f }, isInside, 999.0f, keepOpen));
-            CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside, 5.0f, keepOpen));
-        }
-        CHECK(ShouldShutHatch(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside, 10.5f, false));
-        CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside, 999.0f, true));
+        CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.05f, 0.0f, 0.0f), isInside));
+        CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 0.0f, 0.0f, -3.0f), isInside));
+        CHECK(!ShouldShutHatch(shaft, Vec3{ NAN, 0.0f, 0.0f }, isInside));
+        CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside));
     }
-    CHECK(ShouldShutHatch(shaft, At(shaft, true, 2.1f, 0.0f, 0.0f), true, 0.1f, true));
-    CHECK(ShouldShutHatch(shaft, At(shaft, false, 5.0f, 0.0f, 0.0f), false, 1.0f, false));
-    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false, 60.0f, true));
-    CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false, 2.0f, true));
+    CHECK(ShouldShutHatch(shaft, At(shaft, true, 2.1f, 0.0f, 0.0f), true));
+    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false));
+    CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false));
 
     // Who is in its way, and who would be left in the air by it. That is asked for a save, too.
     for (const bool isInside : { false, true }) {

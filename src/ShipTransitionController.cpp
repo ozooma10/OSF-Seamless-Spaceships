@@ -21,7 +21,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -723,8 +722,9 @@ namespace OSF::Seamless
         }
 
         config.Set(chosen);
-        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} rampPrompt={}", chosen.enabled,
-            chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb, chosen.ship.landingRampPrompt);
+        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} rampPrompt={}",
+            chosen.enabled, chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb,
+            chosen.ship.landingRampPrompt);
     }
 
     ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(
@@ -850,18 +850,11 @@ namespace OSF::Seamless
 
             const auto    openState = doorRef ? Engine::GetDoorOpenState(doorRef) : DoorOpenState::kNone;
             const auto    pPos = snap.isBoard ? KeepOnBayFloor(player, snap.frame) : player->GetPosition();
-            BayHoldLimits limits{};
-            if (cfg.ship.keepBayOpenWhileNearShip) {
-                limits.cancelDistMeters = kBayKeepOpenRadiusMeters;
-                limits.timeoutMs = std::numeric_limits<double>::infinity();
-            }
             const auto step = EvaluateWalkThroughStep(
                 snap.frame,
                 Vec3{ pPos.x, pPos.y, pPos.z },
                 openState,
-                destReady,
-                nextElapsedMs,
-                limits);
+                destReady);
 
             if (step.action == WalkThroughAction::kCommit) {
                 if (openState == DoorOpenState::kOpen) {  // the player can also slip through while it still opens
@@ -1122,10 +1115,7 @@ namespace OSF::Seamless
                 if (ShouldAutoCloseArrivalDoor(
                         snap.doorPos,
                         Vec3{ pPos.x, pPos.y, pPos.z },
-                        nextElapsedMs,
-                        snap.effectiveCloseDistMeters,
-                        snap.flippedFrame.atSeam,
-                        cfg.ship.keepBayOpenWhileNearShip)) {
+                        nextElapsedMs)) {
                     std::scoped_lock lock{ m_stateMutex };
                     if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                         doorToClose = doorBRef;
@@ -1538,8 +1528,7 @@ namespace OSF::Seamless
                     const bool    scopedDocked = ShipSubSceneManager::GetSingleton().IsScopedDockedCockpitActive(scopedDockedDoorId);
                     const bool    anyScopedNoFade = ctrl.m_inScopedNoFadeActivation || scopedDocked;
 
-                    if (anyScopedNoFade && ConfigManager::GetSingleton().Get().preserveTravelAutosave &&
-                        localReq->skipLoadingScreen != 0u && localReq->allowTravelAutosave == 0u) {
+                    if (anyScopedNoFade && localReq->skipLoadingScreen != 0u) {
                         localReq->allowTravelAutosave = 1u;
                     }
 
@@ -2317,8 +2306,6 @@ namespace OSF::Seamless
             // Arm arrival Door B watch for horizontal landing bay walk-throughs
             if (doneCommit.active && doneCommit.openedDoorB && crossing.doorBFormId != 0u &&
                 player && player->parentCell) {
-                const Vec3  doorBPos = crossing.frame.doorBPos;
-                const float arrDist = player->GetPosition().GetDistance(RE::NiPoint3{ doorBPos.x, doorBPos.y, doorBPos.z });
                 std::scoped_lock lock{ m_stateMutex };
                 m_arrivalDoor = ArrivalDoorWatch{};
                 m_arrivalDoor.active = true;
@@ -2332,10 +2319,8 @@ namespace OSF::Seamless
                 m_arrivalDoor.partnerWorldSpaceFormId = crossing.sourceWorldSpaceFormId;
                 m_arrivalDoor.shipHandle = crossing.shipHandle;
                 m_arrivalDoor.shipFormId = crossing.shipFormId;
-                m_arrivalDoor.doorPos = doorBPos;
+                m_arrivalDoor.doorPos = crossing.frame.doorBPos;
                 m_arrivalDoor.flippedFrame = FlipDoorwayFrame(crossing.frame);
-                m_arrivalDoor.effectiveCloseDistMeters =
-                    (std::max)(kArrivalDoorCloseDistMeters, arrDist + 0.90f);
                 m_arrivalDoor.lastTickMs = endMs;
                 m_arrivalDoor.elapsedActiveMs = 0.0;
             }

@@ -1,6 +1,5 @@
 #include "LadderHatch.h"
 
-#include "Config.h"
 #include "EngineBindings.h"
 #include "HatchChanges.h"
 #include "HatchPrompt.h"
@@ -74,7 +73,6 @@ namespace OSF::Seamless::LadderHatch
             bool              isRoofOpen{ false };
 
             double lastFrameMs{ 0.0 };
-            float  openSec{ 0.0f };                // since the player was last in the way
             float  sinceCrossingSec{ 1.0e6f };
 
             [[nodiscard]] Lid&          LidOn(bool isInside) noexcept { return isInside ? insideLid : outsideLid; }
@@ -507,7 +505,6 @@ namespace OSF::Seamless::LadderHatch
                 return true;
             case LadderClimb::Progress::kUnderWay:
                 SetRoofOpen(IsUpInShaft(up, g_hatch->isRoofOpen));
-                g_hatch->openSec = 0.0f;
                 return true;
             case LadderClimb::Progress::kEnded:
                 if (isAtTop) {
@@ -787,9 +784,7 @@ namespace OSF::Seamless::LadderHatch
             Shut("the ship takes off", false);
             return;
         }
-        hatch.openSec = IsInHatchsWay(hatch.shaft, pos, hatch.isPlayerInside) ? 0.0f : hatch.openSec + passedSec;
-        if (!hatch.isRoofOpen &&
-            ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside, hatch.openSec, ConfigManager::GetSingleton().Get().ship.keepBayOpenWhileNearShip)) {
+        if (!hatch.isRoofOpen && ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside)) {
             StartShutting("the player has left it", true);
         }
     }
@@ -816,7 +811,7 @@ namespace OSF::Seamless::LadderHatch
         auto& hatch = *g_hatch;
         hatch.isPlayerInside = IsInside(hatch.pair, player);
         hatch.ownsInterior = isInsideKept;
-        hatch.sinceCrossingSec = hatch.openSec = 0.0f;
+        hatch.sinceCrossingSec = 0.0f;
         hatch.lastFrameMs = Engine::NowMs();
         SetCrossing(false);
         // The game may have loaded a model anew in the meantime.

@@ -63,9 +63,8 @@ namespace OSF::Seamless
     [[nodiscard]] bool IsInHatchsWay(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
     // Whether they are in the hole, or above it with nothing but the open hatch below.
     [[nodiscard]] bool IsInShaft(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
-    // Whether the open hatch should shut behind the player, who must not be in its way. openSec is since they last were.
-    [[nodiscard]] bool ShouldShutHatch(
-        const HatchShaft& shaft, Vec3 pos, bool isInside, float openSec, bool keepOpenWhileNearShip) noexcept;
+    // Whether the open hatch should shut behind the player, who must not be in its way.
+    [[nodiscard]] bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept;
 
     // Whether somebody has to pass the roof around the hatch, which is one collision object with the walls of the bay, and on
     // the Hope 4 with its floor. So that has to be back before anybody gets off at the foot.

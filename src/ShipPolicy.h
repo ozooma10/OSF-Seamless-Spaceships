@@ -63,11 +63,9 @@ namespace OSF::Seamless
     struct ShipTransitionConfig
     {
         bool landedEnabled{ true };
-        bool homeShipOnly{ false };
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
         bool ladderHatchClimb{ true };
-        bool keepBayOpenWhileNearShip{ true };
         bool landingRampPrompt{ true };
 
         bool operator==(const ShipTransitionConfig&) const = default;
@@ -140,7 +138,6 @@ namespace OSF::Seamless
         kDisabled,
         kBlockingUiOpen,
         kPlayerBusyOrSpaceCombat,
-        kNotOwnedHomeShip,
         kShipInvalidOrDisabled,
         kShipInSpace,
         kShipDocked,
@@ -166,8 +163,6 @@ namespace OSF::Seamless
             return "BlockingUiOpen";
         case ShipRejectReason::kPlayerBusyOrSpaceCombat:
             return "PlayerBusyOrSpaceCombat";
-        case ShipRejectReason::kNotOwnedHomeShip:
-            return "NotOwnedHomeShip";
         case ShipRejectReason::kShipInvalidOrDisabled:
             return "ShipInvalidOrDisabled";
         case ShipRejectReason::kShipInSpace:
@@ -219,7 +214,6 @@ namespace OSF::Seamless
         bool shipRefValid{ false };
         bool shipDisabledOrDeleted{ false };
         bool shipHas3D{ false };
-        bool shipIsPlayerHomeShip{ false };
         bool shipInSpace{ false };
         bool shipDocked{ false };
         bool shipIsLanded{ false };
@@ -290,9 +284,6 @@ namespace OSF::Seamless
 
         if (!probe.shipRefValid || probe.shipDisabledOrDeleted || !probe.shipHas3D) {
             return { false, ShipRejectReason::kShipInvalidOrDisabled };
-        }
-        if (cfg.homeShipOnly && !probe.shipIsPlayerHomeShip) {
-            return { false, ShipRejectReason::kNotOwnedHomeShip };
         }
         if (probe.shipInSpace) {
             return { false, ShipRejectReason::kShipInSpace };
@@ -812,14 +803,12 @@ namespace OSF::Seamless
         return distMeters >= 0.0f && distMeters <= radiusMeters;
     }
 
-    [[nodiscard]] constexpr float EffectiveShipApproachCancelRadius(
-        ShipApproachPreMountKind    kind,
-        const ShipTransitionConfig& cfg) noexcept
+    [[nodiscard]] constexpr float EffectiveShipApproachCancelRadius(ShipApproachPreMountKind kind) noexcept
     {
         if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
             return kDockedPartnerCancelRadiusMeters;
         }
-        if (cfg.keepBayOpenWhileNearShip && IsLandedApproach(kind)) {
+        if (IsLandedApproach(kind)) {
             return kBayKeepOpenRadiusMeters + 4.0f;  // further away than the bay door shuts
         }
         return kApproachCancelRadiusMeters;
@@ -870,8 +859,7 @@ namespace OSF::Seamless
         bool                        stillValidState,
         bool                        blockingUiOpen,
         bool                        playerInSpaceCombat,
-        float                       distMeters,
-        const ShipTransitionConfig& cfg) noexcept
+        float                       distMeters) noexcept
     {
         if (kind == ShipApproachPreMountKind::kNone ||
             !featureEnabled ||
@@ -880,7 +868,7 @@ namespace OSF::Seamless
             playerInSpaceCombat) {
             return true;
         }
-        return !IsWithinMeters(distMeters, EffectiveShipApproachCancelRadius(kind, cfg));
+        return !IsWithinMeters(distMeters, EffectiveShipApproachCancelRadius(kind));
     }
 
     // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. So an unload

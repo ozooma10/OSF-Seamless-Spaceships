@@ -88,18 +88,8 @@ namespace OSF::Seamless
         float dist3D{ 0.0f };
     };
 
-    // The door the player came through closes once they are at least this far from it.
-    inline constexpr float kArrivalDoorCloseDistMeters = 4.5f;
-
-    // Both that door and one the player has opened stay open within this distance with keepBayOpenWhileNearShip.
+    // An open bay door or hatch stays open while the player is within this distance of it.
     inline constexpr float kBayKeepOpenRadiusMeters = 30.0f;
-
-    // When a bay door that the player opened gives up on them walking through.
-    struct BayHoldLimits
-    {
-        float  cancelDistMeters{ 6.0f };  // from the seam, which can be 1.25 m behind the door the player opened
-        double timeoutMs{ 15000.0 };
-    };
 
     enum class WalkThroughAction : std::uint8_t
     {
@@ -113,7 +103,6 @@ namespace OSF::Seamless
     {
         kNone = 0,
         kPlayerWalkedAway,
-        kTimedOut,
         kDoorClosedByExternal,
         kDestinationNotReady
     };
@@ -187,9 +176,7 @@ namespace OSF::Seamless
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
         DoorOpenState            openState,
-        bool                     destinationReady,
-        double                   elapsedMs,
-        const BayHoldLimits&     limits) noexcept;
+        bool                     destinationReady) noexcept;
 
     [[nodiscard]] ContinuousArrival ComputeContinuousArrival(
         const DoorwayFrame& frame,
@@ -222,10 +209,7 @@ namespace OSF::Seamless
     [[nodiscard]] bool ShouldAutoCloseArrivalDoor(
         Vec3                     doorBPos,
         Vec3                     playerPos,
-        double                   elapsedMs,
-        float                    effectiveCloseDistMeters,
-        bool                     atSeam,
-        bool                     keepOpenWhileNearShip = false) noexcept;
+        double                   elapsedMs) noexcept;
 
     [[nodiscard]] DoorwayCameraTransform TransformPointAcrossDoorway(
         const DoorwayFrame& frame,

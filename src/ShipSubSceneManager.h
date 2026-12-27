@@ -131,8 +131,7 @@ namespace OSF::Seamless
 
         void ArmCockpitTransition(
             Engine::TeleportRequestView& request,
-            ShipTransitionDirection      direction,
-            bool                         preserveTravelAutosave) noexcept;
+            ShipTransitionDirection      direction) noexcept;
         void ServiceApproachPreMount(double nowMs, bool walkThroughBusy);
         // Unloads the interiors that were still loading when they were given up
         void ServicePendingUnloads(double nowMs);

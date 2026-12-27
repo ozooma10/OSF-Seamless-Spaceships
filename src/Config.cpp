@@ -83,22 +83,14 @@ namespace OSF::Seamless
 
             if (key == "benabled") {
                 cfg.enabled = ParseBool(val, cfg.enabled);
-            } else if (key == "bpreservetravelautosave") {
-                cfg.preserveTravelAutosave = ParseBool(val, cfg.preserveTravelAutosave);
-            } else if (key == "bblendlighting") {
-                cfg.blendLighting = ParseBool(val, cfg.blendLighting);
             } else if (key == "blandedshiptransitions") {
                 cfg.ship.landedEnabled = ParseBool(val, cfg.ship.landedEnabled);
-            } else if (key == "blandedhomeshiponly") {
-                cfg.ship.homeShipOnly = ParseBool(val, cfg.ship.homeShipOnly);
             } else if (key == "bdockedshiptransitions") {
                 cfg.ship.dockedEnabled = ParseBool(val, cfg.ship.dockedEnabled);
             } else if (key == "bhorizontalbaywalkthrough") {
                 cfg.ship.horizontalBayWalkThrough = ParseBool(val, cfg.ship.horizontalBayWalkThrough);
             } else if (key == "bladderhatchclimb") {
                 cfg.ship.ladderHatchClimb = ParseBool(val, cfg.ship.ladderHatchClimb);
-            } else if (key == "bkeepbayopenwhilenearship") {
-                cfg.ship.keepBayOpenWhileNearShip = ParseBool(val, cfg.ship.keepBayOpenWhileNearShip);
             } else if (key == "blandingrampprompt") {
                 cfg.ship.landingRampPrompt = ParseBool(val, cfg.ship.landingRampPrompt);
             }
@@ -124,11 +116,9 @@ namespace OSF::Seamless
         RuntimeConfig config{};
         ParseConfigStream(in, config);
         Set(config);
-        REX::INFO("[Config] Loaded '{}' (enabled={} travelAutosave={} blendLighting={} landed={} homeShipOnly={} docked={} walkThrough={} ladderClimb={} keepOpen={} rampPrompt={})",
-            iniPath.string(), config.enabled, config.preserveTravelAutosave, config.blendLighting,
-            config.ship.landedEnabled, config.ship.homeShipOnly, config.ship.dockedEnabled,
-            config.ship.horizontalBayWalkThrough, config.ship.ladderHatchClimb, config.ship.keepBayOpenWhileNearShip,
-            config.ship.landingRampPrompt);
+        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} ladderClimb={} rampPrompt={})",
+            iniPath.string(), config.enabled, config.ship.landedEnabled, config.ship.dockedEnabled,
+            config.ship.horizontalBayWalkThrough, config.ship.ladderHatchClimb, config.ship.landingRampPrompt);
     }
 #endif
 }

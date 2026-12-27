@@ -1,6 +1,5 @@
 #include "LightingBlend.h"
 
-#include "Config.h"
 #include "EngineBindings.h"
 #include "ShipPolicy.h"
 
@@ -116,7 +115,7 @@ namespace OSF::Seamless::LightingBlend
 
     void Start()
     {
-        if (!g_shownLook || !ConfigManager::GetSingleton().Get().blendLighting) {
+        if (!g_shownLook) {
             return;
         }
         g_oldLook = *g_shownLook;

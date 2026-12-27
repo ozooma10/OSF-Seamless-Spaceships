@@ -141,14 +141,12 @@ void TestCrossingAtSeam()
         const Vec3 inSeam = seam(0.08f, 0.55f);
         const Vec3 outside = bay.ToWorld(inSeam);
         const float headingOutside = 1.0f;
-        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true, 100.0, BayHoldLimits{}).action == WalkThroughAction::kCommit);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true, 100.0, BayHoldLimits{}).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true).action == WalkThroughAction::kCommit);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true).action ==
               WalkThroughAction::kWait);
-        // Standing in the door frame, between leaf and seam, never has the door shut on them.
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true, 60000.0, BayHoldLimits{}).action ==
+        // Between leaf and seam, too.
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true).action ==
               WalkThroughAction::kWait);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-1.70f, 0.0f)), DoorOpenState::kOpen, true, 60000.0, BayHoldLimits{}).reason ==
-              WalkThroughCancelReason::kTimedOut);
         const auto inside = ComputeContinuousArrival(boarding, outside, headingOutside);
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
         CHECK(Near(inside.position.y, inSeam.y, 0.03f));
@@ -266,30 +264,27 @@ void TestWalkThroughStepAndContinuousArrival()
     CHECK(frame.valid);
 
     // Waiting while standing 1.2 m back from shifted leaf plane (y = 0.57 - 1.2 = -0.63)
-    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true, 500.0, BayHoldLimits{});
+    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true);
     CHECK(step.action == WalkThroughAction::kWait);
 
     // Commit when crossing shifted leaf plane (y = 0.58) while open & ready
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true, 800.0, BayHoldLimits{});
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true);
     CHECK(step.action == WalkThroughAction::kCommit);
 
     // Fail-closed cancel if destination is not ready (e.g. async ship mount failed/timed out)
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false, 800.0, BayHoldLimits{});
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kDestinationNotReady);
 
-    // Cancel if player walks away beyond cancelDistMeters
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, DoorOpenState::kOpen, true, 1200.0, BayHoldLimits{});
+    // Cancel only if the player walks further away than the bay stays open
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -28.0f, 0.0f }, DoorOpenState::kOpen, true);
+    CHECK(step.action == WalkThroughAction::kWait);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -31.0f, 0.0f }, DoorOpenState::kOpen, true);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
 
-    // Cancel if timed out
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kOpen, true, 16000.0, BayHoldLimits{});
-    CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
-    CHECK(step.reason == WalkThroughCancelReason::kTimedOut);
-
     // External door closure cancels without re-closing
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true, 900.0, BayHoldLimits{});
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true);
     CHECK(step.action == WalkThroughAction::kCancelKeepDoorState);
     CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
 
@@ -315,19 +310,11 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
     const Vec3        doorB{ 10.0f, 20.0f, 0.0f };
 
     // Too early (below minOpenMs)
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 500.0, 4.5f, false));
-    // Past minOpenMs and beyond closeDist
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 1500.0, 4.5f, false));
-    // Hard timeout closes even near door when keepOpenWhileNearShip=false
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.0f, 0.0f }, 11000.0, 4.5f, false));
-    // From the seam the player is still walking through the door frame there, so it waits until they are out of it
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.0f, 0.0f }, 11000.0, 4.5f, true));
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 21.7f, 0.0f }, 11000.0, 4.5f, true));
-
-    // keepOpenWhileNearShip=true holds open past 10 s timeout while within kBayKeepOpenRadiusMeters
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0, 4.5f, false, true));
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0, 4.5f, false, true));
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0, 4.5f, false, true));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 500.0));
+    // It stays open for as long as the player is within kBayKeepOpenRadiusMeters
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0));
 
     // Camera transform across doorway (zero-offset endpoints)
     DoorEndpoint epA{};

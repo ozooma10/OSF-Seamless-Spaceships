@@ -16,7 +16,6 @@ namespace
         p.direction = dir;
         p.shipRefValid = true;
         p.shipHas3D = true;
-        p.shipIsPlayerHomeShip = true;
         p.shipIsLanded = true;
         p.shipIsInExterior = true;
         p.shipParentCellExteriorAttached = true;
@@ -132,15 +131,6 @@ void TestLandedShipEligibility()
         auto off = cfg;
         off.landedEnabled = false;
         CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(way), off).reason == ShipRejectReason::kDisabled);
-
-        // Somebody else's ship, which only the setting for it rules out
-        auto homeOnly = cfg;
-        homeOnly.homeShipOnly = true;
-        auto p = MakeValidLandedProbe(way);
-        CHECK(EvaluateLandedShipEligibility(p, homeOnly).eligible);
-        p.shipIsPlayerHomeShip = false;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).eligible);
-        CHECK(EvaluateLandedShipEligibility(p, homeOnly).reason == ShipRejectReason::kNotOwnedHomeShip);
     }
 
     // Neither no way at all nor that of a docked ship
@@ -441,32 +431,22 @@ void TestApproachPreMountAndHysteresis()
     in.kind = ShipApproachPreMountKind::kDockedReturnHome;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
 
-    // Walk-away hysteresis: with keepBayOpenWhileNearShip=true (30 m + 4 m = 34 m), holds at 30 m and cancels at 35 m
+    // Walk-away hysteresis: 4 m further than an open bay (34 m), so it holds at 30 m and cancels at 35 m
     CHECK(!ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f, cfg));
+        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f));
     CHECK(ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 35.0f, cfg));
+        ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 35.0f));
     CHECK(!ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 30.0f, cfg));
+        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 30.0f));
     CHECK(ShouldCancelShipApproachPreMount(
-        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 35.0f, cfg));
-
-    // With keepBayOpenWhileNearShip=false, falls back to kApproachCancelRadiusMeters (28 m)
-    {
-        auto noKeep = cfg;
-        noKeep.keepBayOpenWhileNearShip = false;
-        CHECK(!ShouldCancelShipApproachPreMount(
-            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 24.0f, noKeep));
-        CHECK(ShouldCancelShipApproachPreMount(
-            ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f, noKeep));
-    }
+        ShipApproachPreMountKind::kLandedHorizontalBay, true, true, false, false, 35.0f));
 
     // Close by, it still ends when the feature is off, the ship has changed, a menu opens or a space battle starts
     const auto kind = ShipApproachPreMountKind::kLandedVerticalBay;
-    CHECK(ShouldCancelShipApproachPreMount(kind, false, true, false, false, 5.0f, cfg));
-    CHECK(ShouldCancelShipApproachPreMount(kind, true, false, false, false, 5.0f, cfg));
-    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, true, false, 5.0f, cfg));
-    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f, cfg));
+    CHECK(ShouldCancelShipApproachPreMount(kind, false, true, false, false, 5.0f));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, false, false, false, 5.0f));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, true, false, 5.0f));
+    CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f));
 }
 
 void TestLandedApproachKinds()

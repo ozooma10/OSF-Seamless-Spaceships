@@ -26,7 +26,6 @@ namespace OSF::Seamless
         constexpr float kMaxDeltaZMeters = 1.50f;
 
         constexpr double kArrivalDoorMinOpenMs = 1200.0;
-        constexpr double kArrivalDoorCloseTimeoutMs = 10000.0;
 
         // The cabin door sits at the seam on some walls and up to 1.25 m inside it on Nova's.
         constexpr float kMinCabinDoorPastSeam = -0.10f;
@@ -323,9 +322,7 @@ namespace OSF::Seamless
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
         DoorOpenState            openState,
-        bool                     destinationReady,
-        double                   elapsedMs,
-        const BayHoldLimits&     limits) noexcept
+        bool                     destinationReady) noexcept
     {
         WalkThroughStepResult res{};
         res.sample = SamplePlayerAtDoorA(frame, playerPos);
@@ -340,14 +337,9 @@ namespace OSF::Seamless
             res.reason = WalkThroughCancelReason::kDestinationNotReady;
             return res;
         }
-        if (res.sample.dist3D > limits.cancelDistMeters) {
+        if (res.sample.dist3D > kBayKeepOpenRadiusMeters) {
             res.action = WalkThroughAction::kCancelAndCloseDoor;
             res.reason = WalkThroughCancelReason::kPlayerWalkedAway;
-            return res;
-        }
-        if (elapsedMs >= limits.timeoutMs && res.sample.dist3D >= ShutDoorClearanceMeters(frame.atSeam)) {
-            res.action = WalkThroughAction::kCancelAndCloseDoor;
-            res.reason = WalkThroughCancelReason::kTimedOut;
             return res;
         }
         if (IsInOpening(res.sample, kCrossingDistMeters)) {
@@ -423,10 +415,7 @@ namespace OSF::Seamless
     bool ShouldAutoCloseArrivalDoor(
         Vec3                     doorBPos,
         Vec3                     playerPos,
-        double                   elapsedMs,
-        float                    effectiveCloseDistMeters,
-        bool                     atSeam,
-        bool                     keepOpenWhileNearShip) noexcept
+        double                   elapsedMs) noexcept
     {
         if (!std::isfinite(elapsedMs) || !IsFiniteVec3(doorBPos) || !IsFiniteVec3(playerPos)) {
             return false;
@@ -438,16 +427,7 @@ namespace OSF::Seamless
         const float dx = playerPos.x - doorBPos.x;
         const float dy = playerPos.y - doorBPos.y;
         const float dz = playerPos.z - doorBPos.z;
-        const float dist2D = std::hypot(dx, dy);
-        const float dist3D = std::sqrt(dx * dx + dy * dy + dz * dz);
-
-        if (keepOpenWhileNearShip) {
-            return dist3D >= (std::max)(kBayKeepOpenRadiusMeters, effectiveCloseDistMeters);
-        }
-
-        const float closeDist = (std::max)(kArrivalDoorCloseDistMeters, effectiveCloseDistMeters);
-        return dist3D >= closeDist ||
-               (elapsedMs >= kArrivalDoorCloseTimeoutMs && dist2D >= ShutDoorClearanceMeters(atSeam));
+        return std::hypot(dx, dy, dz) >= kBayKeepOpenRadiusMeters;
     }
 
     DoorwayCameraTransform TransformPointAcrossDoorway(const DoorwayFrame& frame, Vec3 pointA) noexcept

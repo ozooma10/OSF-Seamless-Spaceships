@@ -103,17 +103,15 @@ namespace OSF::Seamless
                (isInside ? up < shaft.height - kBelowShipFloorMeters : up > kOffBayFloorMeters);
     }
 
-    bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside, float openSec, bool keepOpenWhileNearShip) noexcept
+    bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept
     {
         constexpr float kInsideMeters = 2.0f;  // farther than the game's own spot beside it, so turning straight back works
-        constexpr float kLongestSec = 10.0f;
         if (IsInHatchsWay(shaft, pos, isInside)) {
             return false;
         }
         const Vec3& hatch = shaft.End(isInside).pos;
         const float meters = std::hypot(pos.x - hatch.x, pos.y - hatch.y, pos.z - hatch.z);
-        const float outsideMeters = keepOpenWhileNearShip ? kBayKeepOpenRadiusMeters : kArrivalDoorCloseDistMeters;
-        return meters >= (isInside ? kInsideMeters : outsideMeters) || (!keepOpenWhileNearShip && openSec >= kLongestSec);
+        return meters >= (isInside ? kInsideMeters : kBayKeepOpenRadiusMeters);
     }
 
     bool IsUpInShaft(float metersAboveFoot, bool wasUp) noexcept
