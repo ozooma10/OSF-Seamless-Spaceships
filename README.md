@@ -1,58 +1,6 @@
 # OSF Seamless Spaceships
 
-A Starfield SFSE plugin that lets you board and leave ships without a loading screen.
-
-## What it does
-
-- **Landed ships:** board and leave with no fade and no loading screen, whether the ship is yours or not.
-- **Walk-in landing bays** (Taiyo Ship Bed 200 and Stroud-Eklund Stability Pro): the bay door opens onto the real ship interior and you simply walk through, in either direction. Walking out, you can turn around and look back into the ship.
-- **Ladder bays** (Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4): the hatch opens and you climb the ladder with the game's own animations, up or down. You can also boost up or drop through the open hatch.
-- **No time to climb?** Look at the hatch and press your Jump key (Space, or Y on a controller) instead of E, and the hatch takes you to the other side without the climb.
-- **Docked ships and starstations:** go through an airlock, or a docking hatch in the ceiling or floor, without a loading screen.
-- Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard. The Key, the Crimson Fleet's station, waits for you in the same way, because a scene plays in its hall when you first come in.
-- Travel autosaves still happen. They wait until you are out of the doorway.
-
-## Limits
-
-- **Some doors take you aboard or out at once**, without a walk or a climb. These include airlocks, docking hatches, the Starborn ship's door, walk-in bays with a docking door on the inside, bay doors the mod does not know, and ladder hatches when the game cannot start the climb.
-- **Docking doors and hatches only unlatch** before they take you across, as in the game itself.
-- **You only climb in third person**, as on the game's other ladders. If you play in first person, that comes back when you step off.
-- **You cannot jump or reload while you look at the hatch of a ladder bay**, because the prompt has those keys. In a fight you can.
-- **A shut bay is not walk-in during a fight.** Its door or hatch takes you straight aboard or out, still without a loading screen. A bay door that was already open stays open and walk-in. An open hatch shuts, unless you are on its ladder. Your own ship does not load ahead during a fight, so expect a short pause if it was not loaded yet.
-- **Space battles and conversations bring the loading screen back** for all ship doors.
-- **Doors inside a starstation keep their loading screen.** So do the airlocks of some quest ships and stations, such as the UC Vigilance, the Siren of the Stars and SY-920. The game unloads space when you enter those and loads it again when you leave.
-- **Walking or climbing in needs 1 GB of free memory** while the ship is not loaded yet. With less, the bay takes you aboard at once, still without a loading screen.
-- **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.
-
-## Requirements
-
-- Starfield 1.16.244
-- [SFSE](https://www.nexusmods.com/starfield/mods/106)
-- Address Library for SFSE Plugins with `versionlib-1-16-244-0.bin`
-- Optional: [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) 1.3.1 or later, for the settings menu
-
-Install it with a mod manager, or copy the `SFSE`, `Meshes` and `Geometries` folders into `Data`.
-
-The game has to load loose files, or part of the ladder and the walls around it are missing while a hatch is open. Mod Organizer 2 can see to that by itself ("Automatic Archive Invalidation" in the profile). Otherwise put this into `Documents\My Games\Starfield\StarfieldCustom.ini`:
-
-```ini
-[Archive]
-bInvalidateOlderFiles=1
-sResourceDataDirsFinal=
-```
-
-## Settings
-
-With [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) installed, the **Seamless Spaceships** page of its menu turns these on or off while you play:
-
-- the whole mod
-- walking through bay doors
-- climbing ladders
-- the "Jump through" prompt at ladder hatches
-
-An open bay or hatch shuts when you turn the mod, the walk or the climb on or off. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
-
-All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, which is read when the game starts. The ones above only count there without OSF Settings.
+lets you board and leave ships without a loading screen.
 
 ## Building
 
@@ -67,10 +15,6 @@ python tools/audit-hygiene.py
 ```
 
 If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
-
-## Performance
-
-See the [performance baseline and hotspots](docs/PERFORMANCE.md) and [benchmark instructions](docs/BENCHMARK.md) for the repeatable ship routes, recorded metrics and comparison tools.
 
 ## License
 
