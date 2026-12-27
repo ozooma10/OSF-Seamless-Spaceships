@@ -587,8 +587,7 @@ namespace OSF::Seamless
             return false;
         }
 
-        auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorRef);
-        if (!openCloseSelf) {
+        if (!Engine::GetDoorOpenCloseForm(doorRef)) {
             LogBayHoldSkip(info, "NoOpenCloseController");
             return false;
         }
@@ -637,8 +636,6 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_stateMutex };
             m_walkThrough = WalkThroughSession{};
             m_walkThrough.active = true;
-            m_walkThrough.openCloseSelf = openCloseSelf;
-            m_walkThrough.doorRef = doorRef;
             m_walkThrough.doorFormId = info.doorFormId;
             m_walkThrough.linkedDoorFormId = linkedDoorId;
             m_walkThrough.farDoor = farDoor;
@@ -782,7 +779,12 @@ namespace OSF::Seamless
         bool               playCloseSfx = false;
         bool               detachShipOnCancel = false;
         bool               holdEnded = false;
-        bool               crosses = false;
+
+        struct
+        {
+            void*              openCloseSelf{ nullptr };  // set once the player walks through
+            RE::TESObjectREFR* doorRef{ nullptr };
+        } wayThrough{};
 
         WalkThroughSession snap{};
         {
@@ -835,8 +837,9 @@ namespace OSF::Seamless
             }
 
             auto* const        doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(snap.doorFormId);
+            auto* const        openCloseSelf = Engine::GetDoorOpenCloseForm(doorRef);
             RE::TESObjectCELL* destination = nullptr;
-            const bool inspected = doorRef && doorRef == snap.doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
+            const bool inspected = openCloseSelf && !doorRef->IsDisabled() && !doorRef->IsDeleted() &&
                                    Engine::ResolveBayDestination(*doorRef, destination);
 
             const bool shipSubMounted =
@@ -871,7 +874,7 @@ namespace OSF::Seamless
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
                     m_pendingCrossing = crossing;
-                    crosses = true;
+                    wayThrough = { openCloseSelf, doorRef };
                     m_walkThrough = WalkThroughSession{};
                 }
             } else if (step.action == WalkThroughAction::kCancelAndCloseDoor ||
@@ -915,12 +918,12 @@ namespace OSF::Seamless
             ShutHeldDoor(doorToClose, closeInstant, playCloseSfx);
         }
 
-        if (crosses) {
+        if (wayThrough.openCloseSelf) {
             if (ShouldDeferShipDetachOnExitReturn(cfg.ship, cfg.enabled, !snap.isBoard, snap.shipHandle)) {
                 ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
                     snap.shipHandle, snap.shipFormId, snap.sourceCellFormId);
             }
-            GoThroughDoor(snap.openCloseSelf, snap.doorRef, player, true);
+            GoThroughDoor(wayThrough.openCloseSelf, wayThrough.doorRef, player, true);
         }
     }
 

@@ -139,8 +139,6 @@ namespace OSF::Seamless
         struct WalkThroughSession
         {
             bool               active{ false };
-            void*              openCloseSelf{ nullptr };
-            RE::TESObjectREFR* doorRef{ nullptr };
             std::uint32_t      doorFormId{ 0 };
             std::uint32_t      linkedDoorFormId{ 0 };
             FarDoor            farDoor{};
