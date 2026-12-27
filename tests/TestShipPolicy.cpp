@@ -617,6 +617,22 @@ void TestLightingBlend()
     CHECK(LightingBlendShare(0.584f) > 0.99f);
     CHECK(LightingBlendShare(0.6f) == 1.0f && LightingBlendShare(30.0f) == 1.0f);
 
+    // The light of a cabin goes out where it is, and only then the sun comes up
+    const MainLight cabin{ { 1.0f }, { 0.5f, 0.7f, 0.7f }, 1.0f };
+    const MainLight sun{ { 0.0f, 1.0f }, { 3.0f, 2.8f, 2.5f }, 0.8f };
+    CHECK(HandOverLight(cabin, sun, 0.0f) == cabin && HandOverLight(cabin, sun, 1.0f) == sun);
+    const auto goingOut = HandOverLight(cabin, sun, 0.25f);
+    CHECK(goingOut.rotation == cabin.rotation && goingOut.color == cabin.color && Near(goingOut.dimmer, 0.5f));
+    CHECK(HandOverLight(cabin, sun, 0.5f).dimmer == 0.0f);
+    const auto comingUp = HandOverLight(cabin, sun, 0.75f);
+    CHECK(comingUp.rotation == sun.rotation && comingUp.color == sun.color && Near(comingUp.dimmer, 0.4f));
+
+    // Two that shine the same way never go dark in between
+    const MainLight brighterCabin{ cabin.rotation, { 1.5f, 0.7f, 0.7f }, 0.6f };
+    CHECK(HandOverLight(cabin, brighterCabin, 0.0f) == cabin && HandOverLight(cabin, brighterCabin, 1.0f) == brighterCabin);
+    const auto between = HandOverLight(cabin, brighterCabin, 0.5f);
+    CHECK(Near(between.color[0], 1.0f) && Near(between.dimmer, 0.8f));
+
     const std::array<int, 6> tables{};
     const auto               table = [&](std::size_t i) -> const void* { return &tables[i]; };
     const auto               weightOf = [](const ColorGrade& grade, const void* wanted) {
