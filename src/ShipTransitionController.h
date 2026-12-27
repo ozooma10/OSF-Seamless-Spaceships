@@ -76,12 +76,19 @@ namespace OSF::Seamless
         // Takes over what the player has changed in the menu, once nothing is open that counts on it.
         void ApplyChosenSettings();
 
+        enum class BayHoldResult : std::uint8_t
+        {
+            kNotApplicable = 0,
+            kHeld,
+            kGoThroughNow
+        };
+
         // Horizontal bay walk-through & arrival Door B servicing (game thread only)
-        bool TryEnterBayWalkThroughHold(
-            RE::TESObjectREFR*     doorRef,
+        [[nodiscard]] BayHoldResult TryEnterBayWalkThroughHold(
+            RE::TESObjectREFR*      doorRef,
             const Engine::DoorInfo& info,
-            RE::PlayerCharacter*   player,
-            double                 nowMs);
+            RE::PlayerCharacter*    player,
+            double                  nowMs);
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
 
@@ -114,13 +121,12 @@ namespace OSF::Seamless
         // that the game then refuses would leave them there.
         void StepOutOfOpenBay();
 
-        // Stroud-Eklund Stability Pro bays have a solid outer hull shell across the doorway. It has to be passable while
-        // the bay is open, and hidden as well while the camera sees its back. In third person that is still so after the
-        // player has walked out.
-        void OpenStroudBayHullNearDoor(
-            RE::TESWorldSpace* ws, const Vec3& extDoorPos, bool viewedFromInside, const char* reason);
-        void SetStroudBayHullHidden(bool hidden);
-        void RestoreStroudBayHull(const char* reason);
+        // Bays with a solid outer hull shell across the doorway (vanilla Stroud Stability Pro, Stroud SPE 134LSE A).
+        // The shell has to be passable while the bay is open, and hidden while the camera sees its back. In third person
+        // that is still so after the player has walked out.
+        void OpenUncutBayHull(std::uint32_t hullFormId, bool viewedFromInside, const char* reason);
+        void SetUncutBayHullHidden(bool hidden);
+        void RestoreUncutBayHull(const char* reason);
 
         // The far door of a bay shuts the way the near one does. While they swing, the player still sees through both, so the
         // Stroud shell is solid but not shown yet, and the travel autosave waits, as it would unload the ship.
@@ -218,6 +224,6 @@ namespace OSF::Seamless
         double                     m_moveExtMsInPos{ 0.0 };
         double                     m_lastRenderPumpMs{ 0.0 };
 
-        std::atomic<std::uint32_t> m_openStroudBayHullFormId{ 0 };
+        std::atomic<std::uint32_t> m_openUncutBayHullFormId{ 0 };
     };
 }

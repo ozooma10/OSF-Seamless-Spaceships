@@ -653,12 +653,63 @@ namespace OSF::Seamless
         return { true, ShipWalkThroughRejectReason::kEligible };
     }
 
-    // Stroud-Eklund Stability Pro exterior hull shells have an opaque inward backwall facing the hab.
-    // Visually hiding only this outer shell while looking out an open interior bay door reveals the lit bay + ramp.
+    enum class HorizontalBayHullKind : std::uint8_t
+    {
+        kNone = 0,
+        // Solid outer shell backwall only (single-sided outward, separate interior floor): suppress collision while
+        // open and hide visually when viewed from the cabin side.
+        kUncutOuterShell,
+        // Doorway is open in visuals and collision, but sits at a non-vanilla distance from the bay's snap seam.
+        kCustomSeamOnly,
+        // Solid interior backwall and floor-coupled collision right behind the door: skip walk-through and stay instant.
+        kUncutInteriorWall
+    };
+
+    enum class BayHullFormKind : std::uint8_t
+    {
+        kMovableStatic = 0,
+        kStatic
+    };
+
+    struct HorizontalBayHullSpec
+    {
+        std::string_view      plugin{};  // empty for Starfield.esm
+        std::uint32_t         localFormId{ 0u };
+        BayHullFormKind       formKind{ BayHullFormKind::kMovableStatic };
+        HorizontalBayHullKind kind{ HorizontalBayHullKind::kNone };
+        float                 halfExtentMeters{ 0.0f };  // bay origin to snap seam along outward doorway normal
+        float                 minDoorDeltaZ{ -2.5f };
+        float                 maxDoorDeltaZ{ 2.5f };
+    };
+
+    // Known horizontal landing bays whose outer hull, interior wall, or door-to-seam distance differs from vanilla Taiyo.
+    inline constexpr auto kHorizontalBayHulls = std::to_array<HorizontalBayHullSpec>({
+        { "", 0x001A1D8Eu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Stbd
+        { "", 0x001A1D8Fu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Port
+        // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (solid outward backwall at ±8.0 m, door at ±7.2 m)
+        { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
+        { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
+        // Matilija Aerospace: Hangar RVB1000 & LVB1000 (open dual doors at ±11.70..11.75 m, snap seams at ±12.0 m)
+        { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
+        { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
+        // Matilija Aerospace: Ship Bed LB750 & CLB30 (reuse uncut Deimos 120LD interior backwall + floor-coupled collision)
+        { "MatilijasAerospace.esm", 0x20EDu, BayHullFormKind::kStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "MatilijasAerospace.esm", 0x20EBu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "MatilijasAerospace.esm", 0x20ECu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "MatilijasAerospace.esm", 0x0F53u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "MatilijasAerospace.esm", 0x0F54u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+    });
+
+    // Vanilla Stroud-Eklund Stability Pro exterior hull shells.
     [[nodiscard]] constexpr bool IsStroudBayUncutHullShellBase(std::uint32_t baseFormId) noexcept
     {
-        return baseFormId == 0x001A1D8Eu ||  // SMOD_Bay_Stroud_StabilityPro_Stbd (MSTT)
-               baseFormId == 0x001A1D8Fu;    // SMOD_Bay_Stroud_StabilityPro_Port (MSTT)
+        for (const auto& hull : kHorizontalBayHulls) {
+            if (hull.plugin.empty() && hull.localFormId == baseFormId &&
+                hull.kind == HorizontalBayHullKind::kUncutOuterShell) {
+                return true;
+            }
+        }
+        return false;
     }
 
     [[nodiscard]] constexpr bool ShouldDeferShipDetachOnExitReturn(

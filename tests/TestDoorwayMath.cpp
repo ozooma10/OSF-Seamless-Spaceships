@@ -246,6 +246,78 @@ void TestCrossingAtSeam()
     CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoor.y += 0.6f; }));
     CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoorRot += 0.2f; }));
     CHECK(rejects([](BayDoorPair& bay) { bay.bayDoorBase = 0x000F009Du; }));
+
+    // Modded horizontal bays: compute exact seam offsets from each bay hull's half-extent and verify MoveFrameToSeam
+    // works in both directions on a rotated ship, including Nova habs (1.25 m deep) and Matilija habs (at the seam).
+    struct ModdedBayCase
+    {
+        Vec3  hullOnShip;
+        float halfExtent;
+        float minDz;
+        float maxDz;
+        Vec3  bayDoorOnShip;
+        float bayDoorRot;
+        Vec3  cabinDoor;
+        float cabinDoorRot;
+        Vec2  intoCabin;
+        float expectedSeamOffset;
+        float expectedSeamCoord;  // along Y in ship coordinates
+    };
+    const ModdedBayCase moddedCases[] = {
+        // Stroud SPE 134LSE Bay A Fore (-7.20 -> -8.00) paired with a Nova hab (door 1.25 m past seam at -9.25)
+        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+            { 0.0f, -7.20f, -1.25f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.80f, -8.00f },
+        // Stroud SPE 134LSE Bay A Aft (+7.20 -> +8.00) paired with a Stroud hab (door 0.25 m past seam at +8.25)
+        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+            { 0.0f, 7.20f, -1.25f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.80f, 8.00f },
+        // Matilija RVB1000 lower Fore door (-11.75, z=+2.25 -> -12.00) paired with a Matilija hab (door right at -12.00)
+        { { 0.0f, 0.0f, 0.0f }, 12.0f, 0.0f, 7.0f,
+            { 0.0f, -11.75f, 2.25f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
+        // Matilija LVB1000 upper Aft door (+11.70, z=+5.75 -> +12.00) paired with a Matilija hab (door right at +12.00)
+        { { 0.0f, 0.0f, 0.0f }, 12.0f, 0.0f, 7.0f,
+            { 0.0f, 11.70f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.30f, 12.00f },
+        // Matilija LB750 / CLB30 Aft (+7.375 -> +8.00) matches its uncut interior wall at halfExtent 8.0 m
+        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+            { 0.0f, 7.375f, -1.30f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.625f, 8.00f },
+    };
+    for (const auto& tc : moddedCases) {
+        BayDoorPair bay{
+            0x001721E1u, tc.bayDoorOnShip, tc.bayDoorRot,
+            0x001FCA00u, tc.cabinDoor, tc.cabinDoorRot,
+            tc.intoCabin, ship, 1.123f
+        };
+        const Vec3 hullWorld = bay.ToWorld(tc.hullOnShip);
+        for (const bool boarding : { true, false }) {
+            DoorEndpoint outside = bay.Outside();
+            DoorwayFrame frame = boarding ? BuildDoorwayFrame(outside, bay.Inside()) : BuildDoorwayFrame(bay.Inside(), outside);
+            CHECK(frame.valid);
+            const Vec2 bayToCabin = boarding ? frame.nAOut : Vec2{ -frame.nBIn.x, -frame.nBIn.y };
+            const auto offset = ComputeBayHullSeamOffset(outside, bayToCabin, hullWorld, tc.halfExtent, tc.minDz, tc.maxDz);
+            CHECK(offset.has_value());
+            CHECK(Near(*offset, tc.expectedSeamOffset, 0.002f));
+            outside.archetype.seamOffsetLocal = *offset;
+            CHECK(MoveFrameToSeam(frame, outside, tc.cabinDoor, ship, bay.shipRot, boarding));
+            CHECK(frame.atSeam);
+            const Vec3 seamInside = boarding ? frame.doorBPos : frame.doorAPos;
+            CHECK(Near(seamInside.x, 0.0f, 0.01f));
+            CHECK(Near(seamInside.y, tc.expectedSeamCoord, 0.01f));
+        }
+    }
+
+    // Hull matching rejects misaligned, out-of-height, or distant hulls (e.g. a nearby ship)
+    {
+        BayDoorPair bay{
+            0x001721E1u, { 0.0f, -11.75f, 2.25f }, 0.0f,
+            0x001FCA00u, { 0.0f, -12.00f, 2.25f }, 0.0f,
+            { 0.0f, -1.0f }, ship, 0.45f
+        };
+        const DoorEndpoint outside = bay.Outside();
+        const DoorwayFrame frame = BuildDoorwayFrame(outside, bay.Inside());
+        CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 1.0f, 0.0f, 0.0f }), 12.0f, 0.0f, 7.0f).has_value());
+        CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 0.0f, 0.0f, 5.0f }), 12.0f, 0.0f, 7.0f).has_value());
+        CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 0.0f, -15.0f, 0.0f }), 12.0f, 0.0f, 7.0f).has_value());
+        CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 0.0f, 0.0f, 0.0f }), 8.0f, 0.0f, 7.0f).has_value());
+    }
 }
 
 void TestWalkThroughStepAndContinuousArrival()

@@ -335,6 +335,15 @@ namespace OSF::Seamless::Engine
         RE::NiPoint3          destPos{};
     };
 
+    // The two doors of a walk-in bay, paired at the seam between bay and cabin when possible
+    struct PairedShipDoor
+    {
+        DoorwayFrame          frame{};
+        std::uint32_t         linkedDoorFormId{ 0 };
+        std::uint32_t         uncutOuterHullFormId{ 0 };
+        HorizontalBayHullKind bayHullKind{ HorizontalBayHullKind::kNone };
+    };
+
     // The two hatches of a landing bay's ladder
     struct HatchPair
     {
@@ -487,13 +496,13 @@ namespace OSF::Seamless::Engine
     // as it is, because the game may stop animating an object whose root is hidden.
     [[nodiscard]] std::uint64_t                    SetRefPartsHidden(RE::TESObjectREFR* ref, bool hidden, std::uint64_t parts = ~0ull) noexcept;
     [[nodiscard]] RE::BGSOpenCloseForm*            GetDoorOpenCloseForm(RE::TESObjectREFR* doorRef) noexcept;
-    [[nodiscard]] bool                             InspectPairedShipDoor(
+    // Resolves plugin-backed horizontal landing bay hulls once all plugins have loaded.
+    void                                           InitModdedBayHulls();
+    [[nodiscard]] std::optional<PairedShipDoor>    InspectPairedShipDoor(
         const DoorInfo&     doorInfo,
         const RE::NiPoint3& fallbackInteriorPointA,
         RE::TESWorldSpace*  expectedExitWs,
-        std::uint32_t       shipFormId,
-        DoorwayFrame&       outFrame,
-        std::uint32_t&      outLinkedDoorFormId);
+        std::uint32_t       shipFormId);
 
     // Collision and the cells around a landed ship (EngineDoorHelpers.cpp)
     [[nodiscard]] RE::bhkWorld*                    GetCellHavokWorldPtr(RE::TESObjectCELL* cell) noexcept;

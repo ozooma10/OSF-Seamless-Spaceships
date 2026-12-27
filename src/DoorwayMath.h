@@ -142,6 +142,15 @@ namespace OSF::Seamless
     [[nodiscard]] Vec2          YawToForward2D(float yawRad) noexcept;
     [[nodiscard]] float         Forward2DToYaw(Vec2 forward) noexcept;
     [[nodiscard]] DoorwayFrame  BuildDoorwayFrame(const DoorEndpoint& doorA, const DoorEndpoint& doorB) noexcept;
+    // Checks whether a landing bay hull at hullPos (whose snap seam lies halfExtentMeters from its origin along
+    // bayToCabin) owns bayDoor, and returns bayDoor's signed seamOffsetLocal along its thin axis.
+    [[nodiscard]] std::optional<float> ComputeBayHullSeamOffset(
+        const DoorEndpoint& bayDoor,
+        Vec2                bayToCabin,
+        Vec3                hullPos,
+        float               halfExtentMeters,
+        float               minDoorDeltaZ,
+        float               maxDoorDeltaZ) noexcept;
     // Moves both planes to the seam between bay and cabin. A landed ship's cabins use the ship's own coordinates, so its
     // position and heading say where that spot is inside. Leaves the frame alone and returns false when the seam is
     // unknown for this door, or when the two doors do not meet there.

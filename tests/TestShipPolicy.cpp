@@ -273,10 +273,31 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(!ShouldRedirectShipDoorAnimGraph(0x00144F85u, true, true));
     CHECK(!ShouldRedirectShipDoorAnimGraph(0x00169FABu, true, true));
 
-    // Stroud uncut outer hull shell identification
+    // Stroud uncut outer hull shell identification and horizontal bay hull catalog invariants
     CHECK(IsStroudBayUncutHullShellBase(0x001A1D8Eu));
     CHECK(IsStroudBayUncutHullShellBase(0x001A1D8Fu));
     CHECK(!IsStroudBayUncutHullShellBase(0x001721E1u));
+
+    for (std::size_t i = 0u; i < kHorizontalBayHulls.size(); ++i) {
+        const auto& hull = kHorizontalBayHulls[i];
+        CHECK(hull.localFormId != 0u);
+        CHECK(hull.kind != HorizontalBayHullKind::kNone);
+        CHECK(hull.halfExtentMeters > 0.0f);
+        CHECK(hull.minDoorDeltaZ < hull.maxDoorDeltaZ);
+        for (std::size_t j = i + 1u; j < kHorizontalBayHulls.size(); ++j) {
+            CHECK(!(hull.plugin == kHorizontalBayHulls[j].plugin &&
+                    hull.localFormId == kHorizontalBayHulls[j].localFormId));
+        }
+    }
+    const auto countKind = [](std::string_view plugin, HorizontalBayHullKind kind) {
+        return std::ranges::count_if(kHorizontalBayHulls, [&](const HorizontalBayHullSpec& h) {
+            return h.plugin == plugin && h.kind == kind;
+        });
+    };
+    CHECK(countKind("", HorizontalBayHullKind::kUncutOuterShell) == 2);
+    CHECK(countKind("stroudpremiumedition.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
+    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kCustomSeamOnly) == 2);
+    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kUncutInteriorWall) == 5);
 
     // Horizontal landing bay walk-through eligibility
     ShipTransitionConfig            cfg{};

@@ -204,6 +204,55 @@ namespace OSF::Seamless
         return frame;
     }
 
+    std::optional<float> ComputeBayHullSeamOffset(
+        const DoorEndpoint& bayDoor,
+        Vec2                bayToCabin,
+        Vec3                hullPos,
+        float               halfExtentMeters,
+        float               minDoorDeltaZ,
+        float               maxDoorDeltaZ) noexcept
+    {
+        constexpr float kMaxHullSideMeters = 0.75f;
+        constexpr float kMinBaySeamDistMeters = 0.05f;
+        constexpr float kMaxBaySeamDistMeters = 1.50f;
+
+        if (bayDoor.archetype.thinAxis == DoorThinAxis::kNone ||
+            !IsFiniteVec3(bayDoor.pos) || !IsFiniteVec3(bayDoor.rot) || !IsFiniteVec3(hullPos) ||
+            !std::isfinite(bayToCabin.x) || !std::isfinite(bayToCabin.y) ||
+            !std::isfinite(halfExtentMeters) || halfExtentMeters <= 0.0f ||
+            !std::isfinite(minDoorDeltaZ) || !std::isfinite(maxDoorDeltaZ)) {
+            return std::nullopt;
+        }
+
+        const float nLen = std::hypot(bayToCabin.x, bayToCabin.y);
+        if (!(nLen > 0.5f) || !std::isfinite(nLen)) {
+            return std::nullopt;
+        }
+        const Vec2 n{ bayToCabin.x / nLen, bayToCabin.y / nLen };
+        const Vec2 right = RightOf(n);
+
+        const float dz = bayDoor.pos.z - hullPos.z;
+        if (dz < minDoorDeltaZ || dz > maxDoorDeltaZ) {
+            return std::nullopt;
+        }
+
+        const float dx = bayDoor.pos.x - hullPos.x;
+        const float dy = bayDoor.pos.y - hullPos.y;
+        const float along = dx * n.x + dy * n.y;
+        const float side = dx * right.x + dy * right.y;
+        const float seamDist = halfExtentMeters - along;
+        if (std::fabs(side) > kMaxHullSideMeters ||
+            seamDist < kMinBaySeamDistMeters || seamDist > kMaxBaySeamDistMeters) {
+            return std::nullopt;
+        }
+
+        const float axisDot = Dot2(ThinAxisOf(bayDoor), n);
+        if (std::fabs(axisDot) < kMinAxisAlignDot) {
+            return std::nullopt;
+        }
+        return axisDot > 0.0f ? seamDist : -seamDist;
+    }
+
     bool MoveFrameToSeam(
         DoorwayFrame&       frame,
         const DoorEndpoint& bayDoor,
