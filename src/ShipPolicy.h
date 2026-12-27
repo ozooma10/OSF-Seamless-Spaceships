@@ -944,7 +944,7 @@ namespace OSF::Seamless
             *this = { .pending = true, .armedAtMs = nowMs };
         }
 
-        [[nodiscard]] constexpr bool TryBeginFlush(
+        [[nodiscard]] constexpr bool IsFlushDue(
             double nowMs, bool doorwayActive, bool playerInDoorway, bool inMenuOrLoading, bool playerDead) noexcept
         {
             if (!pending) {
@@ -956,8 +956,15 @@ namespace OSF::Seamless
                 doorwayClearSinceMs = nowMs;
             }
             const double msSinceClear = doorwayClearSinceMs > 0.0 ? nowMs - doorwayClearSinceMs : 0.0;
-            if (EvaluateDeferredTravelAutosave(doorwayActive, playerInDoorway, msSinceClear, nowMs - armedAtMs,
-                    inMenuOrLoading, playerDead) != DeferredTravelAutosaveAction::kFlushNow) {
+            return EvaluateDeferredTravelAutosave(doorwayActive, playerInDoorway, msSinceClear, nowMs - armedAtMs,
+                       inMenuOrLoading, playerDead) == DeferredTravelAutosaveAction::kFlushNow;
+        }
+
+        // Only once the game allows saving: it drops an autosave that it has to refuse, as during a conversation.
+        [[nodiscard]] constexpr bool TryBeginFlush(bool isSavingAllowed) noexcept
+        {
+            // A load or reset can have cancelled the request in the meantime.
+            if (!pending || !isSavingAllowed) {
                 return false;
             }
             pending = false;

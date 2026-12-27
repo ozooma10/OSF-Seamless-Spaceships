@@ -512,25 +512,30 @@ void TestAutosaveNpcAndVisualSnapPolicies()
 {
     // Deferred travel autosave
     DeferredTravelAutosaveState save{};
-    CHECK(!save.TryBeginFlush(20000, false, false, false, false));
+    CHECK(!save.IsFlushDue(20000, false, false, false, false));
     save.Arm(100);
-    CHECK(!save.TryBeginFlush(200, false, false, false, false));
-    CHECK(!save.TryBeginFlush(799, false, false, false, false));
-    CHECK(!save.TryBeginFlush(800, true, false, false, false));
-    CHECK(!save.TryBeginFlush(900, false, false, false, false));
-    CHECK(!save.TryBeginFlush(1500, false, false, true, false));
-    CHECK(!save.TryBeginFlush(1501, false, false, false, true));
-    CHECK(save.TryBeginFlush(1502, false, false, false, false));
+    CHECK(!save.IsFlushDue(200, false, false, false, false));
+    CHECK(!save.IsFlushDue(799, false, false, false, false));
+    CHECK(!save.IsFlushDue(800, true, false, false, false));
+    CHECK(!save.IsFlushDue(900, false, false, false, false));
+    CHECK(!save.IsFlushDue(1500, false, false, true, false));
+    CHECK(!save.IsFlushDue(1501, false, false, false, true));
+    CHECK(save.IsFlushDue(1502, false, false, false, false));
+    // The game would drop an autosave during a conversation, so it stays due until saving is allowed
+    CHECK(!save.TryBeginFlush(false));
+    CHECK(save.pending && !save.flushingNow);
+    CHECK(save.IsFlushDue(60000, false, false, false, false));
+    CHECK(save.TryBeginFlush(true));
     CHECK(!save.pending && save.flushingNow);
-    CHECK(!save.TryBeginFlush(1503, false, false, false, false));
+    CHECK(!save.IsFlushDue(60001, false, false, false, false));
+    CHECK(!save.TryBeginFlush(true));
     save.Arm(2000);
     CHECK(save.pending && !save.flushingNow && save.doorwayClearSinceMs == 0);
-    CHECK(!save.TryBeginFlush(16999, true, false, false, false));
-    CHECK(!save.TryBeginFlush(17000, true, true, false, false));
-    CHECK(save.TryBeginFlush(17001, true, false, false, false));
-    save.Arm(18000);
-    save = {};  // reset between the initial check and the locked flush decision
-    CHECK(!save.TryBeginFlush(34000, true, false, false, false));
+    CHECK(!save.IsFlushDue(16999, true, false, false, false));
+    CHECK(!save.IsFlushDue(17000, true, true, false, false));
+    CHECK(save.IsFlushDue(17001, true, false, false, false));
+    save = {};  // reset while the game was asked whether it allows saving
+    CHECK(!save.TryBeginFlush(true));
 
     CHECK(EvaluateDeferredTravelAutosave(true, false, 0.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);
     CHECK(EvaluateDeferredTravelAutosave(false, false, 300.0, 2000.0, false, false) == DeferredTravelAutosaveAction::kWait);

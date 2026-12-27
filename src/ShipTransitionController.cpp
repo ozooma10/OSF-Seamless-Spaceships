@@ -1258,20 +1258,25 @@ namespace OSF::Seamless
         const bool        hatchOpen = LadderHatch::IsOpen();
         const bool        playerInHatch = LadderHatch::IsPlayerOnTheWay();
 
-        bool flushNow = false;
         {
             std::scoped_lock lock{ m_stateMutex };
             const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || nowMs < m_bayIsShutAtMs;
             const bool playerInDoorway =
                 playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
-            // A load or reset can have cancelled the request while we were sampling the engine.
-            flushNow = m_deferredAutosave.TryBeginFlush(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead);
+            if (!m_deferredAutosave.IsFlushDue(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead)) {
+                return;
+            }
         }
 
-        if (flushNow) {
-            (void)Engine::QueueSaveLoadManagerAutosave(3u);
-            REX::DEBUG("[SaveDefer] Flushed deferred bSaveOnTravel autosave");
+        const bool isSavingAllowed = Engine::IsSavingAllowed();
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            if (!m_deferredAutosave.TryBeginFlush(isSavingAllowed)) {
+                return;
+            }
         }
+        (void)Engine::QueueSaveLoadManagerAutosave(3u);
+        REX::DEBUG("[SaveDefer] Flushed deferred bSaveOnTravel autosave");
     }
 
     DoorwayFrame ShipTransitionController::GetOpenBayFrameLocked() const

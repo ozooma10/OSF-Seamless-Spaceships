@@ -359,6 +359,16 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
+    bool IsSavingAllowed() noexcept
+    {
+        // CommonLibSF calls this IsLoadingAllowed and leaves out the second argument, which skips the checks that only saving
+        // needs.
+        using fn_t = bool (*)(RE::BGSSaveLoadManager*, bool);
+        static REL::Relocation<fn_t> fn{ RE::ID::BGSSaveLoadManager::IsLoadingAllowed };
+        auto* const manager = RE::BGSSaveLoadManager::GetSingleton();
+        return manager && fn(manager, false);
+    }
+
     bool IsPlayerInCombat(const RE::PlayerCharacter* player) noexcept
     {
         if (!player) {

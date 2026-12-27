@@ -462,6 +462,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool         IsSaveLoadManagerAutosavePending() noexcept;
     [[nodiscard]] bool         ClearSaveLoadManagerPendingAutosave() noexcept;
     [[nodiscard]] bool         QueueSaveLoadManagerAutosave(std::uint32_t delayFrames = 3u) noexcept;
+    // The game's own check, which it also makes before an autosave.
+    [[nodiscard]] bool         IsSavingAllowed() noexcept;
     [[nodiscard]] bool         IsPlayerInCombat(const RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool         IsPlayerInDialogue() noexcept;
     [[nodiscard]] std::uint32_t GetMainWorldSceneId() noexcept;
