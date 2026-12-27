@@ -3,6 +3,7 @@
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
     [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff')][string]$Route = 'Hatch',
+    [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
     [string]$PackageRoot,
     [ValidateRange(1,12)][int]$Rounds = 4,
@@ -32,7 +33,7 @@ if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff') { throw 'Only Hatc
 if ($Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff') -or ($Interactive -and $Mode -eq 'Build')) {
     throw 'Only the live Ladder and Takeoff routes require and accept -Interactive.'
 }
-if (!$takeoff -and ($PackageRoot -or $FlightPlugins)) { throw 'Flight plugins and packaged builds are for Takeoff only.' }
+if (!$takeoff -and ($PackageRoot -or $FlightPlugins -or $PSBoundParameters.ContainsKey('Boarding'))) { throw 'Boarding, flight plugins and packaged builds are for Takeoff only.' }
 if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
 
 function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File).Hash }
@@ -46,7 +47,7 @@ function Get-ModelHashes([string]$Root) {
 }
 
 if ($takeoff) {
-    $ShipList = '00055FBA'
+    $ShipList = if ($Boarding -eq 'Ladder') { '00055FC0' } else { '00055FBA' }
     $Rounds = 1
     if (!$SkipBuild -or $PinnedBuild -or !$FlightPlugins -or $Mode -notin 'Control','Release' -or
         [bool]$PackageRoot -ne ($Mode -eq 'Release')) {
@@ -231,7 +232,8 @@ $message = 'Incomplete'
 try {
     $lock = [IO.File]::Open("$HarnessRoot\state\runner.lock",'OpenOrCreate','ReadWrite','None')
     if (@(Get-GameProcess).Count -or (Get-Process sfse_loader -ErrorAction Ignore)) { throw 'Another session is active.' }
-    $dir = Start-RunArtifacts "Ship-$Route-$Mode"
+    $scenario = if ($takeoff) { "Ship-Takeoff-$Boarding-$Mode" } else { "Ship-$Route-$Mode" }
+    $dir = Start-RunArtifacts $scenario
     Write-Host "Benchmark $dir"
     $Run.bench = @{
         schema=2; build=$build; mode=$Mode; route=$Route; shipList=$ShipList; seconds=$Seconds; rounds=$Rounds
@@ -241,12 +243,16 @@ try {
         gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
         ram=[long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     }
+    if ($takeoff) {
+        $Run.bench.boarding = $Boarding
+        $Run.bench.takeoff = Get-Digest "$PSScriptRoot\profiling\Takeoff.ps1"
+        Copy-Item "$PSScriptRoot\profiling\Takeoff.ps1" -Destination $dir
+    }
     Initialize-ShipBenchmark
     Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
     if ($takeoff) {
-        Copy-Item "$PSScriptRoot\profiling\Takeoff.ps1" -Destination $dir
         Invoke-Takeoff
     } else {
         Invoke-ShipRoute

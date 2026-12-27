@@ -1,6 +1,14 @@
 function Send-ShipCommand([string]$Text) {
     Add-Evidence 'command' $Text @{ qpc=[Diagnostics.Stopwatch]::GetTimestamp() }
-    $null = Invoke-ConsoleCommand $Text
+    try {
+        $null = Invoke-ConsoleCommand $Text
+    } catch {
+        # This specific preflight rejection happens before the command is sent.
+        # Never replay a command after a dispatch timeout or an unknown error.
+        if ($Route -ne 'Takeoff' -or !$_.Exception.Message.StartsWith('[blocked] Console dispatch needs fresh loaded gameplay')) { throw }
+        $null = Wait-FlightGameplay -TimeoutSeconds 30
+        $null = Invoke-ConsoleCommand $Text
+    }
 }
 
 function Wait-ShipCell([long]$Cell, [switch]$Outside) {
