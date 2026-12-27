@@ -363,6 +363,9 @@ namespace OSF::Seamless
                 if (m_positionPlayerInFlight.load(std::memory_order_acquire)) {
                     m_loadMenuOpenedInPos = true;
                 } else {
+                    // An owner other than 0 or this thread means that the mod's frame update may be running at the same time.
+                    REX::DEBUG("[Ship] LoadingMenu opened on thread {}, the task queue is being run by {}",
+                        ::GetCurrentThreadId(), RE::BSService::TaskQueue::GetDrainOwnerThreadID());
                     // Shut open bay doors before the ship's interior is detached.
                     ShutOpenBaysAtOnce("LoadingMenu opened");
                     (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("LoadingMenu opened");
