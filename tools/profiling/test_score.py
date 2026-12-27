@@ -5,6 +5,7 @@ import re
 import struct
 import tempfile
 import unittest
+import unittest.mock
 
 import history
 import score
@@ -71,6 +72,80 @@ class Scoring(unittest.TestCase):
         self.assertEqual(run["timing"]["board.totalMs"]["p50"], 10)
         self.assertEqual(run["problems"], [])
         self.assertEqual(score.summary(list(range(1, 101)))["p95"], 95)
+
+    def test_marathon_observation(self):
+        def point(t, forward, side, state):
+            return (t, (forward + 8192) << 18 | (side + 8192) << 4 | state)
+        records = [point(i, -4100, 2200, 3) for i in range(20)]
+        records.extend([point(20, 970, -12, 11), (21, 7)])
+        lap = score.course_samples(records, 0, 19)
+        self.assertEqual(lap[0], (0, -41, 22, 3))
+        self.assertEqual(score.course_samples(records, 0, 21)[-2], (20, 9.7, -0.12, 11))
+        with self.assertRaisesRegex(ValueError, "Missing bay"):
+            score.course_samples(records + [(22, 0)], 0, 22)
+
+    def test_marathon_frame_probe(self):
+        path = self.path / "frames.bin"
+        def write(pid):
+            path.write_bytes(struct.pack("<8Iqq", 0x31524650, pid, 1, 4, 0, 0, 1, 0, 1000, 1) +
+                             b"".join(struct.pack("<qqIIIi", t, t+1, 1, 0, 0, 0) for t in (10, 20, 80, 90)))
+        write(1)
+        stamps = score.read_presents(self.path, self.bench)
+        self.assertEqual(score.intervals(stamps, 25, 85, 1000)["over50"], 1)
+        with self.assertRaisesRegex(ValueError, "span"):
+            score.intervals(stamps, 15, 95, 1000)
+        write(2)
+        with self.assertRaisesRegex(ValueError, "frame probe"):
+            score.read_presents(self.path, self.bench)
+
+    def test_marathon_keyboard_requires_sprint_and_activation(self):
+        (self.path / "MarathonInput.cs").write_bytes(b"driver")
+        self.bench["keyboard"] = hashlib.sha256(b"driver").hexdigest().upper()
+        keys = dict(pid=1, forward=110, sprint=120, use=150, released=200)
+        events = [dict(name="board", kind="course-input", data=keys)]
+
+        def verify():
+            score.verify_course_input(self.path, self.bench, events, {"board": 100}, {"board": 210})
+
+        verify()
+        for key in ("sprint", "use", "released", "pid"):
+            original = keys[key]
+            keys[key] = 0
+            with self.assertRaises(ValueError):
+                verify()
+            keys[key] = original
+        events.append(dict(kind="command", name="player.forceav speedmult 165"))
+        with self.assertRaisesRegex(ValueError, "Scripted"):
+            verify()
+
+    def test_marathon_retry_does_not_pass(self):
+        self.bench.update(route="Marathon", ship=dict(base="000F2C63", doorBase="001721E1"))
+        self.log.write_text("Approach PREMOUNT_OK kind=LandedHorizontalBay\nBay PROMOTE_PREMOUNT\n"
+                            "Bay CROSSED dir=BoardDoor\n"
+                            "Transition #1 COMPLETE landedExit=false totalMs=12 moveIntMs=10 moveExtMs=0 loadMenu=false fader=false\n"
+                            "Transition #1 SETTLED longestFrameMs=15\n")
+        events, rows = [], []
+        for leg, start, end in [("front", 100, 600), ("starboard", 700, 1200), ("stern", 1300, 1800),
+                                ("port", 1900, 2400), ("board", 3000, 6000), ("recovery", 7000, 8000)]:
+            events.extend([dict(name=leg, kind="course-start", data=dict(qpc=start)),
+                           dict(name=leg, kind="course-end", data=dict(qpc=end))])
+        for t in range(10, 8500, 10):
+            x, y, state = 1000, 0, 3
+            if t < 3000:
+                x = -4100 if 1200 <= t <= 1800 else 1000
+                y = -2200 if t <= 200 else 2200 if t >= 500 else 0
+            elif t < 7000:
+                x = max(60, 1600 - (t-3000)*8//10)
+                state = 3 if t < 3800 else 11 if t < 4600 else 9
+            else:
+                x, state = 400, 9 if t < 7500 else 7
+            bits = (x+8192) << 18 | (y+8192) << 4 | state
+            rows.append(score.EVENT.pack(t, bits, 0))
+        self.raw.write_bytes(struct.pack("<i60x", len(rows)) + b"".join(rows))
+        with unittest.mock.patch.object(score, "read_presents", return_value=list(range(10, 8500, 10))):
+            result = score.score_course(self.path, self.bench, events)
+        self.assertIn("Open-door retry", result["windows"])
+        self.assertEqual(result["problems"], ["Straight run ended outside the ship"])
 
     def test_kinds(self):
         header = Path(__file__).with_name("Trace.h").read_text(encoding="utf-8")

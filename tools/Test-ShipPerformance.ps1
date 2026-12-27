@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon')][string]$Route = 'Hatch',
+    [string]$FrameProbe,
     [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
     [string]$PackageRoot,
@@ -23,6 +24,7 @@ $modName = 'OSF Seamless Spaceships'
 if (!$ShipList) {
     $ShipList = switch ($Route) {
         Bay { '00055FBF' }
+        Marathon { '00055FBF' }
         Residency { if ($ClosedOnly) { '00055FC2' } else { '00055FBF' } }
         default { '00055FC0' }
     }
@@ -36,9 +38,13 @@ if ($PinnedBuild) {
 $manifest = Join-Path $bin 'benchmark.json'
 $targets = @('ShipObserver','ShipProfile',$modName)
 $takeoff = $Route -eq 'Takeoff'
+$course = $Route -eq 'Marathon'
+if ($course -and ($ShipList -ne '00055FBF' -or $Mode -ne 'Release' -or !$FrameProbe -or $Rounds -ne 1)) {
+    throw 'Marathon uses -Mode Release -Rounds 1 -FrameProbe <private OSFRFrameProbe.dll>.'
+}
 if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff') { throw 'Only Hatch and Takeoff have a mod-absent control.' }
-if ($Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff') -or ($Interactive -and $Mode -eq 'Build')) {
-    throw 'Only the live Ladder and Takeoff routes require and accept -Interactive.'
+if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
+    throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
 }
 if (!$takeoff -and ($PackageRoot -or $FlightPlugins -or $PSBoundParameters.ContainsKey('Boarding'))) { throw 'Boarding, flight plugins and packaged builds are for Takeoff only.' }
 if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
@@ -153,7 +159,7 @@ function Initialize-ShipBenchmark {
     foreach ($key in 'bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest') {
         Set-IniValue "$ProfileRoot\StarfieldPrefs.ini" GamePlay $key 0
     }
-    if ($Route -eq 'Residency') {
+    if ($Route -in 'Residency','Marathon') {
         Set-IniValue "$ProfileRoot\StarfieldPrefs.ini" Display bDynamicResolutionEnabled 0
         Set-IniValue "$ProfileRoot\StarfieldCustom.ini" Camera bDisableAutoVanityMode 1
     }
@@ -167,6 +173,13 @@ function Initialize-ShipBenchmark {
         Copy-Item -LiteralPath "$from\$name.dll" $plugins
     }
     if ($takeoff) { Install-FlightPlugins $plugins }
+    if ($course) {
+        $receipt = Get-Content -Raw -LiteralPath (Join-Path (Split-Path $FrameProbe) 'result.json') | ConvertFrom-Json
+        if ($receipt.outcome -ne 'pass' -or $receipt.hash -ne (Get-Digest $FrameProbe) -or
+            $receipt.PSObject.Properties['passCapture']) { throw 'Expected the standalone frame probe.' }
+        $build.hashes.OSFRFrameProbe = $receipt.hash
+        Copy-Item -LiteralPath $FrameProbe -Destination "$plugins\OSFRFrameProbe.dll"
+    }
     $Run.bench.staged = @{}
     foreach ($file in Get-ChildItem $plugins,$loader -Filter '*.dll') {
         $Run.bench.staged[$file.BaseName] = Get-Digest $file.FullName
@@ -207,7 +220,7 @@ function Connect-ShipBenchmark {
     if (!$game -or $game.SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Unexpected game session.' }
     $Run.bench.runtime = $game.MainModule.FileVersionInfo.FileVersion
     $Run.bench.loaded = @{}
-    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions','MaxQ','SoftLanding'))) {
+    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions','MaxQ','SoftLanding','OSFRFrameProbe'))) {
         $module = @($game.Modules | Where-Object ModuleName -EQ "$name.dll")
         if (!$Run.bench.staged.ContainsKey($name)) {
             if ($module.Count) { throw "Unexpected module $name" }
@@ -242,6 +255,7 @@ function Save-ShipTraces {
 }
 
 $lock = $null
+$frameMap = $frameView = $null
 $outcome = 'blocked'
 $message = 'Incomplete'
 try {
@@ -259,15 +273,29 @@ try {
         ram=[long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     }
     if ($Route -eq 'Residency') { $Run.bench.closedOnly = $ClosedOnly.IsPresent }
+    if ($course -and $Interactive) {
+        $driver = "$PSScriptRoot\profiling\MarathonInput.cs"
+        $Run.bench.keyboard = Get-Digest $driver
+        Copy-Item -LiteralPath $driver -Destination $dir
+        Add-Type -Path $driver
+    }
     if ($takeoff) {
         $Run.bench.boarding = $Boarding
         $Run.bench.takeoff = Get-Digest "$PSScriptRoot\profiling\Takeoff.ps1"
         Copy-Item "$PSScriptRoot\profiling\Takeoff.ps1" -Destination $dir
     }
     Initialize-ShipBenchmark
+    if ($course) {
+        $frameMap = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile(
+            "$dir\frames.bin",[IO.FileMode]::CreateNew,'Local\OSFRFrameProbe244',[long](48+65536*32))
+        $frameView = $frameMap.CreateViewAccessor()
+        $frameView.Write(0,[uint32]0x31524650)
+    }
     Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
+    if ($course -and ($frameView.ReadUInt32(4) -ne $Run.bench.session -or $frameView.ReadUInt32(8) -ne 1 -or
+        $frameView.ReadUInt32(16) -or !$frameView.ReadUInt32(12))) { throw 'Invalid frame probe handshake.' }
     if ($takeoff) {
         Invoke-Takeoff
     } else {
@@ -293,7 +321,11 @@ try {
             Finish-RunArtifacts $outcome $message
             if (!$Run.ContainsKey('temporaryCleanup') -or $Run.temporaryCleanup.status -ne 'removed') { $outcome = 'blocked' }
         }
-    } finally { if ($lock) { $lock.Dispose() } }
+    } finally {
+        if ($frameView) { $frameView.Dispose() }
+        if ($frameMap) { $frameMap.Dispose() }
+        if ($lock) { $lock.Dispose() }
+    }
 }
 if ($outcome -eq 'failed') { exit 1 }
 if ($outcome -ne 'passed') { exit 2 }

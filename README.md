@@ -47,6 +47,24 @@ Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedO
 
 The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
 
+## Checking a lap and fast boarding on the Marathon
+
+The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. A straight run that ends against the open door fails even if a separate run from 4 m succeeds.
+
+With permission for desktop input, add `'-Interactive'` to the script arguments and `(Resolve-Path 'tools\profiling\MarathonInput.cs').Path` to the payload. The driver holds W, sprints with Shift and presses E when the crosshair targets the door. It releases its keys on focus loss. The background command below uses the game's auto-move at 165% speed for the approach and activates the door by script.
+
+Use the standalone `OSFRFrameProbe.dll` and adjacent build receipt from [OSF Rendering](../OSF%20Rendering/tools/character-snow/Build-FrameProbe.ps1). The probe records engine Present calls on Steam 1.16.244. The course checks the probe and the loaded mod against their build hashes.
+
+```powershell
+pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
+$probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<frame-probe-run>\OSFRFrameProbe.dll').Path
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $probe,"$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -Purpose 'Check the Marathon lap and fast boarding' -Wait
+python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
+```
+
+Score the capture even when the runner reports success. The scorer requires a detached lap, at least 7 m/s from 12 to 4 m, an interior mounted before the door starts opening, and a direct crossing without a loading screen. It flags Present gaps above 33.3 ms for review and fails gaps above 50 ms.
+
 ## Checking the camera after takeoff
 
 The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harness/GAME_QUEUE.md), its fixture save and a temporary MO2 profile. It takes keyboard focus. Run it only with permission for desktop input. Build `ShipObserver` with `xmake build -y ShipObserver`. Use a local directory containing the DLL and INI for both Max-Q and Soft Landing. Keep these files out of the mod package.

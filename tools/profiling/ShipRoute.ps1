@@ -247,6 +247,117 @@ function Measure-ShipWindow([string]$Name,[int]$Round,[scriptblock]$Action = {})
     if ($after.tick -le $before.tick) { throw 'No game thread progress.' }
 }
 
+function Get-CoursePoint {
+    $bits = $maps.ShipObserver.ReadUInt32(48)
+    if (!$bits) { throw 'Lost course observations.' }
+    @{ forward=(($bits -shr 18)-8192.0)/100; side=((($bits -shr 4) -band 16383)-8192.0)/100
+       state=($bits -band 15); qpc=[Diagnostics.Stopwatch]::GetTimestamp() }
+}
+
+function Set-CourseHeading([double]$Turn) {
+    $yaw = ($ship.yaw*180/[Math]::PI + $Turn + 360) % 360
+    Send-ShipCommand ('player.setangle z ' + $yaw.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
+    Start-Sleep -Milliseconds 350
+}
+
+function Set-CourseStart([double]$Forward,[double]$Side) {
+    $sn = [Math]::Sin($ship.yaw)
+    $cs = [Math]::Cos($ship.yaw)
+    Set-ShipPosition ($ship.x+$Forward*$sn+$Side*$cs) ($ship.y+$Forward*$cs-$Side*$sn) ($pad.z+0.3)
+    Start-Sleep -Seconds 4
+    $point = Get-CoursePoint
+    if ([Math]::Abs($point.forward-$Forward) -gt 1 -or [Math]::Abs($point.side-$Side) -gt 1 -or $point.state -ne 3) {
+        throw "Missing detached starting point: $($point | ConvertTo-Json -Compress)"
+    }
+}
+
+function Invoke-CourseAutoMove([bool]$Board,[bool]$Used,[string]$Axis,[double]$Goal,[int]$Sign) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $limit = if ($board) { 7 } else { 15 }
+    $maps.ShipObserver.Write(4,[int]12)
+    try {
+        do {
+            Start-Sleep -Milliseconds 12
+            $point = Get-CoursePoint
+            if ($point.state -eq 7) { break }
+            if (!$board -and ($Goal-$point[$Axis])*$sign -lt 0.35) { break }
+            if ($board -and !$used -and $point.forward -le 4.0) {
+                $used = $true
+                Send-ShipCommand "$($ship.outside).activate player"
+            }
+        } while ($timer.Elapsed.TotalSeconds -lt $limit)
+    } finally {
+        $maps.ShipObserver.Write(4,[int]11)
+    }
+    return $used
+}
+
+function Invoke-CourseLeg([string]$Name,[double]$Turn,[string]$Axis,[double]$Goal) {
+    Set-CourseHeading $Turn
+    if ($Interactive) {
+        $status = Invoke-Input 'status'
+        $state = Get-GameState
+        if (!$script:AllowInteractive -or !$status.foreground -or $status.pid -ne $Run.bench.session -or
+            !$state.foreground -or !$state.loaded -or $state.snapshotStale -or 'PauseMenu' -in $state.menus -or
+            'MessageBoxMenu' -in $state.menus) { throw 'Missing foreground gameplay.' }
+        $keys = [MarathonInput]::new($status.pid,$status.startFiletime,$status.hwnd)
+    }
+    $point = Get-CoursePoint
+    $sign = [Math]::Sign($Goal-$point[$Axis])
+    $board = $Name -in 'board','recovery'
+    Write-Host "Starting $Name $($point.forward) $($point.side)"
+    Add-Evidence 'course-start' $Name $point
+    if ($Interactive) {
+        $press = $keys.Run($maps.ShipObserver,$Name,($Axis -eq 'side'),$Goal,$sign)
+        Add-Evidence 'course-input' $Name @{pid=$status.pid; forward=$press[0]; sprint=$press[1]; use=$press[2]; released=$press[3]}
+        $used = $Name -eq 'recovery' -or $press[2] -gt 0
+    } else {
+        $used = Invoke-CourseAutoMove $board ($Name -eq 'recovery') $Axis $Goal $sign
+    }
+    Start-Sleep -Milliseconds 700
+    $point = Get-CoursePoint
+    Add-Evidence 'course-end' $Name $point
+    Write-Host "Finished $Name $($point.forward) $($point.side) state $($point.state)"
+    if ($board) {
+        if ($Name -eq 'board' -and $used -and $point.state -eq 9) {
+            # Keep the failed straight approach. Separately measure crossing once the leaf is clear.
+            $null = Save-Capture 'caught'
+            Set-ShipPosition ($ship.x+4*[Math]::Sin($ship.yaw)) ($ship.y+4*[Math]::Cos($ship.yaw)) ($ship.z+0.25)
+            Start-Sleep -Seconds 2
+            Invoke-CourseLeg recovery 180 forward 0
+            return
+        }
+        if (!$used -or $point.state -ne 7) { throw 'Did not enter the cabin.' }
+        $null = Wait-ShipCell $ship.cell
+    } elseif ([Math]::Abs($point[$Axis]-$Goal) -gt 2) {
+        throw "Did not reach $Name waypoint."
+    }
+}
+
+function Invoke-MarathonCourse {
+    if ($ship.base -ne '000F2C63' -or $ship.doorBase -ne '001721E1') { throw 'Wrong ship or bay.' }
+    Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+    Send-ShipCommand 'player.setangle x 0'
+    $maps.ShipObserver.Write(4,[int]11)
+    $lapError = $null
+    try {
+        Set-CourseStart 10 -22
+        Invoke-CourseLeg front 90 side 22
+        Invoke-CourseLeg starboard 180 forward -41
+        Invoke-CourseLeg stern -90 side -22
+        Invoke-CourseLeg port 0 forward 10
+    } catch {
+        $lapError = $_.Exception.Message
+        Write-Warning $lapError
+        $null = Save-Capture 'lap-blocked'
+    }
+    if (!$Interactive) { Send-ShipCommand 'player.forceav speedmult 165' }
+    Set-CourseStart 16 0
+    Invoke-CourseLeg board 180 forward 0
+    $null = Save-Capture 'aboard'
+    if ($lapError) { throw $lapError }
+}
+
 function Invoke-ShipRoute {
     Start-Sleep -Seconds 5
     Measure-ShipWindow 'idle' 0
@@ -260,6 +371,10 @@ function Invoke-ShipRoute {
     Start-Sleep -Seconds 5
     $ship = Get-ShipBay
     $Run.bench.ship = $ship
+    if ($Route -eq 'Marathon') {
+        Invoke-MarathonCourse
+        return
+    }
     if ($Route -eq 'Residency') {
         Invoke-BayResidency
         return

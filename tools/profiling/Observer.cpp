@@ -141,6 +141,45 @@ namespace
         return state == DoorOpenState::kClosed ? (mounted ? 2 : 3) : 0;
     }
 
+    // For a moving player the tick stores the door state, mount bit and two signed
+    // centimetre coordinates in the bay's frame. Keep the ordinary DLL unmodified.
+    std::uint32_t ReadCourse(Bench::Capture& capture, bool move)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(capture.cell);
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        const bool valid = player && player->parentCell && cell && door && !Engine::IsWorldGoingAway();
+        const bool inside = valid && player->parentCell == cell;
+        const bool outside = valid && !player->parentCell->IsInterior();
+        std::atomic_ref(capture.stackDepth).store(outside && player->crosshairRef == door ? 1u : 0u);
+        // Background course uses the game's auto-move, just as on the approach to a ladder.
+        static bool walking = false;
+        static double deadline = 0.0;
+        if (!move) {
+            deadline = 0.0;
+        } else if (deadline == 0.0) {
+            deadline = Engine::NowMs() + 16000.0;
+        }
+        const bool walk = move && outside && Engine::NowMs() < deadline;
+        if (walking != walk) {
+            Engine::SetPlayerAutoMove(walk);
+            walking = walk;
+        }
+        if (!outside) {
+            return inside ? 7u : 0u;
+        }
+        const auto pos = player->GetPosition();
+        const auto out = YawToForward2D(capture.yaw);
+        const float x = pos.x - capture.x;
+        const float y = pos.y - capture.y;
+        const auto cm = [](float meters) {
+            return static_cast<std::uint32_t>(std::clamp(std::lround(meters * 100) + 8192L, 0L, 16383L));
+        };
+        return (cm(x * out.x + y * out.y) << 18) | (cm(x * out.y - y * out.x) << 4) |
+               (Engine::CellHasMountedSubScene(cell) ? 8u : 0u) |
+               static_cast<std::uint32_t>(Engine::GetDoorOpenState(door));
+    }
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -160,6 +199,12 @@ namespace
                 const auto now = Bench::Now();
                 auto& capture = *Bench::g_capture;
                 const auto request = InterlockedCompareExchange(&capture.request, 2, 1);
+                if (request == 11 || request == 12) {
+                    const auto sample = ReadCourse(capture, request == 12);
+                    Bench::Record({ now, sample, Bench::Kind::kTick });
+                    std::atomic_ref(capture.camera).store(sample);
+                    return;
+                }
                 const auto state = request == 10 ? ReadBayState(capture) : 0u;
                 Bench::Record({ now, state, Bench::Kind::kTick });
                 if (request == 10) {

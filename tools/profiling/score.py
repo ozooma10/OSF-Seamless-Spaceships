@@ -202,30 +202,173 @@ def bay_switch_gaps(samples, frequency):
     return {key: summary(values) for key, values in gaps.items()}
 
 
+def read_presents(path, bench):
+    raw = (path / "frames.bin").read_bytes()
+    magic, pid, ready, count, errors, _, created, _, hz, _ = struct.unpack_from("<8Iqq", raw)
+    require(magic == 0x31524650 and pid == bench["session"] and ready == created == 1 and
+            not errors and hz == bench["frequency"] and 0 < count <= 65536, "Invalid frame probe")
+    stamps = []
+    for start, stop, _, _, _, hr in struct.iter_unpack("<qqIIIi", raw[48:48+32*count]):
+        require(stop >= start > 0 and hr >= 0 and (not stamps or stamps[-1] < start), "Bad present")
+        stamps.append(start)
+    require(len(stamps) == count, "Missing presents")
+    return stamps
+
+
+def intervals(stamps, start, end, hz):
+    # Include intervals straddling a phase boundary so a hitch there cannot disappear.
+    i = bisect.bisect_right(stamps, start) - 1
+    j = bisect.bisect_left(stamps, end)
+    require(0 <= i < j < len(stamps), "Trace did not span the measurement")
+    gaps = [(stamps[k+1] - stamps[k])*1000/hz for k in range(i, j)]
+    return dict(**summary(gaps), over33=sum(g > 1000/30 for g in gaps), over50=sum(g > 50 for g in gaps))
+
+
+def course_samples(series, start, end):
+    points = [(stamp, ((bits >> 18)-8192)/100, (((bits >> 4) & 16383)-8192)/100, bits & 15)
+              for stamp, bits in series if start <= stamp <= end]
+    require(len(points) > 10 and all(state in {1, 2, 3, 4, 7, 9, 10, 11, 12} for _, _, _, state in points),
+            "Missing bay or player")
+    return points
+
+
+def verify_course_input(path, bench, events, starts, ends):
+    controls = [e for e in events if e["kind"] == "course-input"]
+    if "keyboard" not in bench:
+        require(not controls, "Unexpected keyboard input")
+        return
+    require(hashlib.sha256((path / "MarathonInput.cs").read_bytes()).hexdigest().upper() == bench["keyboard"],
+            "Changed input driver")
+    require([e["name"] for e in controls] == list(starts), "Missing course input")
+    require(not any(e["kind"] == "command" and
+                    ("speedmult" in e["name"].lower() or ".activate " in e["name"].lower()) for e in events),
+            "Scripted speed or activation in keyboard run")
+    for e in controls:
+        name, keys = e["name"], e["data"]
+        require(keys["pid"] == bench["session"] and starts[name] <= keys["forward"] < keys["released"] <= ends[name],
+                "Missing owned movement or release")
+        if name in ("board", "recovery"):
+            require(keys["forward"] < keys["sprint"] < keys["released"], "Missing sprint input")
+        if name == "board":
+            require(keys["sprint"] < keys["use"] < keys["released"], "Missing door press")
+        else:
+            require(not keys["use"], "Unexpected door press")
+
+
+def score_course(path, bench, events):
+    require(bench["mode"] == "Release" and bench["ship"]["base"] == "000F2C63" and
+            bench["ship"]["doorBase"] == "001721E1", "Expected the Marathon walk-in bay")
+    presents = read_presents(path, bench)
+    trace = read_trace(path / "ShipObserver.bin", True)["tick"]
+    ticks = [stamp for stamp, _ in trace]
+    starts = {e["name"]: e["data"]["qpc"] for e in events if e["kind"] == "course-start"}
+    ends = {e["name"]: e["data"]["qpc"] for e in events if e["kind"] == "course-end"}
+    route = ["front", "starboard", "stern", "port", "board"]
+    if "recovery" in starts:
+        route.append("recovery")
+    require(list(starts) == list(ends) == route and
+            all(starts[n] < ends[n] for n in route) and
+            all(ends[n] < starts[m] for n, m in zip(route, route[1:])), "Incomplete or overlapping course")
+    verify_course_input(path, bench, events, starts, ends)
+    lap = course_samples(trace, starts["front"], ends["port"])
+    board = course_samples(trace, starts["board"], ends["board"])
+    recovery = course_samples(trace, starts["recovery"], ends["recovery"]) if "recovery" in starts else []
+    require(board[0][3] == 3 and board[0][1] > 14, "Missing detached start")
+    if recovery:
+        require(board[-1][3] == recovery[0][3] == 9 and recovery[0][1] > 3, "Missing open-door retry")
+    require(min(x for _, x, _, _ in lap) < -38 and max(y for _, _, y, _ in lap) > 20 and
+            min(y for _, _, y, _ in lap) < -20 and min(math.hypot(x, y) for _, x, y, _ in lap) < 12,
+            "Lap missed hull or entrance")
+    problems, review = [], []
+    if any(state != 3 for _, _, _, state in lap):
+        problems.append("Door or interior changed during lap")
+    if board[-1][3] != 7:
+        problems.append("Straight run ended outside the ship")
+    log = (path / "logs" / (MOD+".log")).read_text(encoding="utf-8-sig")
+    moves = transitions(log)
+    if (recovery or board)[-1][3] == 7:
+        require(len(moves) == 1 and not moves[0]["exit"] and "Bay CROSSED dir=BoardDoor" in log, "Missing crossing")
+        if moves[0]["loading"]:
+            problems.append("Loading screen or fade during transfer")
+    else:
+        require(not moves, "Unexpected transfer")
+    if log.count("Approach PREMOUNT_OK kind=Landed") != 1 or "Bay PROMOTE_PREMOUNT" not in log:
+        problems.append("Expected exactly one approach load")
+    hz = bench["frequency"]
+    mounted = next((p for p in board if p[3] & 8), None)
+    opening = next((p for p in board if (p[3] & 7) in (1, 2)), None)
+    crossed = next((p for p in (recovery or board) if p[3] == 7), None)
+    require(mounted and opening and mounted[0] < opening[0], "Missing early mount or door opening")
+    if any(not (s & 8) and s != 7 for t, _, _, s in board if t >= mounted[0]):
+        problems.append("Interior unloaded while boarding")
+    first = next((p for p in board if p[1] <= 12), None)
+    last = next((p for p in board if p[1] <= 4), None)
+    require(first and last and first[0] < last[0] < opening[0], "Missing approach")
+    speed = (first[1]-last[1])*hz/(last[0]-first[0])
+    require(speed >= 7, "Approach below 7 m/s")
+    windows = {}
+    spans = [
+            ("Lap", lap[0][0], lap[-1][0]),
+            ("Approach", board[0][0], opening[0]),
+            ("Mount ±250 ms", mounted[0]-hz//4, mounted[0]+hz//4),
+            ("Straight run", board[0][0], board[-1][0])]
+    if recovery:
+        spans.append(("Open-door retry", recovery[0][0], recovery[-1][0]))
+    if crossed:
+        spans.append(("Crossing ±250 ms", crossed[0]-hz//4, crossed[0]+hz//4))
+    for name, start, end in spans:
+        windows[name] = dict(tickMs=intervals(ticks, start, end, hz),
+                             presentMs=intervals(presents, start, end, hz))
+    for name in ("Lap", "Straight run", "Open-door retry"):
+        if name not in windows:
+            continue
+        row = windows[name]
+        if row["presentMs"]["over50"]:
+            problems.append(f"{name} had {row['presentMs']['over50']} frame gaps over 50 ms")
+        elif row["presentMs"]["over33"]:
+            review.append(f"{name} had {row['presentMs']['over33']} frame gaps over 33.3 ms")
+    distance = sum(math.hypot(a[1]-b[1], a[2]-b[2]) for a, b in zip(lap, lap[1:]))
+    return dict(id=path.name, bench=bench, windows=windows, moves=moves, cleanup="removed",
+                problems=problems, review=review, lapMeters=round(distance, 1), lapTicks=len(lap),
+                lapMounted=sum(bool(p[3] & 8) for p in lap), speed=round(speed, 2), mountedMeters=mounted[1],
+                driftMeters=max(abs(p[2]) for p in board if p[3] != 7),
+                leadMs=round((opening[0]-mounted[0])*1000/hz), timing={}, allUs={})
+
+
 def score(path):
     def read_json(file):
         return json.loads((path / file).read_text(encoding="utf-8-sig"))
 
     result = read_json("result.json")
-    require(result["outcome"] == "passed", result["message"])
     require(result["temporaryCleanup"]["status"] == "removed", "Unconfirmed cleanup")
     bench = result["bench"]
     mode, route = bench["mode"], bench["route"]
+    missed = route == "Marathon" and result["message"].startswith("Did not enter the cabin.")
+    require(result["outcome"] == "passed" or missed, result["message"])
     require(bench["schema"] == 2 and bench["runtime"] == "1.16.244.0", "Unsupported schema or runtime")
     verify_workload(path, bench)
     require(bench["session"] == read_json("session.json")["pid"], "Session identity mismatch")
     expected = {"ShipObserver", "AutoStartSFSE", "OSFTestHarness"}
+    if route == "Marathon":
+        expected.add("OSFRFrameProbe")
     plugin = {"Release": MOD, "Profile": "ShipProfile", "Control": None}[mode]
     if plugin:
         expected.add(plugin)
     require(set(bench["loaded"]) == expected and bench["loaded"] == bench["staged"], "Unexpected module set")
-    for key in expected & {"ShipObserver", MOD, "ShipProfile"}:
+    for key in expected & {"ShipObserver", MOD, "ShipProfile", "OSFRFrameProbe"}:
         require(bench["loaded"][key] == bench["build"]["hashes"][key], "Wrong DLL")
     ini = hashlib.sha256((path / (MOD+".ini")).read_bytes()).hexdigest().upper()
     require(ini == bench.get("effectiveIni", bench["build"]["ini"]), "Wrong INI")
     if plugin and "models" in bench["build"]:
         require(bench["models"] and bench["models"] == bench["build"]["models"], "Wrong ladder models")
     events = [json.loads(line) for line in (path / "events.jsonl").read_text(encoding="utf-8-sig").splitlines()]
+    if route == "Marathon":
+        require(result["interactive"] == ("keyboard" in bench), "Wrong course control mode")
+        verify_input(events, bench)
+        bench["fixture"] = [f["sha256"] for f in read_json("fixture.json")["files"]]
+        run = score_course(path, bench, events)
+        require(not missed or run["problems"], result["message"])
+        return run
     windows = capture_windows(events, bench)
     verify_input(events, bench)
     observations = read_trace(path / "ShipObserver.bin", True)["tick"]
@@ -352,6 +495,7 @@ def score(path):
 def comparison(run, baseline):
     """Reject different environments. Allow code changes in the measured DLL."""
     old, new = baseline["bench"], run["bench"]
+    require(new["route"] != "Marathon", "Compare the individual Marathon course reports")
     keys = ("schema", "mode", "route", "rounds", "seconds", "cpu", "ram", "gpu", "prefs", "clientPx",
             "address", "fixture", "runtime", "scenario")
     differences = [key for key in keys if old[key] != new[key]]
@@ -446,8 +590,30 @@ def bay_report(run):
     return lines
 
 
+def course_report(run):
+    lines = ["# Marathon boarding", "", f"{run['id']} · {run['bench']['build']['revision']}", "",
+             f"The interior was mounted on {run['lapMounted']} of {run['lapTicks']} updates over a {run['lapMeters']} m lap.",
+             f"The player covered the approach from 12 m to 4 m at {run['speed']} m/s. "
+             f"The interior mounted at {run['mountedMeters']} m, {run['leadMs']} ms before the door began opening. "
+             f"The largest sideways offset on that run was {run['driftMeters']} m.", "",
+             "Window | Frames | Median ms | p99 ms | Worst ms | Over 33 ms | Over 50 ms | Worst game update ms",
+             "---|---:|---:|---:|---:|---:|---:|---:"]
+    for name, row in run["windows"].items():
+        f = row["presentMs"]
+        lines.append(f"{name} | {f['n']} | {f['p50']:.2f} | {f['p99']:.2f} | {f['max']:.2f} | "
+                     f"{f['over33']} | {f['over50']} | {row['tickMs']['max']:.2f}")
+    controls = ("The keyboard run uses W for the lap, Shift for the sprint and E on the bay door."
+                if "keyboard" in run["bench"] else
+                "The background course uses auto-move with a speed multiplier and scripted door activation.")
+    lines.extend(["", "Frame times are gaps between engine Present calls. Windows overlap. " + controls, ""])
+    lines.extend("- " + item for item in run["problems"] + run["review"])
+    return "\n".join(lines) + "\n"
+
+
 def report(run):
     b = run["bench"]
+    if b["route"] == "Marathon":
+        return course_report(run)
     lines = [f"# {run['id']}", "", f"{b['route']} / {b['mode']} · {b['cpu'].strip()} · Starfield {b['runtime']}",
              "", f"Build {b['build']['revision']} · temporary profile removed", "",
              "## Game-thread update intervals in ms", "",
