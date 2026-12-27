@@ -247,7 +247,7 @@ def verify_course_input(path, bench, events, starts, ends):
         name, keys = e["name"], e["data"]
         require(keys["pid"] == bench["session"] and starts[name] <= keys["forward"] < keys["released"] <= ends[name],
                 "Missing owned movement or release")
-        if name in ("board", "recovery"):
+        if name in ("board", "recovery", "ramp"):
             require(keys["forward"] < keys["sprint"] < keys["released"], "Missing sprint input")
         if name == "board":
             require(keys["sprint"] < keys["use"] < keys["released"], "Missing door press")
@@ -262,9 +262,18 @@ def boarding_course(bench):
     # The original Marathon captures predate the per-ship course record.
     require(course and bench.get("course", course if ship_list == "00055FBF" else None) == course,
             "Unknown or changed walk-in course")
-    require(bench["mode"] == "Release" and bench["ship"]["base"] in course["bases"] and
+    require(bench["mode"] in ("Release", "Control") and bench["ship"]["base"] in course["bases"] and
             bench["ship"]["doorBase"] == course["door"], "Wrong ship or bay for course")
     return course
+
+
+def sprint_speed(points, hz):
+    first = next((p for p in points if p[1] <= 12), None)
+    last = next((p for p in points if p[1] <= 4), None)
+    require(first and last and first[0] < last[0], "Missing approach")
+    speed = (first[1]-last[1])*hz/(last[0]-first[0])
+    require(speed >= 7, "Approach below 7 m/s")
+    return round(speed, 2)
 
 
 def score_course(path, bench, events):
@@ -274,6 +283,16 @@ def score_course(path, bench, events):
     ticks = [stamp for stamp, _ in trace]
     starts = {e["name"]: e["data"]["qpc"] for e in events if e["kind"] == "course-start"}
     ends = {e["name"]: e["data"]["qpc"] for e in events if e["kind"] == "course-end"}
+    hz = bench["frequency"]
+    if bench["mode"] == "Control":
+        require("keyboard" in bench and list(starts) == list(ends) == ["ramp"], "Expected only a ramp sprint")
+        verify_course_input(path, bench, events, starts, ends)
+        points = course_samples(trace, starts["ramp"], ends["ramp"])
+        require(abs(points[0][1]-16) < 1 and abs(points[0][2]) <= 0.1 and
+                0 < points[-1][1] <= 2.3 and all(p[3] == 3 for p in points), "Incomplete closed-door control")
+        return dict(id=path.name, bench=bench, cleanup="removed", problems=[], review=[],
+                    speed=sprint_speed(points, hz), driftMeters=max(abs(p[2]) for p in points),
+                    presentMs=intervals(presents, points[0][0], points[-1][0], hz))
     route = ["front", "starboard", "stern", "port", "board"]
     if "recovery" in starts:
         route.append("recovery")
@@ -284,7 +303,8 @@ def score_course(path, bench, events):
     lap = course_samples(trace, starts["front"], ends["port"])
     board = course_samples(trace, starts["board"], ends["board"])
     recovery = course_samples(trace, starts["recovery"], ends["recovery"]) if "recovery" in starts else []
-    require(board[0][3] == 3 and board[0][1] > 14, "Missing detached start")
+    require(board[0][3] == 3 and abs(board[0][1]-16) < 1 and abs(board[0][2]) <= 0.10,
+            "Missing centered detached start")
     if recovery:
         require(board[-1][3] == recovery[0][3] == 9 and recovery[0][1] > 3, "Missing open-door retry")
     # Coordinates are relative to the outward normal of the door, including side-mounted bays.
@@ -324,18 +344,14 @@ def score_course(path, bench, events):
         require(not moves, "Unexpected transfer")
     if log.count("Approach PREMOUNT_OK kind=Landed") != 1 or "Bay PROMOTE_PREMOUNT" not in log:
         problems.append("Expected exactly one approach load")
-    hz = bench["frequency"]
     mounted = next((p for p in board if p[3] & 8), None)
     opening = next((p for p in board if (p[3] & 7) in (1, 2)), None)
     crossed = next((p for p in (recovery or board) if p[3] == 7), None)
     require(mounted and opening and mounted[0] < opening[0], "Missing early mount or door opening")
+    door_drift = max(abs(y-opening[2]) for t, _, y, state in board if t >= opening[0] and state != 7)
     if any(not (s & 8) and s != 7 for t, _, _, s in board if t >= mounted[0]):
         problems.append("Interior unloaded while boarding")
-    first = next((p for p in board if p[1] <= 12), None)
-    last = next((p for p in board if p[1] <= 4), None)
-    require(first and last and first[0] < last[0] < opening[0], "Missing approach")
-    speed = (first[1]-last[1])*hz/(last[0]-first[0])
-    require(speed >= 7, "Approach below 7 m/s")
+    speed = sprint_speed([p for p in board if p[0] < opening[0]], hz)
     windows = {}
     spans = [
             ("Lap", lap[0][0], lap[-1][0]),
@@ -356,12 +372,13 @@ def score_course(path, bench, events):
         if row["presentMs"]["over50"]:
             problems.append(f"{name} had {row['presentMs']['over50']} frame gaps over 50 ms")
         elif row["presentMs"]["over33"]:
-            review.append(f"{name} had {row['presentMs']['over33']} frame gaps over 33.3 ms")
+            count = row["presentMs"]["over33"]
+            review.append(f"{name} had {count} frame gap{'s' if count != 1 else ''} over 33.3 ms")
     distance = sum(math.hypot(a[1]-b[1], a[2]-b[2]) for a, b in zip(lap, lap[1:]))
     return dict(id=path.name, bench=bench, windows=windows, moves=moves, cleanup="removed",
                 problems=problems, review=review, lapMeters=round(distance, 1), lapTicks=len(lap),
-                lapMounted=sum(bool(p[3] & 8) for p in lap), speed=round(speed, 2), mountedMeters=mounted[1],
-                driftMeters=drift, pushbackMeters=pushback,
+                lapMounted=sum(bool(p[3] & 8) for p in lap), speed=speed, mountedMeters=mounted[1],
+                driftMeters=drift, doorDriftMeters=round(door_drift, 2), pushbackMeters=pushback,
                 leadMs=round((opening[0]-mounted[0])*1000/hz), timing={}, allUs={})
 
 
@@ -622,11 +639,17 @@ def bay_report(run):
 
 def course_report(run):
     course = boarding_course(run["bench"])
+    if run["bench"]["mode"] == "Control":
+        return (f"# {course['name']} ramp control · {course['bay']}\n\n{run['id']}\n\n"
+                f"With {MOD} absent, the player sprinted at {run['speed']} m/s from 12 m to 4 m. "
+                f"Peak lateral offset was {run['driftMeters']} m. Worst frame gap was {run['presentMs']['max']:.2f} ms. "
+                "The run stopped before activation. It measures only the approach.\n")
     lines = [f"# {course['name']} boarding · {course['bay']}", "", f"{run['id']} · {run['bench']['build']['revision']}", "",
              f"The interior was mounted on {run['lapMounted']} of {run['lapTicks']} updates over a {run['lapMeters']} m lap.",
              f"The player covered the approach from 12 m to 4 m at {run['speed']} m/s. "
              f"The interior mounted at {run['mountedMeters']} m, {run['leadMs']} ms before the door began opening. "
              f"The largest sideways offset was {run['driftMeters']} m. "
+             f"From the start of door movement, lateral position changed by up to {run['doorDriftMeters']} m. "
              f"The largest backward movement was {run['pushbackMeters']} m.", "",
              "Window | Frames | Median ms | p99 ms | Worst ms | Over 33 ms | Over 50 ms | Worst game update ms",
              "---|---:|---:|---:|---:|---:|---:|---:"]

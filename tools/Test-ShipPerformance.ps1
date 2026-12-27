@@ -39,15 +39,16 @@ $manifest = Join-Path $bin 'benchmark.json'
 $targets = @('ShipObserver','ShipProfile',$modName)
 $takeoff = $Route -eq 'Takeoff'
 $course = $Route -eq 'Marathon'
-if ($course -and ($Mode -ne 'Release' -or !$FrameProbe -or $Rounds -ne 1)) {
-    throw 'Marathon uses -Mode Release -Rounds 1 -FrameProbe <private OSFRFrameProbe.dll>.'
+if ($course -and ($Mode -notin 'Release','Control' -or !$FrameProbe -or $Rounds -ne 1)) {
+    throw 'Marathon uses -Mode Release or Control, -Rounds 1 and -FrameProbe <private OSFRFrameProbe.dll>.'
 }
 if ($course) {
+    if ($Mode -eq 'Control' -and !$Interactive) { throw 'The unmodded ramp approach requires -Interactive.' }
     $courses = Get-Content -Raw -LiteralPath "$PSScriptRoot\profiling\BayCourses.json" | ConvertFrom-Json -AsHashtable
     $bayCourse = $courses[$ShipList.ToUpperInvariant()]
     if (!$bayCourse) { throw "No walk-in course for ship list $ShipList." }
 }
-if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff') { throw 'Only Hatch and Takeoff have a mod-absent control.' }
+if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff','Marathon') { throw 'No mod-absent control for this route.' }
 if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
     throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
 }

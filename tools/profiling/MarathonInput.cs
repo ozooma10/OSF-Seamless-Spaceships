@@ -58,7 +58,7 @@ public sealed class MarathonInput
     }
 
     public long[] Run(MemoryMappedViewAccessor view, string leg, bool lateral, double target, int sign) {
-        bool sprint = leg == "board" || leg == "recovery";
+        bool sprint = leg == "board" || leg == "recovery" || leg == "ramp";
         long start, shift = 0, use = 0;
         try {
             start = Press(0x11, 'W');
@@ -76,6 +76,7 @@ public sealed class MarathonInput
                 if ((sample & 15) == 7) break;
                 var distance = (int)((sample >> (lateral ? 4 : 18)) & 16383) - 8192;
                 if (!sprint && (target - distance/100.0) * sign < 0.35) break;
+                if (leg == "ramp" && distance/100.0 <= target) break;
                 if (sprint && shift == 0 && now >= 180) shift = Press(0x2A, 0x10);
                 if (leg == "board" && use == 0 && distance <= 220 && view.ReadUInt32(52) == 1) {
                     use = Press(0x12, 'E');

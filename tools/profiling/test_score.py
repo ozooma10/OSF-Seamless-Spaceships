@@ -159,6 +159,24 @@ class Scoring(unittest.TestCase):
         self.assertIn("Open-door retry", result["windows"])
         self.assertEqual(result["problems"], ["Straight run ended outside the ship"])
 
+    def test_ramp_control_measures_drift_without_opening_the_door(self):
+        (self.path / "MarathonInput.cs").write_bytes(b"driver")
+        self.bench.update(mode="Control", shipList="00055FBF", ship=dict(base="000F2C63", doorBase="001721E1"),
+                          keyboard=hashlib.sha256(b"driver").hexdigest().upper())
+        keys = dict(pid=1, forward=110, sprint=300, use=0, released=1950)
+        events = [dict(name="ramp", kind="course-start", data=dict(qpc=100)),
+                  dict(name="ramp", kind="course-input", data=keys),
+                  dict(name="ramp", kind="course-end", data=dict(qpc=2000))]
+        points = [(t, ((8192+max(200, 1600-(t-100)*8//10)) << 18) |
+                   ((8192+(16 if t > 1100 else 0)) << 4) | 3) for t in range(100, 2010, 10)]
+        with unittest.mock.patch.object(score, "read_trace", return_value={"tick": points}), \
+             unittest.mock.patch.object(score, "read_presents", return_value=list(range(0, 2100, 10))):
+            result = score.score_course(self.path, self.bench, events)
+            self.assertEqual((result["speed"], result["driftMeters"]), (8, 0.16))
+            keys["use"] = 1800
+            with self.assertRaisesRegex(ValueError, "Unexpected door press"):
+                score.score_course(self.path, self.bench, events)
+
     def test_walk_in_course_matches_ship_and_door(self):
         courses = json.loads(Path(__file__).with_name("BayCourses.json").read_text())
         self.bench.update(shipList="00055FBA", course=courses["00055FBA"],
@@ -176,6 +194,7 @@ class Scoring(unittest.TestCase):
         for drift in (-11, 96):
             result = self.marathon_run(drift_cm=drift)
             self.assertEqual(result["driftMeters"], abs(drift) / 100)
+            self.assertEqual(result["doorDriftMeters"], abs(drift) / 100)
             self.assertEqual(result["problems"], ["Straight run strayed over 10 cm from the doorway centerline"])
 
     def test_marathon_pushback_accumulates_across_updates(self):

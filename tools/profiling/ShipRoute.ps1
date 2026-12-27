@@ -344,16 +344,23 @@ function Invoke-MarathonCourse {
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
     Send-ShipCommand 'player.setangle x 0'
     $maps.ShipObserver.Write(4,[int]11)
+    $control = $Mode -eq 'Control'
+    if ($control) { Set-CourseStart 16 0 } else { Set-CourseStart 10 (-$bayCourse.left) }
+    # Ship setup can outlast the foreground granted at load. Focus only before the first key.
+    if ($Interactive -and !(Get-GameState).foreground) {
+        $null = Invoke-Input 'focus'
+        $null = Wait-Observed 'foreground before course' { Get-GameState } {
+            param($s) $s.loaded -and !$s.snapshotStale -and $s.foreground
+        } 10
+    }
+    if ($control) {
+        # Stop at the activation distance. An ordinary load door has no walk-through crossing to measure.
+        Invoke-CourseLeg ramp 180 forward 2.2
+        $null = Save-Capture 'ramp'
+        return
+    }
     $lapError = $null
     try {
-        Set-CourseStart 10 (-$bayCourse.left)
-        # Ship setup can outlast the foreground granted at load. Focus only before the first key.
-        if ($Interactive -and !(Get-GameState).foreground) {
-            $null = Invoke-Input 'focus'
-            $null = Wait-Observed 'foreground before lap' { Get-GameState } {
-                param($s) $s.loaded -and !$s.snapshotStale -and $s.foreground
-            } 10
-        }
         Invoke-CourseLeg front 90 side $bayCourse.right
         Invoke-CourseLeg starboard 180 forward (-$bayCourse.back)
         Invoke-CourseLeg stern -90 side (-$bayCourse.left)
