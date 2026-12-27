@@ -1,6 +1,9 @@
 #include "VisualSnap.h"
 
 #include "EngineBindings.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -23,6 +26,10 @@ namespace OSF::Seamless
         {
             return *reinterpret_cast<T*>(REL::ID(id).address());
         }
+
+#ifdef OSF_SHIP_PROFILE
+        std::int64_t g_boostStart = 0;  // set while shadows and indirect light are raised
+#endif
     }
 
     VisualSnap& VisualSnap::GetSingleton()
@@ -87,6 +94,9 @@ namespace OSF::Seamless
             m_tracker.savedDynShadowFadeSec = shadowFadeSeconds;
             m_tracker.savedGiConvergeCount = giConvergeCount;
             m_tracker.shadowGiOverridden = true;
+#ifdef OSF_SHIP_PROFILE
+            g_boostStart = Bench::Now();
+#endif
         }
         staticShadowCount = (std::max)(m_tracker.savedStaticShadowCount, VisualSnapTracker::kBoostStaticShadowCount);
         shadowFadeSeconds = VisualSnapTracker::kBoostDynShadowFadeSec;
@@ -102,6 +112,9 @@ namespace OSF::Seamless
             GameValue<std::uint32_t>(VisualSnapIDs::StaticShadowMapRenderCount) = m_tracker.savedStaticShadowCount;
             GameValue<float>(VisualSnapIDs::DynamicShadowFadeSeconds) = m_tracker.savedDynShadowFadeSec;
             GameValue<std::uint32_t>(VisualSnapIDs::DiffuseProbeFastConvergeCount) = m_tracker.savedGiConvergeCount;
+#ifdef OSF_SHIP_PROFILE
+            Bench::Record({ g_boostStart, static_cast<std::uint32_t>(Bench::Now() - g_boostStart), Bench::Kind::kVisualBoost });
+#endif
         }
     }
 

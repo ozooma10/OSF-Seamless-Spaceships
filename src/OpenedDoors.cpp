@@ -2,6 +2,9 @@
 
 #include "EngineBindings.h"
 #include "EngineSceneWalk.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -81,6 +84,9 @@ namespace OSF::Seamless::OpenedDoors
 
         void PutBack(RE::NiAVObject& model)
         {
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope heldDoorTime{ Bench::Kind::kHeldDoor };
+#endif
             std::scoped_lock lock{ g_mutex };
             const auto       door = std::ranges::find(g_doors, &model, &Door::model);
             if (door == g_doors.end()) {

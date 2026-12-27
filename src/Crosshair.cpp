@@ -4,6 +4,9 @@
 #include "HatchPolicy.h"
 #include "LadderHatch.h"
 #include "LandingRamp.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 namespace OSF::Seamless::Crosshair
 {
@@ -49,7 +52,12 @@ namespace OSF::Seamless::Crosshair
             static void Modified(Engine::CrosshairPickView* pick, void* world, const RE::NiPoint3* viewPos, const RE::NiPoint3* viewDir,
                 std::uint32_t layer, bool isScanner)
             {
-                Original(pick, world, viewPos, viewDir, layer, isScanner);
+                {
+#ifdef OSF_SHIP_PROFILE
+                    const Bench::Scope pickTime{ Bench::Kind::kPick };
+#endif
+                    Original(pick, world, viewPos, viewDir, layer, isScanner);
+                }
                 const auto* const player = RE::PlayerCharacter::GetSingleton();
                 if (!player || DropBarredRamp(*pick)) {
                     return;
@@ -77,6 +85,9 @@ namespace OSF::Seamless::Crosshair
                 if (!reach || usualMeters >= LandingRamp::kReachMeters || nowMs < g_nextDistantLookMs) {
                     return;
                 }
+#ifdef OSF_SHIP_PROFILE
+                const Bench::Scope distantTime{ Bench::Kind::kDistantPick };
+#endif
                 reach->SetFloat(LandingRamp::kReachMeters);
                 Original(pick, world, viewPos, viewDir, layer, isScanner);
                 reach->SetFloat(usualMeters);

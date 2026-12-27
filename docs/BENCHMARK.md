@@ -88,6 +88,10 @@ exit_sleep | Actual elapsed time in requested sleeps, including scheduler delay.
 game_wait | The original game wait when the shortcut cannot be used
 move_to_switch, move_to_paths, move_to_loads, move_to_camera, move_to_end | The move into an interior in order, each part from the end of the one before: up to the cell switch, the wait for path searches, the wait for loads, the camera update, and the end. move_to_paths includes switch_interior.
 cell_queue | Attaching and detaching outdoor cells, in every update where it is not left out
+pick | The game's own check of what the crosshair is on
+distant_pick | Looking for the landing ramp from further away: one or two more of the game's checks, while the crosshair is on nothing near the player's landed ship
+held_door | One update of the model of an opened bay door that is held in its open look, including the wait for its lock. Now and then another model is counted that shares its bit.
+visual_boost | How long shadows and indirect light were raised after an arrival. A span to line up with the frame times, not a cost.
 
 The autosave timer includes the initial lock and pending check. The zero-duration save_idle marker counts returns before engine queries. Other services can also call the menu check. A lower menu count does not by itself indicate missing coverage.
 
