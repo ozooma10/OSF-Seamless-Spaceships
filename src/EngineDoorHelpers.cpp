@@ -1,42 +1,18 @@
 #include "EngineBindings.h"
+#include "BayHullSearch.h"
 #include "EngineSceneWalk.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <mutex>
 
 namespace OSF::Seamless::Engine
 {
     namespace
     {
-        struct ResolvedBayHull
-        {
-            std::uint32_t         baseFormId{ 0u };
-            HorizontalBayHullSpec spec{};
-        };
-
-        std::mutex                   g_bayHullsMutex;
-        std::vector<ResolvedBayHull> g_bayHulls;
-        bool                         g_bayHullsInitialized{ false };
-
-        [[nodiscard]] bool EqualsAsciiIgnoreCase(const char* lhs, std::string_view rhs) noexcept
-        {
-            if (!lhs) {
-                return false;
-            }
-            const auto toLower = [](unsigned char ch) noexcept -> unsigned char {
-                return (ch >= 'A' && ch <= 'Z') ? static_cast<unsigned char>(ch - 'A' + 'a') : ch;
-            };
-            std::size_t i = 0u;
-            for (; i < rhs.size(); ++i) {
-                if (lhs[i] == '\0' || toLower(static_cast<unsigned char>(lhs[i])) != toLower(static_cast<unsigned char>(rhs[i]))) {
-                    return false;
-                }
-            }
-            return lhs[i] == '\0';
-        }
+        std::mutex     g_bayHullsMutex;
+        BayHullCatalog g_bayHulls;
 
         [[nodiscard]] constexpr RE::FormType ToFormType(BayHullFormKind kind) noexcept
         {
@@ -63,7 +39,7 @@ namespace OSF::Seamless::Engine
             const auto& compiled = data->compiledFileCollection;
             for (std::uint32_t i = 0u; i < compiled.files.size() && i < 0xFDu; ++i) {
                 const auto* const file = compiled.files[i];
-                if (!file || !EqualsAsciiIgnoreCase(file->fileName, pluginName)) {
+                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
                     continue;
                 }
                 const std::uint32_t id = (i << 24) | (localFormId & 0x00FFFFFFu);
@@ -71,7 +47,7 @@ namespace OSF::Seamless::Engine
             }
             for (std::uint32_t i = 0u; i < compiled.mediumFiles.size() && i <= 0xFFu; ++i) {
                 const auto* const file = compiled.mediumFiles[i];
-                if (!file || !EqualsAsciiIgnoreCase(file->fileName, pluginName)) {
+                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
                     continue;
                 }
                 const std::uint32_t id = 0xFD000000u | (i << 16) | (localFormId & 0xFFFFu);
@@ -79,7 +55,7 @@ namespace OSF::Seamless::Engine
             }
             for (std::uint32_t i = 0u; i < compiled.smallFiles.size() && i <= 0xFFFu; ++i) {
                 const auto* const file = compiled.smallFiles[i];
-                if (!file || !EqualsAsciiIgnoreCase(file->fileName, pluginName)) {
+                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
                     continue;
                 }
                 const std::uint32_t id = 0xFE000000u | (i << 12) | (localFormId & 0xFFFu);
@@ -88,102 +64,27 @@ namespace OSF::Seamless::Engine
             return 0u;
         }
 
-        [[nodiscard]] std::vector<ResolvedBayHull> SnapshotBayHulls()
+        [[nodiscard]] BayHullCatalog SnapshotBayHulls()
         {
             std::scoped_lock lock{ g_bayHullsMutex };
-            if (!g_bayHullsInitialized) {
-                // Before OnDataLoaded (or in isolated observer builds), still recognize vanilla uncut bay shells.
-                std::vector<ResolvedBayHull> vanilla;
-                for (const auto& spec : kHorizontalBayHulls) {
-                    if (spec.plugin.empty()) {
-                        vanilla.push_back({ .baseFormId = spec.localFormId, .spec = spec });
-                    }
-                }
-                return vanilla;
-            }
             return g_bayHulls;
         }
 
-        struct MatchedBayHull
-        {
-            std::uint32_t         refFormId{ 0u };
-            HorizontalBayHullKind kind{ HorizontalBayHullKind::kNone };
-            float                 seamOffsetLocal{ 0.0f };
-            float                 distSq{ (std::numeric_limits<float>::max)() };
+        constexpr auto kScanBayCell = [](const RE::TESObjectCELL& cell, Vec3 center, float radius, const auto& consider) {
+            if (cell.IsInterior()) {
+                return;
+            }
+            // The cell holds a read lock during this visit. Only look up bases near the door
+            // and leave all changes to collision and visibility until after the search.
+            const RE::NiPoint3A origin{ center.x, center.y, center.z };
+            cell.ForEachReferenceInRange(origin, radius, [&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+                const auto base = !ref->IsDisabled() && !ref->IsDeleted() ? ref->GetBaseObject() : nullptr;
+                if (base) {
+                    consider(ref->GetFormID(), base->GetFormID(), ToVec3(ref->GetPosition()));
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
         };
-
-        [[nodiscard]] std::optional<MatchedBayHull> FindMatchingBayHull(
-            RE::TESObjectREFR*  ship,
-            RE::TESWorldSpace*  ws,
-            RE::TESObjectCELL*  extCell,
-            const DoorEndpoint& bayDoor,
-            Vec2                bayToCabin)
-        {
-            const auto hulls = SnapshotBayHulls();
-            if (hulls.empty() || (!ship && !ws)) {
-                return std::nullopt;
-            }
-
-            std::vector<RE::TESObjectCELL*> cells;
-            if (ship) {
-                cells = CollectLandedShipCells(ship, ws, extCell);
-            } else {
-                if (extCell && !extCell->IsInterior()) {
-                    cells.push_back(extCell);
-                }
-                if (auto* const persist = ws ? ws->GetPersistentCell(false) : nullptr;
-                    persist && std::find(cells.begin(), cells.end(), persist) == cells.end()) {
-                    cells.push_back(persist);
-                }
-            }
-
-            std::optional<MatchedBayHull> best;
-            for (auto* const cell : cells) {
-                if (!cell || cell->IsInterior()) {
-                    continue;
-                }
-                cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
-                    if (!ref || ref->IsDisabled() || ref->IsDeleted()) {
-                        return RE::BSContainer::ForEachResult::kContinue;
-                    }
-                    const auto base = ref->GetBaseObject();
-                    if (!base) {
-                        return RE::BSContainer::ForEachResult::kContinue;
-                    }
-                    const std::uint32_t baseId = base->GetFormID();
-                    const auto          it = std::ranges::find(hulls, baseId, &ResolvedBayHull::baseFormId);
-                    if (it == hulls.end()) {
-                        return RE::BSContainer::ForEachResult::kContinue;
-                    }
-                    const auto hullPos = ToVec3(ref->GetPosition());
-                    const auto seamOffset = ComputeBayHullSeamOffset(
-                        bayDoor, bayToCabin, hullPos,
-                        it->spec.halfExtentMeters, it->spec.minDoorDeltaZ, it->spec.maxDoorDeltaZ);
-                    if (!seamOffset) {
-                        return RE::BSContainer::ForEachResult::kContinue;
-                    }
-                    const float dx = bayDoor.pos.x - hullPos.x;
-                    const float dy = bayDoor.pos.y - hullPos.y;
-                    const float dz = bayDoor.pos.z - hullPos.z;
-                    const float distSq = dx * dx + dy * dy + dz * dz;
-                    const bool  takesPriority =
-                        !best ||
-                        (it->spec.kind == HorizontalBayHullKind::kUncutInteriorWall &&
-                         best->kind != HorizontalBayHullKind::kUncutInteriorWall) ||
-                        (it->spec.kind == best->kind && distSq < best->distSq);
-                    if (takesPriority) {
-                        best = MatchedBayHull{
-                            .refFormId = ref->GetFormID(),
-                            .kind = it->spec.kind,
-                            .seamOffsetLocal = *seamOffset,
-                            .distSq = distSq
-                        };
-                    }
-                    return RE::BSContainer::ForEachResult::kContinue;
-                });
-            }
-            return best;
-        }
 
         [[nodiscard]] RE::DoorTeleportData* TeleportOf(RE::TESObjectREFR& door)
         {
@@ -467,18 +368,15 @@ namespace OSF::Seamless::Engine
 
     void InitModdedBayHulls()
     {
-        std::vector<ResolvedBayHull> resolved;
-        resolved.reserve(kHorizontalBayHulls.size());
-        std::size_t moddedCount = 0u;
+        BayHullCatalog resolved;
+        std::size_t    moddedCount = 0u;
 
-        for (const auto& spec : kHorizontalBayHulls) {
+        for (std::size_t i = 0; i < kHorizontalBayHulls.size(); ++i) {
+            const auto& spec = kHorizontalBayHulls[i];
             const auto expectedType = ToFormType(spec.formKind);
             const std::uint32_t runtimeId = ResolvePluginFormId(spec.plugin, spec.localFormId, expectedType);
-            if (runtimeId == 0u) {
-                continue;
-            }
-            resolved.push_back({ .baseFormId = runtimeId, .spec = spec });
-            if (!spec.plugin.empty()) {
+            resolved.baseFormIds[i] = runtimeId;
+            if (runtimeId != 0u && !spec.plugin.empty()) {
                 ++moddedCount;
                 REX::DEBUG("[Ship] Resolved modded bay hull '{}' 0x{:X} -> 0x{:08X} (kind={} halfExtent={:.1f}m)",
                     spec.plugin, spec.localFormId, runtimeId, static_cast<std::uint32_t>(spec.kind), spec.halfExtentMeters);
@@ -487,8 +385,7 @@ namespace OSF::Seamless::Engine
 
         {
             std::scoped_lock lock{ g_bayHullsMutex };
-            g_bayHulls = std::move(resolved);
-            g_bayHullsInitialized = true;
+            g_bayHulls = resolved;
         }
         if (moddedCount > 0u) {
             REX::INFO("[Ship] Registered {} modded landing bay hull(s)", moddedCount);
@@ -610,7 +507,9 @@ namespace OSF::Seamless::Engine
                 boarding ? (doorInfo.sourceCell ? doorInfo.sourceCell->cellWorldspace : nullptr) : targetWs;
             RE::TESObjectCELL* const extCell = boarding ? doorInfo.sourceCell : linkedRef->parentCell;
 
-            if (const auto matched = FindMatchingBayHull(ship, extWs, extCell, bayDoor, bayToCabin)) {
+            auto* const persistentCell = extWs ? extWs->GetPersistentCell(false) : nullptr;
+            if (const auto matched = FindMatchingBayHull(
+                    SnapshotBayHulls(), bayDoor, bayToCabin, extCell, ship->parentCell, persistentCell, kScanBayCell)) {
                 result.bayHullKind = matched->kind;
                 if (matched->kind == HorizontalBayHullKind::kUncutOuterShell) {
                     result.uncutOuterHullFormId = matched->refFormId;

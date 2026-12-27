@@ -35,6 +35,7 @@ void TestLightingBlend();
 
 void TestDoorwayFrameAndSampling();
 void TestCrossingAtSeam();
+void TestBayHullSearch();
 void TestWalkThroughStepAndContinuousArrival();
 void TestArrivalDoorAutoCloseAndCameraTransform();
 void TestCompanionEntrance();

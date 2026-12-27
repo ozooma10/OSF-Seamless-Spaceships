@@ -1,3 +1,4 @@
+#include "BayHullSearch.h"
 #include "DoorwayMath.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
@@ -62,6 +63,37 @@ void TestDoorwayFrameAndSampling()
 
 namespace
 {
+    // Simulate Stroud in medium slot 5 and Matilija in full slot 6.
+    constexpr auto kInstalledHulls = [] {
+        BayHullCatalog catalog;
+        for (std::size_t i = 0; i < kHorizontalBayHulls.size(); ++i) {
+            const auto& spec = kHorizontalBayHulls[i];
+            if (spec.plugin == "stroudpremiumedition.esm") {
+                catalog.baseFormIds[i] = 0xFD050000u | spec.localFormId;
+            } else if (spec.plugin == "MatilijasAerospace.esm") {
+                catalog.baseFormIds[i] = 0x06000000u | spec.localFormId;
+            }
+        }
+        return catalog;
+    }();
+
+    struct HullCell
+    {
+        std::uint32_t refId;
+        std::uint32_t baseId;
+        Vec3          position;
+        int           visits{};
+    };
+
+    constexpr auto kScanCell = [](HullCell& cell, Vec3 center, float radius, const auto& consider) {
+        ++cell.visits;
+        CHECK(radius <= 15.0f);
+        const auto pos = cell.position;
+        if (std::hypot(pos.x - center.x, pos.y - center.y, pos.z - center.z) <= radius) {
+            consider(cell.refId, cell.baseId, pos);
+        }
+    };
+
     // Both sides of a walk-in bay, placed on the ship. Everything is in ship coordinates, x to starboard and y forward.
     struct BayDoorPair
     {
@@ -247,38 +279,43 @@ void TestCrossingAtSeam()
     CHECK(rejects([](BayDoorPair& bay) { bay.cabinDoorRot += 0.2f; }));
     CHECK(rejects([](BayDoorPair& bay) { bay.bayDoorBase = 0x000F009Du; }));
 
-    // Modded horizontal bays: compute exact seam offsets from each bay hull's half-extent and verify MoveFrameToSeam
-    // works in both directions on a rotated ship, including Nova habs (1.25 m deep) and Matilija habs (at the seam).
+    // Look up each installed hull in both directions on a rotated ship, including Nova habs
+    // (1.25 m deep) and Matilija habs (at the seam).
+    using enum HorizontalBayHullKind;
     struct ModdedBayCase
     {
-        Vec3  hullOnShip;
-        float halfExtent;
-        float minDz;
-        float maxDz;
-        Vec3  bayDoorOnShip;
-        float bayDoorRot;
-        Vec3  cabinDoor;
-        float cabinDoorRot;
-        Vec2  intoCabin;
-        float expectedSeamOffset;
-        float expectedSeamCoord;  // along Y in ship coordinates
+        std::uint32_t         hullBaseId;
+        HorizontalBayHullKind expectedKind;
+        Vec3                  bayDoorOnShip;
+        float                 bayDoorRot;
+        Vec3                  cabinDoor;
+        float                 cabinDoorRot;
+        Vec2                  intoCabin;
+        float                 expectedSeamOffset;
+        float                 expectedSeamCoord;  // along Y in ship coordinates
     };
     const ModdedBayCase moddedCases[] = {
         // Stroud SPE 134LSE Bay A Fore (-7.20 -> -8.00) paired with a Nova hab (door 1.25 m past seam at -9.25)
-        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+        { 0xFD053BB9u, kUncutOuterShell,
             { 0.0f, -7.20f, -1.25f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.80f, -8.00f },
         // Stroud SPE 134LSE Bay A Aft (+7.20 -> +8.00) paired with a Stroud hab (door 0.25 m past seam at +8.25)
-        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+        { 0xFD050B51u, kUncutOuterShell,
             { 0.0f, 7.20f, -1.25f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.80f, 8.00f },
         // Matilija RVB1000 lower Fore door (-11.75, z=+2.25 -> -12.00) paired with a Matilija hab (door right at -12.00)
-        { { 0.0f, 0.0f, 0.0f }, 12.0f, 0.0f, 7.0f,
+        { 0x06002A5Cu, kCustomSeamOnly,
             { 0.0f, -11.75f, 2.25f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
+        { 0x06002A5Cu, kCustomSeamOnly,
+            { 0.0f, 11.75f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.25f, 12.00f },
+        { 0x060033B7u, kCustomSeamOnly,
+            { 0.0f, -11.75f, 2.20f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
         // Matilija LVB1000 upper Aft door (+11.70, z=+5.75 -> +12.00) paired with a Matilija hab (door right at +12.00)
-        { { 0.0f, 0.0f, 0.0f }, 12.0f, 0.0f, 7.0f,
+        { 0x060033B7u, kCustomSeamOnly,
             { 0.0f, 11.70f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.30f, 12.00f },
         // Matilija LB750 / CLB30 Aft (+7.375 -> +8.00) matches its uncut interior wall at halfExtent 8.0 m
-        { { 0.0f, 0.0f, 0.0f }, 8.0f, -2.5f, 2.5f,
+        { 0x060020EBu, kUncutInteriorWall,
             { 0.0f, 7.375f, -1.30f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.625f, 8.00f },
+        { 0x06000F54u, kUncutInteriorWall,
+            { 0.0f, -7.40f, -1.20f }, 0.0f, { 0.0f, -8.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -8.00f },
     };
     for (const auto& tc : moddedCases) {
         BayDoorPair bay{
@@ -286,16 +323,21 @@ void TestCrossingAtSeam()
             0x001FCA00u, tc.cabinDoor, tc.cabinDoorRot,
             tc.intoCabin, ship, 1.123f
         };
-        const Vec3 hullWorld = bay.ToWorld(tc.hullOnShip);
         for (const bool boarding : { true, false }) {
             DoorEndpoint outside = bay.Outside();
             DoorwayFrame frame = boarding ? BuildDoorwayFrame(outside, bay.Inside()) : BuildDoorwayFrame(bay.Inside(), outside);
             CHECK(frame.valid);
             const Vec2 bayToCabin = boarding ? frame.nAOut : Vec2{ -frame.nBIn.x, -frame.nBIn.y };
-            const auto offset = ComputeBayHullSeamOffset(outside, bayToCabin, hullWorld, tc.halfExtent, tc.minDz, tc.maxDz);
-            CHECK(offset.has_value());
-            CHECK(Near(*offset, tc.expectedSeamOffset, 0.002f));
-            outside.archetype.seamOffsetLocal = *offset;
+            HullCell cell{ 42u, tc.hullBaseId, ship };
+            const auto hull = FindMatchingBayHull(kInstalledHulls, outside, bayToCabin, &cell, &cell, &cell, kScanCell);
+            CHECK(cell.visits == 1);
+            CHECK(hull.has_value());
+            if (!hull) {
+                continue;
+            }
+            CHECK(hull->refFormId == 42u && hull->kind == tc.expectedKind);
+            CHECK(Near(hull->seamOffsetLocal, tc.expectedSeamOffset, 0.002f));
+            outside.archetype.seamOffsetLocal = hull->seamOffsetLocal;
             CHECK(MoveFrameToSeam(frame, outside, tc.cabinDoor, ship, bay.shipRot, boarding));
             CHECK(frame.atSeam);
             const Vec3 seamInside = boarding ? frame.doorBPos : frame.doorAPos;
@@ -318,6 +360,54 @@ void TestCrossingAtSeam()
         CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 0.0f, -15.0f, 0.0f }), 12.0f, 0.0f, 7.0f).has_value());
         CHECK(!ComputeBayHullSeamOffset(outside, frame.nAOut, bay.ToWorld({ 0.0f, 0.0f, 0.0f }), 8.0f, 0.0f, 7.0f).has_value());
     }
+}
+
+void TestBayHullSearch()
+{
+    const DoorEndpoint door{
+        .pos = { 0.0f, -7.2f, -1.25f },
+        .archetype = GetShipDoorArchetypeGeometry(0x001721E1u)
+    };
+    const auto find = [&](HullCell* outside, HullCell* ship, HullCell* persistent) {
+        return FindMatchingBayHull(kInstalledHulls, door, { 0.0f, -1.0f }, outside, ship, persistent, kScanCell);
+    };
+
+    // Even repeated misses must stay within the three cells. An unrelated base, a hull
+    // one metre to the side and a hull outside the search radius cannot own this door.
+    HullCell outside{ 1u, 0xFD063BB9u, {} };
+    HullCell ship{ 2u, 0xFD053BB9u, { 1.0f, 0.0f, 0.0f } };
+    HullCell persistent{ 3u, 0xFD053BB9u, { 0.0f, 100.0f, 0.0f } };
+    for (int i = 0; i < 100; ++i) {
+        CHECK(!find(&outside, &ship, &persistent));
+    }
+    CHECK(outside.visits == 100 && ship.visits == 100 && persistent.visits == 100);
+    CHECK(!find(nullptr, nullptr, nullptr));
+
+    // A ship across a cell boundary can supply the only shell. Missing and aliased
+    // cells require no extra visits. A later, closer shell of the same kind wins.
+    ship.position = {};
+    auto match = find(nullptr, &ship, &ship);
+    CHECK(ship.visits == 101);
+    CHECK(match && match->refFormId == ship.refId && Near(match->seamOffsetLocal, -0.80f));
+    persistent.position = { 0.0f, -0.2f, 0.0f };
+    match = find(&outside, &ship, &persistent);
+    CHECK(match && match->refFormId == persistent.refId && Near(match->seamOffsetLocal, -1.0f));
+
+    // An uncut Matilija interior always takes priority in either visit order.
+    outside.baseId = 0x060020EDu;
+    for (const auto& result : { find(&outside, &ship, &persistent), find(&persistent, &ship, &outside) }) {
+        CHECK(result && result->kind == HorizontalBayHullKind::kUncutInteriorWall && result->refFormId == outside.refId);
+    }
+
+    // Vanilla Stroud hulls still resolve from the persistent cell alone.
+    const DoorEndpoint stroud{
+        .pos = { -3.8f, 0.0f, -1.25f },
+        .archetype = GetShipDoorArchetypeGeometry(0x0016C025u)
+    };
+    HullCell shell{ 4u, 0x001A1D8Eu, {} };
+    match = FindMatchingBayHull(BayHullCatalog{}, stroud, { -1.0f, 0.0f }, &ship, &ship, &shell, kScanCell);
+    CHECK(match && match->refFormId == shell.refId && Near(match->seamOffsetLocal, -0.20f));
+    CHECK(shell.visits == 1);
 }
 
 void TestWalkThroughStepAndContinuousArrival()

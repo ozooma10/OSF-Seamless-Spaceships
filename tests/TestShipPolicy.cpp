@@ -1,3 +1,4 @@
+#include "BayHullSearch.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
@@ -274,9 +275,14 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(!ShouldRedirectShipDoorAnimGraph(0x00169FABu, true, true));
 
     // Stroud uncut outer hull shell identification and horizontal bay hull catalog invariants
-    CHECK(IsStroudBayUncutHullShellBase(0x001A1D8Eu));
-    CHECK(IsStroudBayUncutHullShellBase(0x001A1D8Fu));
-    CHECK(!IsStroudBayUncutHullShellBase(0x001721E1u));
+    const BayHullCatalog vanilla;
+    for (const auto base : { 0x001A1D8Eu, 0x001A1D8Fu }) {
+        const auto* const hull = vanilla.Find(base);
+        CHECK(hull && hull->kind == HorizontalBayHullKind::kUncutOuterShell);
+    }
+    CHECK(!vanilla.Find(0x001721E1u));
+    CHECK(!vanilla.Find(0u));
+    CHECK(!vanilla.Find(0x3BB9u));
 
     for (std::size_t i = 0u; i < kHorizontalBayHulls.size(); ++i) {
         const auto& hull = kHorizontalBayHulls[i];
@@ -284,6 +290,8 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
         CHECK(hull.kind != HorizontalBayHullKind::kNone);
         CHECK(hull.halfExtentMeters > 0.0f);
         CHECK(hull.minDoorDeltaZ < hull.maxDoorDeltaZ);
+        const float height = (std::max)(std::abs(hull.minDoorDeltaZ), std::abs(hull.maxDoorDeltaZ));
+        CHECK(std::hypot(hull.halfExtentMeters, height, 0.75f) <= kBayHullSearchRadiusMeters);
         for (std::size_t j = i + 1u; j < kHorizontalBayHulls.size(); ++j) {
             CHECK(!(hull.plugin == kHorizontalBayHulls[j].plugin &&
                     hull.localFormId == kHorizontalBayHulls[j].localFormId));

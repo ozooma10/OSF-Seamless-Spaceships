@@ -16,6 +16,17 @@ python tools/audit-hygiene.py
 
 If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
 
+## Checking horizontal landing bays
+
+Run `xmake test --output-on-failure` without the game. `TestBayDoorCallbacks` checks both ways the game opens a door. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding and leaving a rotated ship with simulated plugin IDs.
+
+For a live check, use a disposable save with Horizontal Bay Walk-Through enabled and a landed ship with the bay under test. Start outside the closed door. Activate it once, then repeat from inside.
+
+- Matilija LB750 and CLB30 should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
+- Stroud Stability Pro, Stroud Premium Edition 134LSE A and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
+
+Check the development log for `UncutBayInteriorWall` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
+
 ## Checking the camera after takeoff
 
 The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harness/GAME_QUEUE.md), its fixture save and a temporary MO2 profile. It takes keyboard focus. Run it only with permission for desktop input. Build `ShipObserver` with `xmake build -y ShipObserver`. Use a local directory containing the DLL and INI for both Max-Q and Soft Landing. Keep these files out of the mod package.

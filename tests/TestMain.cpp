@@ -16,6 +16,7 @@ int main()
 
     TestDoorwayFrameAndSampling();
     TestCrossingAtSeam();
+    TestBayHullSearch();
     TestWalkThroughStepAndContinuousArrival();
     TestArrivalDoorAutoCloseAndCameraTransform();
     TestCompanionEntrance();

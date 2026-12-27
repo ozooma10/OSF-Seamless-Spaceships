@@ -730,18 +730,6 @@ namespace OSF::Seamless
         { "MatilijasAerospace.esm", 0x0F54u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
     });
 
-    // Vanilla Stroud-Eklund Stability Pro exterior hull shells.
-    [[nodiscard]] constexpr bool IsStroudBayUncutHullShellBase(std::uint32_t baseFormId) noexcept
-    {
-        for (const auto& hull : kHorizontalBayHulls) {
-            if (hull.plugin.empty() && hull.localFormId == baseFormId &&
-                hull.kind == HorizontalBayHullKind::kUncutOuterShell) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     [[nodiscard]] constexpr bool ShouldDeferShipDetachOnExitReturn(
         const ShipTransitionConfig& cfg,
         bool                        pluginEnabled,
