@@ -30,7 +30,7 @@ namespace Bench
         float x, y, z, yaw;
         std::uint32_t templateId;
         std::uint32_t camera, stackDepth, stackTop;
-        std::byte reserved[4];
+        std::uint32_t seat;
         Event samples[524288];
     };
     static_assert(offsetof(Capture, samples) == 64);

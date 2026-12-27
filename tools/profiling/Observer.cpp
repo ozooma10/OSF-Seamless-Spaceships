@@ -57,6 +57,34 @@ namespace
         return false;
     }
 
+    // A generated seat has a different reference in every run. The host has
+    // already saved the bay coordinates when it requests the seat's position.
+    bool FindSeat(Bench::Capture& result)
+    {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* cell = player ? player->parentCell : nullptr;
+        auto* const pilotSeat = RE::TESForm::LookupByID<RE::BGSKeyword>(0x5627);  // SpaceshipCockpitPilotSeat
+        if (!cell || cell->GetFormID() != result.cell || !pilotSeat) {
+            return false;
+        }
+        result.seat = 0;
+        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+            using enum RE::BSContainer::ForEachResult;
+            const auto base = ref ? ref->GetBaseObject() : nullptr;
+            if (!base || !base->Is(RE::FormType::kFURN) || ref->IsDisabled() || ref->IsDeleted() || !ref->HasKeyword(pilotSeat)) {
+                return kContinue;
+            }
+            const auto pos = ref->GetPosition();
+            result.seat = ref->GetFormID();
+            result.x = pos.x;
+            result.y = pos.y;
+            result.z = pos.z;
+            result.yaw = ref->GetAngleZ();
+            return kStop;
+        });
+        return result.seat != 0;
+    }
+
     // A permanent task runs several times per frame. Coalesce as in the
     // plugin and timestamp only work actually executed in the game drain.
     std::atomic<bool> g_pending{ false };
@@ -108,13 +136,22 @@ namespace
                     ReadCamera(capture);
                     return;
                 }
-                if (request != 1) {
+                // While the hatch opens, remember whether a traversal actually began.
+                if (request == 8) {
+                    const auto* player = RE::PlayerCharacter::GetSingleton();
+                    if (player && player->unk10A8 != 0u) {
+                        InterlockedCompareExchange(&capture.request, 9, 8);
+                    }
+                    return;
+                }
+                if (request != 1 && request != 6) {
                     return;
                 }
                 try {
-                    InterlockedExchange(&capture.request, FindBay(capture) ? 3 : -1);
+                    const auto status = request == 1 ? (FindBay(capture) ? 3 : -1) : (FindSeat(capture) ? 7 : -1);
+                    InterlockedExchange(&capture.request, status);
                 } catch (const std::exception& error) {
-                    REX::ERROR("[Bench] Bay lookup failed: {}", error.what());
+                    REX::ERROR("[Bench] Ship lookup failed: {}", error.what());
                     InterlockedExchange(&capture.request, -2);
                 }
             });
