@@ -284,9 +284,20 @@ def score_course(path, bench, events):
         problems.append("Door or interior changed during lap")
     if board[-1][3] != 7:
         problems.append("Straight run ended outside the ship")
-    drift = max(abs(p[2]) for p in board if p[3] != 7)
+    # The observer stops reporting world coordinates when the player enters the cabin.
+    closest = board[0][1]
+    drift = pushback = 0.0
+    for _, x, y, state in board:
+        if state == 7:
+            break
+        closest = min(closest, x)
+        drift = max(drift, abs(y))
+        pushback = max(pushback, x - closest)
+    pushback = round(pushback, 2)
     if drift > 0.10:
         problems.append("Straight run strayed over 10 cm from the doorway centerline")
+    if pushback > 0.10:
+        problems.append("Straight run moved backward over 10 cm")
     log = (path / "logs" / (MOD+".log")).read_text(encoding="utf-8-sig")
     moves = transitions(log)
     if (recovery or board)[-1][3] == 7:
@@ -334,7 +345,7 @@ def score_course(path, bench, events):
     return dict(id=path.name, bench=bench, windows=windows, moves=moves, cleanup="removed",
                 problems=problems, review=review, lapMeters=round(distance, 1), lapTicks=len(lap),
                 lapMounted=sum(bool(p[3] & 8) for p in lap), speed=round(speed, 2), mountedMeters=mounted[1],
-                driftMeters=drift,
+                driftMeters=drift, pushbackMeters=pushback,
                 leadMs=round((opening[0]-mounted[0])*1000/hz), timing={}, allUs={})
 
 
@@ -598,7 +609,8 @@ def course_report(run):
              f"The interior was mounted on {run['lapMounted']} of {run['lapTicks']} updates over a {run['lapMeters']} m lap.",
              f"The player covered the approach from 12 m to 4 m at {run['speed']} m/s. "
              f"The interior mounted at {run['mountedMeters']} m, {run['leadMs']} ms before the door began opening. "
-             f"The largest sideways offset on that run was {run['driftMeters']} m.", "",
+             f"The largest sideways offset was {run['driftMeters']} m. "
+             f"The largest backward movement was {run['pushbackMeters']} m.", "",
              "Window | Frames | Median ms | p99 ms | Worst ms | Over 33 ms | Over 50 ms | Worst game update ms",
              "---|---:|---:|---:|---:|---:|---:|---:"]
     for name, row in run["windows"].items():

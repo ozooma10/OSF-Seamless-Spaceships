@@ -49,7 +49,7 @@ The player stands two metres from the bay door in first person. The route rotate
 
 ## Checking a lap and fast boarding on the Marathon
 
-The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. The first run must cross into the ship and stay within 10 cm of the doorway centerline until it does. A successful retry from 4 m still counts as a failed first run.
+The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. The first run must cross into the ship without moving more than 10 cm backward or off the doorway centerline. A successful retry from 4 m still counts as a failed first run.
 
 With permission for desktop input, add `'-Interactive'` to the script arguments and `(Resolve-Path 'tools\profiling\MarathonInput.cs').Path` to the payload. The driver holds W, sprints with Shift and presses E when the crosshair targets the door. It releases its keys on focus loss. The background command below uses the game's auto-move at 165% speed for the approach and activates the door by script.
 

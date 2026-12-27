@@ -118,7 +118,7 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Scripted"):
             verify()
 
-    def marathon_run(self, *, retry=False, drift_cm=0):
+    def marathon_run(self, *, retry=False, drift_cm=0, pushback_cm=0):
         self.bench.update(route="Marathon", ship=dict(base="000F2C63", doorBase="001721E1"))
         self.log.write_text("Approach PREMOUNT_OK kind=LandedHorizontalBay\nBay PROMOTE_PREMOUNT\n"
                             "Bay CROSSED dir=BoardDoor\n"
@@ -142,6 +142,8 @@ class Scoring(unittest.TestCase):
                 state = 3 if t < 3800 else 11 if t < 4600 else 9
                 if t == 4900:
                     y = drift_cm
+                if t in (4960, 4970):
+                    x += pushback_cm * (t - 4950) // 20
                 if not retry and t >= 5000:
                     x, y, state = -8192, -8192, 7
             else:
@@ -163,6 +165,12 @@ class Scoring(unittest.TestCase):
             result = self.marathon_run(drift_cm=drift)
             self.assertEqual(result["driftMeters"], abs(drift) / 100)
             self.assertEqual(result["problems"], ["Straight run strayed over 10 cm from the doorway centerline"])
+
+    def test_marathon_pushback_accumulates_across_updates(self):
+        self.assertEqual(self.marathon_run(pushback_cm=10)["problems"], [])
+        result = self.marathon_run(pushback_cm=12)
+        self.assertEqual(result["pushbackMeters"], 0.12)
+        self.assertEqual(result["problems"], ["Straight run moved backward over 10 cm"])
 
     def test_kinds(self):
         header = Path(__file__).with_name("Trace.h").read_text(encoding="utf-8")
