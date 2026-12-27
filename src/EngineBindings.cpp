@@ -41,17 +41,11 @@ namespace OSF::Seamless::Engine
             return reinterpret_cast<std::uint32_t&>(manager.pad054);
         }
 
-        // The third-person state or one that comes after it, while the camera is in one of them.
+        // A seat can take over during boarding. Only carry the on-foot view across the door.
         [[nodiscard]] RE::ThirdPersonState* ResolveActiveThirdPersonState() noexcept
         {
             const auto* const camera = RE::PlayerCamera::GetSingleton();
-            void* const       state = camera ? camera->currentState : nullptr;
-            if (!state) {
-                return nullptr;
-            }
-            std::uint32_t stateId = 0u;
-            std::memcpy(&stateId, static_cast<const std::byte*>(state) + 0x50u, sizeof(stateId));
-            return stateId >= RE::CameraState::kThirdPerson ? static_cast<RE::ThirdPersonState*>(state) : nullptr;
+            return camera && camera->IsInThirdPerson() ? static_cast<RE::ThirdPersonState*>(camera->currentState) : nullptr;
         }
 
         // What the camera remembers from one picture to the next, as it was before the doorway and turned with it.

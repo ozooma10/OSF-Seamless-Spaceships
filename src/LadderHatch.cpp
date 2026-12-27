@@ -751,6 +751,12 @@ namespace OSF::Seamless::LadderHatch
             Shut("the player or a cell is gone", false);
             return;
         }
+        // A seamless takeoff can leave the player in the same cell. Stop before a pending
+        // climb can move them or ask for the third-person camera.
+        if (!Engine::IsShipStillLanded(hatch.shipFormId)) {
+            Shut("the ship takes off", false);
+            return;
+        }
         hatch.isPlayerInside = IsInside(hatch.pair, *player);
         const auto pos = ToVec3(player->GetPosition());
         if (hatch.state != HatchOpenState::kShutting) {
@@ -796,10 +802,6 @@ namespace OSF::Seamless::LadderHatch
         }
 
         if ((!hatch.isPlayerInside && ServeClimb(*player, pos)) || ServeFreeWay(*player, pos)) {
-            return;
-        }
-        if (!Engine::IsShipStillLanded(hatch.shipFormId)) {
-            Shut("the ship takes off", false);
             return;
         }
         if (!hatch.isRoofOpen && ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside)) {
