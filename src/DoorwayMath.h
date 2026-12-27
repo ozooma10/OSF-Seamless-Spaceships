@@ -189,6 +189,9 @@ namespace OSF::Seamless
     // Where to stand after crossing when Door B is shut: far enough past its leaf not to be caught in it.
     [[nodiscard]] Vec3 MoveClearOfShutDoor(const DoorwayFrame& frame, Vec3 arrival) noexcept;
 
+    // Door A is on the player's side, including after a crossing when the frame has been flipped.
+    [[nodiscard]] bool IsInBayDoorway(const DoorwayFrame& frame, Vec3 playerPos) noexcept;
+
     // Where a player in Cell A has to stand before Door A shuts at once, or nothing when it would not catch them.
     [[nodiscard]] std::optional<Vec3> StepOutOfDoorway(
         const DoorwayFrame& frame,

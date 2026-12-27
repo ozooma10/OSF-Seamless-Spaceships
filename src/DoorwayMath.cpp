@@ -422,15 +422,17 @@ namespace OSF::Seamless
         return AtLeastPastDoorB(frame, arrival, ShutDoorClearanceMeters(frame.atSeam));
     }
 
+    bool IsInBayDoorway(const DoorwayFrame& frame, Vec3 playerPos) noexcept
+    {
+        return frame.valid && IsFiniteVec3(playerPos) &&
+               IsInOpening(SamplePlayerAtDoorA(frame, playerPos), ShutDoorClearanceMeters(frame.atSeam));
+    }
+
     std::optional<Vec3> StepOutOfDoorway(
         const DoorwayFrame& frame,
         Vec3                playerPos) noexcept
     {
-        if (!frame.valid || !IsFiniteVec3(playerPos)) {
-            return std::nullopt;
-        }
-        const auto sample = SamplePlayerAtDoorA(frame, playerPos);
-        if (!IsInOpening(sample, ShutDoorClearanceMeters(frame.atSeam))) {
+        if (!IsInBayDoorway(frame, playerPos)) {
             return std::nullopt;
         }
         return MoveClearOfShutDoor(FlipDoorwayFrame(frame), playerPos);

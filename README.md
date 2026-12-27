@@ -18,10 +18,11 @@ If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin an
 
 ## Checking horizontal landing bays
 
-Run `xmake test --output-on-failure` without the game. `TestBayDoorCallbacks` checks both ways the game opens a door. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding and leaving a rotated ship with simulated plugin IDs.
+Run `xmake test -v` without the game. `TestBayDoorCallbacks` checks both opening callbacks and repeated presses during a crossing. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding, leaving and closing the doors on a rotated ship.
 
 For a live check, use a disposable save with Horizontal Bay Walk-Through enabled and a landed ship with the bay under test. Start outside the closed door. Activate it once, then repeat from inside.
 
+- At a walk-through bay, stop between the two doors and try to close each one. Both should stay open, with no shove or extra trip. Walk through, step clear and press the door on your side again. Both should close. Repeat on the way out.
 - Matilija LB750 and CLB30 should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
 - Stroud Stability Pro, Stroud Premium Edition 134LSE A and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
 

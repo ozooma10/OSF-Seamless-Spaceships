@@ -1232,8 +1232,7 @@ namespace OSF::Seamless
         {
             std::scoped_lock lock{ m_stateMutex };
             const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || nowMs < m_bayIsShutAtMs;
-            const bool playerInDoorway =
-                playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
+            const bool playerInDoorway = playerInHatch || IsInBayDoorway(GetOpenBayFrameLocked(), ToVec3(playerPos));
             if (!m_deferredAutosave.IsFlushDue(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead)) {
                 return;
             }
@@ -1298,20 +1297,29 @@ namespace OSF::Seamless
     // A struct inside the class, so that the hooks can use its private state.
     struct ShipTransitionController::Hooks
     {
+        [[nodiscard]] static OpenBayDoors GetOpenBayDoorsLocked(const ShipTransitionController& ctrl)
+        {
+            using enum OpenBayDoors::Phase;
+            if (const auto& walk = ctrl.m_walkThrough; walk.active) {
+                return { walk.doorFormId, walk.linkedDoorFormId, kBeforeCrossing };
+            }
+            if (const auto& arrival = ctrl.m_arrivalDoor; arrival.active) {
+                return { arrival.doorFormId, arrival.partnerDoorFormId, kAfterCrossing };
+            }
+            if (const auto& pending = ctrl.m_pendingCrossing; pending && !pending->hatchLanding) {
+                return { pending->doorAFormId, pending->doorBFormId, kCrossing };
+            }
+            if (const auto& move = ctrl.m_activeCommit; move.active && !move.crossing.hatchLanding) {
+                return { move.crossing.doorAFormId, move.crossing.doorBFormId, kCrossing };
+            }
+            return {};
+        }
+
         [[nodiscard]] static OpenBayDoors GetOpenBayDoors()
         {
-            auto&            ctrl = GetSingleton();
+            const auto&      ctrl = GetSingleton();
             std::scoped_lock lock{ ctrl.m_stateMutex };
-            OpenBayDoors     doors{};
-            if (ctrl.m_walkThrough.active) {
-                doors.ahead = ctrl.m_walkThrough.doorFormId;
-                doors.aheadFarSide = ctrl.m_walkThrough.linkedDoorFormId;
-            }
-            if (ctrl.m_arrivalDoor.active) {
-                doors.behind = ctrl.m_arrivalDoor.doorFormId;
-                doors.behindFarSide = ctrl.m_arrivalDoor.partnerDoorFormId;
-            }
-            return doors;
+            return GetOpenBayDoorsLocked(ctrl);
         }
 
         // Using a door opens or shuts it before the game moves anyone but the player. That would shut a bay that the plugin
@@ -1321,7 +1329,7 @@ namespace OSF::Seamless
             static void Modified(RE::TESObjectREFR* door, RE::TESObjectREFR* activator)
             {
                 const bool isByOthers = activator && activator != RE::PlayerCharacter::GetSingleton();
-                if (!isByOthers || (!GetOpenBayDoors().Contains(door->GetFormID()) && !LadderHatch::Holds(door->GetFormID()))) {
+                if (!isByOthers || (!GetOpenBayDoors().HeldForOthers(door->GetFormID()) && !LadderHatch::Holds(door->GetFormID()))) {
                     Original(door, activator);
                 }
             }
@@ -1331,6 +1339,49 @@ namespace OSF::Seamless
 
         struct DoorActivate
         {
+            [[nodiscard]] static bool UseOpenBay(ShipTransitionController& ctrl, RE::TESObjectREFR& door, Vec3 playerPos)
+            {
+                const auto   doorId = door.GetFormID();
+                OpenBayDoors doors{};
+                bool         detachShip = false;
+                {
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    doors = GetOpenBayDoorsLocked(ctrl);
+                    const auto press = doors.PlayerPress(doorId, ctrl.GetOpenBayFrameLocked(), playerPos);
+                    if (press == BayDoorPress::kOtherDoor) {
+                        if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
+                            ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
+                            ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
+                        }
+                        return false;
+                    }
+                    if (press == BayDoorPress::kKeepOpen) {
+                        // Restoring collision or unloading the ship here can trap the player between the doors.
+                        return true;
+                    }
+                    if (doors.phase == OpenBayDoors::Phase::kBeforeCrossing) {
+                        detachShip = ctrl.m_walkThrough.isBoard;
+                        ctrl.m_walkThrough = {};
+                    } else {
+                        detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
+                        ctrl.m_arrivalDoor = {};
+                    }
+                }
+
+                const bool  beforeCrossing = doors.phase == OpenBayDoors::Phase::kBeforeCrossing;
+                const char* why = beforeCrossing ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
+                ctrl.ShutFarSide(doors.farDoor, false, why);
+                if (detachShip) {
+                    (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
+                }
+                if (beforeCrossing) {
+                    ctrl.ShutHeldDoor(&door, false, true);
+                } else {
+                    SnapCloseDoorRef(&door, false, true);
+                }
+                return true;
+            }
+
             static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
             {
                 auto& ctrl = GetSingleton();
@@ -1341,7 +1392,7 @@ namespace OSF::Seamless
                 // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
-                    if (const auto doors = GetOpenBayDoors(); doors.Contains(doorId)) {
+                    if (const auto doors = GetOpenBayDoors(); doors.HeldForOthers(doorId)) {
                         const auto* const actor = activator->As<RE::Actor>();
                         const bool        isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
                         const bool        isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
@@ -1355,45 +1406,9 @@ namespace OSF::Seamless
                     }
                 }
 
-                // 2. Handle ladder bays and let the player close an open bay door from either side.
+                // 2. Handle ladder bays and presses on either door of an open walk-in bay.
                 if (doorRef && player && activator == player) {
-                    if (LadderHatch::TryUse(*doorRef, *player)) {
-                        return true;
-                    }
-                    const std::uint32_t doorId = doorRef->GetFormID();
-                    bool                closedOpenBayDoor = false;
-                    bool                wasDoorA = false;
-                    bool                detachShip = false;
-                    std::uint32_t       farDoorId = 0u;
-                    {
-                        std::scoped_lock lock{ ctrl.m_stateMutex };
-                        if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
-                            wasDoorA = true;
-                            closedOpenBayDoor = true;
-                            farDoorId = ctrl.m_walkThrough.linkedDoorFormId;
-                            detachShip = ctrl.m_walkThrough.isBoard;
-                            ctrl.m_walkThrough = WalkThroughSession{};
-                        } else if (ctrl.m_arrivalDoor.active && ctrl.m_arrivalDoor.doorFormId == doorId) {
-                            closedOpenBayDoor = true;
-                            farDoorId = ctrl.m_arrivalDoor.partnerDoorFormId;
-                            detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
-                            ctrl.m_arrivalDoor = ArrivalDoorWatch{};
-                        } else if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
-                            ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
-                            ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
-                        }
-                    }
-                    if (closedOpenBayDoor) {
-                        const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
-                        ctrl.ShutFarSide(farDoorId, false, why);
-                        if (detachShip) {
-                            (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
-                        }
-                        if (wasDoorA) {
-                            ctrl.ShutHeldDoor(doorRef, false, true);
-                        } else {
-                            SnapCloseDoorRef(doorRef, false, true);
-                        }
+                    if (LadderHatch::TryUse(*doorRef, *player) || UseOpenBay(ctrl, *doorRef, ToVec3(player->GetPosition()))) {
                         return true;
                     }
                 }
@@ -1402,7 +1417,7 @@ namespace OSF::Seamless
 
                 // 3. Hold walk-in bay doors as soon as Activate starts opening them.
                 if (activated && doorRef && player && activator == player &&
-                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening && GetOpenBayDoors().ahead != doorRef->GetFormID()) {
+                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening && !GetOpenBayDoors().Contains(doorRef->GetFormID())) {
                     if (auto* const self = Engine::GetDoorOpenCloseForm(doorRef)) {
                         ctrl.GoThroughDoor(self, doorRef, player, DoorUse::kActivate);
                     }
@@ -1432,7 +1447,7 @@ namespace OSF::Seamless
                         return;
                     }
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
+                    if (GetOpenBayDoorsLocked(ctrl).Contains(doorId)) {
                         return;
                     }
                     if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId && Engine::NowMs() < ctrl.m_suppressedStaleHandleOpenUntilMs) {

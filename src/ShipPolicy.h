@@ -1052,17 +1052,47 @@ namespace OSF::Seamless
         return waitedMs < kExitWaitForGroundMs ? ExitWaitAction::kWait : ExitWaitAction::kUseGameWait;
     }
 
-    // Both sides of a landing bay that the plugin holds open, 0 where there is none.
+    enum class BayDoorPress : std::uint8_t
+    {
+        kOtherDoor,
+        kKeepOpen,
+        kClose
+    };
+
+    // The two references trade places when the player crosses. During the move neither can be used.
     struct OpenBayDoors
     {
-        std::uint32_t ahead{ 0 };          // the open door in front of the player
-        std::uint32_t aheadFarSide{ 0 };
-        std::uint32_t behind{ 0 };         // the open door the player came out of
-        std::uint32_t behindFarSide{ 0 };
+        enum class Phase : std::uint8_t
+        {
+            kBeforeCrossing,
+            kCrossing,
+            kAfterCrossing
+        };
+
+        std::uint32_t nearDoor{ 0 };
+        std::uint32_t farDoor{ 0 };
+        Phase         phase{ Phase::kBeforeCrossing };
 
         [[nodiscard]] constexpr bool Contains(std::uint32_t doorId) const noexcept
         {
-            return doorId != 0u && (doorId == ahead || doorId == aheadFarSide || doorId == behind || doorId == behindFarSide);
+            return doorId != 0u && (doorId == nearDoor || doorId == farDoor);
+        }
+
+        [[nodiscard]] constexpr bool HeldForOthers(std::uint32_t doorId) const noexcept
+        {
+            return phase != Phase::kCrossing && Contains(doorId);
+        }
+
+        [[nodiscard]] BayDoorPress PlayerPress(std::uint32_t doorId, const DoorwayFrame& frame, Vec3 playerPos) const noexcept
+        {
+            if (!Contains(doorId)) {
+                return BayDoorPress::kOtherDoor;
+            }
+            // The far door belongs to another cell. Letting the game activate it can start a second trip.
+            if (phase == Phase::kCrossing || doorId == farDoor || !frame.valid || IsInBayDoorway(frame, playerPos)) {
+                return BayDoorPress::kKeepOpen;
+            }
+            return BayDoorPress::kClose;
         }
     };
 
@@ -1071,7 +1101,7 @@ namespace OSF::Seamless
     [[nodiscard]] constexpr bool CanOthersPassOpenBay(
         const OpenBayDoors& doors, std::uint32_t doorId, bool isActor, bool isCompanion) noexcept
     {
-        return doorId == doors.behindFarSide || (isActor && !isCompanion);
+        return (doors.phase == OpenBayDoors::Phase::kAfterCrossing && doorId == doors.farDoor) || (isActor && !isCompanion);
     }
 
     // Where someone who follows the player is.

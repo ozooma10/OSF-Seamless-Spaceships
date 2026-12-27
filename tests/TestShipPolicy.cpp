@@ -423,6 +423,18 @@ void TestBayDoorCallbacks()
     check(DoorUse::kHandleOpen, kNotApplicable, true, 0);
     check(DoorUse::kCrossing, kHeld, true, 0);
     check(DoorUse::kCrossing, kUncutInteriorWall, true, 0);
+
+    // Between giving up the first door and watching the second, neither reference may start a new trip.
+    constexpr OpenBayDoors crossing{ 1u, 2u, OpenBayDoors::Phase::kCrossing };
+    const DoorwayFrame frame{ .valid = true, .nAIn = { 1.0f, 0.0f } };
+    const Vec3 clear{ 2.0f, 0.0f, 0.0f };
+    for (const auto doorId : { 1u, 2u }) {
+        CHECK(crossing.Contains(doorId));
+        CHECK(!crossing.HeldForOthers(doorId));
+        CHECK(crossing.PlayerPress(doorId, frame, clear) == BayDoorPress::kKeepOpen);
+    }
+    CHECK(crossing.PlayerPress(3u, frame, {}) == BayDoorPress::kOtherDoor);
+    CHECK(OpenBayDoors{}.PlayerPress(1u, {}, {}) == BayDoorPress::kOtherDoor);
 }
 
 void TestApproachPreMountAndHysteresis()
@@ -600,10 +612,10 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(EvaluateExitWait(true, false, 250.0) == ExitWaitAction::kUseGameWait);
 
     // Others at a bay that is held open: ahead of the player, or behind them
-    constexpr OpenBayDoors ahead{ .ahead = 0x100u, .aheadFarSide = 0x200u };
-    constexpr OpenBayDoors behind{ .behind = 0x300u, .behindFarSide = 0x400u };
-    CHECK(ahead.Contains(0x100u) && ahead.Contains(0x200u) && !ahead.Contains(0x300u));
-    CHECK(behind.Contains(0x300u) && behind.Contains(0x400u) && !behind.Contains(0x100u));
+    constexpr OpenBayDoors ahead{ 0x100u, 0x200u, OpenBayDoors::Phase::kBeforeCrossing };
+    constexpr OpenBayDoors behind{ 0x300u, 0x400u, OpenBayDoors::Phase::kAfterCrossing };
+    CHECK(ahead.HeldForOthers(0x100u) && ahead.HeldForOthers(0x200u) && !ahead.HeldForOthers(0x300u));
+    CHECK(behind.HeldForOthers(0x300u) && behind.HeldForOthers(0x400u) && !behind.HeldForOthers(0x100u));
     CHECK(!ahead.Contains(0u) && !OpenBayDoors{}.Contains(0u));
 
     for (const auto doorId : { 0x100u, 0x200u }) {

@@ -50,6 +50,11 @@ void TestDoorwayFrameAndSampling()
     const auto s2 = SamplePlayerAtDoorA(frame, Vec3{ 0.0f, 0.67f, 0.0f });
     CHECK(Near(s2.signedDist, -0.1f));
 
+    // Without a shared seam the crossing plane is already at the door.
+    constexpr OpenBayDoors doors{ 1u, 2u };
+    CHECK(doors.PlayerPress(1u, frame, { 0.0f, 0.57f, 0.0f }) == BayDoorPress::kKeepOpen);
+    CHECK(doors.PlayerPress(1u, frame, { 0.0f, 0.0f, 0.0f }) == BayDoorPress::kClose);
+
     // Hatches and doors that are not in the table have no doorway, on either side
     for (const std::uint32_t baseFormId : { 0x00144F86u, 0x00144F85u, 0x00012345u }) {
         DoorEndpoint noDoorway = epA;
@@ -245,6 +250,20 @@ void TestCrossingAtSeam()
         CHECK(bay.Align(leaving, false));
         const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.heading);
         CHECK(Near(out.position.x, outsideAgain.x, 0.01f) && Near(out.position.y, outsideAgain.y, 0.01f));
+
+        // A press in the gap must leave both doors open. Once clear, the player can close the door on their side.
+        const auto checkPress = [](OpenBayDoors doors, const DoorwayFrame& frame, Vec3 between, Vec3 beyond) {
+            using enum BayDoorPress;
+            CHECK(doors.PlayerPress(doors.nearDoor, frame, between) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.farDoor, frame, between) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.farDoor, frame, beyond) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.nearDoor, frame, beyond) == kClose);
+        };
+        using enum OpenBayDoors::Phase;
+        checkPress({ 1u, 2u, kBeforeCrossing }, boarding, at(-0.10f, 0.0f), at(-1.70f, 0.0f));
+        checkPress({ 2u, 1u, kAfterCrossing }, walkBack, inside.position, seam(1.70f, 0.0f));
+        checkPress({ 2u, 1u, kBeforeCrossing }, leaving, seam(0.10f, 0.0f), seam(1.70f, 0.0f));
+        checkPress({ 1u, 2u, kAfterCrossing }, FlipDoorwayFrame(leaving), out.position, at(-1.70f, 0.0f));
 
         // A bay door that shuts behind the player leaves them well outside it.
         const Vec3 clear = MoveClearOfShutDoor(leaving, out.position);
