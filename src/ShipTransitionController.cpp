@@ -1983,9 +1983,12 @@ namespace OSF::Seamless
                     auto* const targetCell = target->parentCell;
                     const bool  crossCell = (!playerCell || !targetCell || targetCell != playerCell);
                     if (crossCell) {
+                        auto& shipMgr = ShipSubSceneManager::GetSingleton();
+                        // A crossing that the game has not carried out yet gives way to this move.
+                        GetSingleton().AbandonCrossing("external MoveTo");
+                        shipMgr.DisarmTransition();
                         GetSingleton().ShutOpenBaysAtOnce("external MoveTo");
                         CompanionArrival::Forget();
-                        auto& shipMgr = ShipSubSceneManager::GetSingleton();
                         if (shipMgr.HasAnyManagedSubScene() &&
                             (!targetCell || !shipMgr.HasManagedSubSceneForCell(targetCell->GetFormID()))) {
                             (void)shipMgr.DetachManagedSubSceneIfNeeded("external MoveTo");
