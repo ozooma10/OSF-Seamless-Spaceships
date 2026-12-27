@@ -91,6 +91,8 @@ namespace OSF::Seamless
                 cfg.ship.horizontalBayWalkThrough = ParseBool(val, cfg.ship.horizontalBayWalkThrough);
             } else if (key == "bladderhatchclimb") {
                 cfg.ship.ladderHatchClimb = ParseBool(val, cfg.ship.ladderHatchClimb);
+            } else if (key == "bladderhatchjumpprompt") {
+                cfg.ship.ladderHatchJumpPrompt = ParseBool(val, cfg.ship.ladderHatchJumpPrompt);
             } else if (key == "blandingrampprompt") {
                 cfg.ship.landingRampPrompt = ParseBool(val, cfg.ship.landingRampPrompt);
             }
@@ -116,9 +118,10 @@ namespace OSF::Seamless
         RuntimeConfig config{};
         ParseConfigStream(in, config);
         Set(config);
-        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} ladderClimb={} rampPrompt={})",
+        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} ladderClimb={} jumpPrompt={} rampPrompt={})",
             iniPath.string(), config.enabled, config.ship.landedEnabled, config.ship.dockedEnabled,
-            config.ship.horizontalBayWalkThrough, config.ship.ladderHatchClimb, config.ship.landingRampPrompt);
+            config.ship.horizontalBayWalkThrough, config.ship.ladderHatchClimb,
+            config.ship.ladderHatchJumpPrompt, config.ship.landingRampPrompt);
     }
 #endif
 }

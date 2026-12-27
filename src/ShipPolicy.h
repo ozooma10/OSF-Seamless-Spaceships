@@ -66,6 +66,7 @@ namespace OSF::Seamless
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
         bool ladderHatchClimb{ true };
+        bool ladderHatchJumpPrompt{ true };
         bool landingRampPrompt{ true };
 
         bool operator==(const ShipTransitionConfig&) const = default;

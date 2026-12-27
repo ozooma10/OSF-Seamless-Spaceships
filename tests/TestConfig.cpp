@@ -17,6 +17,7 @@ void TestConfigParsing()
         "bDockedShipTransitions = 0\n"
         "bHorizontalBayWalkThrough = 0\n"
         "bLadderHatchClimb = 0\n"
+        "bLadderHatchJumpPrompt = 0\n"
         "bLandingRampPrompt = 0\n"
     };
 
@@ -28,6 +29,7 @@ void TestConfigParsing()
     CHECK(!cfg.ship.dockedEnabled);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
     CHECK(!cfg.ship.ladderHatchClimb);
+    CHECK(!cfg.ship.ladderHatchJumpPrompt);
     CHECK(!cfg.ship.landingRampPrompt);
 
     // Anything that is not a yes or no leaves the default
@@ -57,5 +59,6 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
     CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
+    CHECK(fromIni.ship.ladderHatchJumpPrompt == defaults.ship.ladderHatchJumpPrompt);
     CHECK(fromIni.ship.landingRampPrompt == defaults.ship.landingRampPrompt);
 }

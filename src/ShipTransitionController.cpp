@@ -722,9 +722,9 @@ namespace OSF::Seamless
         }
 
         config.Set(chosen);
-        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} rampPrompt={}",
+        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} jumpPrompt={} rampPrompt={}",
             chosen.enabled, chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb,
-            chosen.ship.landingRampPrompt);
+            chosen.ship.ladderHatchJumpPrompt, chosen.ship.landingRampPrompt);
     }
 
     ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(

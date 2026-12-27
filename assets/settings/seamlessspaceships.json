@@ -33,6 +33,15 @@
         "disabledHint": "Turn on the mod first."
       },
       {
+        "key": "jumpPrompt",
+        "type": "bool",
+        "label": "Show \"Jump through\" at ladder hatches",
+        "hint": "Lets you skip the climb with the Jump key.",
+        "default": true,
+        "enabledWhen": { "enabled": true, "ladderClimb": true },
+        "disabledHint": "Turn on the mod and Climb ladders first."
+      },
+      {
         "key": "landingRamp",
         "type": "bool",
         "label": "Open and close the landing ramp",

@@ -19,7 +19,7 @@ namespace OSF::Seamless::HatchPrompt
             const auto        base = door.GetBaseObject();
             const auto        cfg = ConfigManager::GetSingleton().Get();
             const auto* const player = RE::PlayerCharacter::GetSingleton();
-            return base && HasHatchClimb(base->GetFormID(), cfg.enabled, cfg.ship) && player && !Engine::IsPlayerInCombat(player) &&
+            return base && HasJumpPrompt(base->GetFormID(), cfg.enabled, cfg.ship) && player && !Engine::IsPlayerInCombat(player) &&
                    !door.IsLocked();
         }
 

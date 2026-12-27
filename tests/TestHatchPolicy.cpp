@@ -20,9 +20,15 @@ void TestHatchPartsAndHulls()
         CHECK(!HasHatchClimb(hatch, false, kAllOn));
         CHECK(!HasHatchClimb(hatch, true, { .ladderHatchClimb = false }));
         CHECK(!HasHatchClimb(hatch, true, { .landedEnabled = false }));
+        // Without the prompt they still climb. Without the climb there is nothing to skip.
+        CHECK(HasJumpPrompt(hatch, true, kAllOn));
+        CHECK(!HasJumpPrompt(hatch, true, { .ladderHatchJumpPrompt = false }));
+        CHECK(HasHatchClimb(hatch, true, { .ladderHatchJumpPrompt = false }));
+        CHECK(!HasJumpPrompt(hatch, true, { .ladderHatchClimb = false }));
     }
     for (const auto door : { kFormIdDockingHatchCeiling, kFormIdDockingHatchFloor, 0x00169FABu, 0u }) {
         CHECK(!HasHatchClimb(door, true, kAllOn));
+        CHECK(!HasJumpPrompt(door, true, kAllOn));
         CHECK(!HasHatchClimb(door, true, { .landedEnabled = false }));
     }
 

@@ -43,6 +43,13 @@ namespace OSF::Seamless
         return isPluginEnabled && cfg.landedEnabled && cfg.ladderHatchClimb && IsLandingHatch(baseFormId);
     }
 
+    // Whether the hatch's prompt also offers to skip the climb.
+    [[nodiscard]] constexpr bool HasJumpPrompt(
+        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg) noexcept
+    {
+        return cfg.ladderHatchJumpPrompt && HasHatchClimb(baseFormId, isPluginEnabled, cfg);
+    }
+
     // The plugs below a ship's rooms (SMOD_Plug_*_Bottom). The game leaves the one above the bay's opening in place.
     [[nodiscard]] constexpr bool IsRoomBottomPlug(std::uint32_t baseFormId) noexcept
     {

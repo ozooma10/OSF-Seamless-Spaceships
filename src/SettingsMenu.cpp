@@ -18,6 +18,7 @@ namespace OSF::Seamless::SettingsMenu
             bool enabled{ true };
             bool walkThrough{ true };
             bool ladderClimb{ true };
+            bool jumpPrompt{ true };
             bool landingRamp{ true };
         };
 
@@ -40,7 +41,8 @@ namespace OSF::Seamless::SettingsMenu
         {
             Choices choices{ .areRead = true };
             if (Read("enabled", choices.enabled) && Read("walkThrough", choices.walkThrough) &&
-                Read("ladderClimb", choices.ladderClimb) && Read("landingRamp", choices.landingRamp)) {
+                Read("ladderClimb", choices.ladderClimb) && Read("jumpPrompt", choices.jumpPrompt) &&
+                Read("landingRamp", choices.landingRamp)) {
                 g_choices.store(choices);
             }
         }
@@ -67,6 +69,7 @@ namespace OSF::Seamless::SettingsMenu
             config.enabled = choices.enabled;
             config.ship.horizontalBayWalkThrough = choices.walkThrough;
             config.ship.ladderHatchClimb = choices.ladderClimb;
+            config.ship.ladderHatchJumpPrompt = choices.jumpPrompt;
             config.ship.landingRampPrompt = choices.landingRamp;
         }
         return config;
