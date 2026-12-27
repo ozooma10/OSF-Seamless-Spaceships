@@ -47,6 +47,7 @@ namespace
                 result.y = info.doorPos.y;
                 result.z = info.doorPos.z;
                 result.yaw = info.doorRot.z;
+                result.seat = 0;
                 found = true;
                 return kStop;
             });
@@ -180,6 +181,42 @@ namespace
                static_cast<std::uint32_t>(Engine::GetDoorOpenState(door));
     }
 
+    // For a bay that is used as an airlock. Three bits each for the ramp, the outside and the inside door. Then whether the
+    // player counts as inside an airlock, is aboard, whether the air at the door is unsafe and whether all this could be
+    // read. Outdoors 11 bits for how far they are out from the door in 2 cm, and 8 bits for how high in 4 cm.
+    std::uint32_t ReadAirlock(Bench::Capture& capture)
+    {
+        auto* const player = RE::PlayerCharacter::GetSingleton();
+        auto* const outside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        auto* const inside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.inside);
+        if (!player || !player->parentCell || !outside || !inside || Engine::IsWorldGoingAway()) {
+            return 0u;
+        }
+        if (capture.seat == 0u) {
+            const auto ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship);
+            const auto ramp = Engine::FindBayRamp(*outside, ship);
+            capture.seat = ramp ? ramp->refFormId : 0u;
+        }
+        auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
+        if (!ramp) {
+            return 0u;
+        }
+        std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
+                               static_cast<std::uint32_t>(Engine::GetDoorOpenState(outside)) << 3 |
+                               static_cast<std::uint32_t>(Engine::GetDoorOpenState(inside)) << 6 |
+                               (Engine::IsInsideAirlock(*player) ? 0x200u : 0u) | (Engine::IsAirUnsafeAt(*outside) ? 0x800u : 0u) | 0x1000u;
+        if (player->parentCell->IsInterior()) {
+            return sample | 0x400u;
+        }
+        const auto pos = player->GetPosition();
+        const auto axis = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
+        const auto pack = [](float meters, float unit, long half) {
+            return static_cast<std::uint32_t>(std::clamp(std::lround(meters / unit) + half, 0L, 2 * half - 1));
+        };
+        sample |= pack((pos.x - capture.x) * axis.x + (pos.y - capture.y) * axis.y, 0.02f, 1024L) << 13;
+        return sample | pack(pos.z - capture.z, 0.04f, 128L) << 24;
+    }
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -205,9 +242,9 @@ namespace
                     std::atomic_ref(capture.camera).store(sample);
                     return;
                 }
-                const auto state = request == 10 ? ReadBayState(capture) : 0u;
+                const auto state = request == 10 ? ReadBayState(capture) : request == 13 ? ReadAirlock(capture) : 0u;
                 Bench::Record({ now, state, Bench::Kind::kTick });
-                if (request == 10) {
+                if (request == 10 || request == 13) {
                     std::atomic_ref(capture.camera).store(state);
                     return;
                 }

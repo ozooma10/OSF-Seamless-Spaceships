@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon','Airlock')][string]$Route = 'Hatch',
     [string]$FrameProbe,
     [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
@@ -12,6 +12,7 @@ param(
     [ValidateRange(4,60)][int]$Seconds = 10,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
+    [string]$With,  # other MO2 mods to load for Airlock, comma separated
     [switch]$ClosedOnly,
     [switch]$Interactive,
     [switch]$SkipBuild
@@ -21,10 +22,11 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $project 'build\windows\x64\releasedbg'
 $modName = 'Seamless Spaceships'
+$airlockShips = if ($ShipList) { @($ShipList) } else { '00055FBF','00055FBC','00055FBA','001EAA02' }
 if (!$ShipList) {
     $ShipList = switch ($Route) {
         Bay { '00055FBF' }
-        Marathon { '00055FBF' }
+        { $_ -in 'Marathon','Airlock' } { '00055FBF' }
         Residency { if ($ClosedOnly) { '00055FC2' } else { '00055FBF' } }
         default { '00055FC0' }
     }
@@ -48,6 +50,10 @@ if ($course) {
     $bayCourse = $courses[$ShipList.ToUpperInvariant()]
     if (!$bayCourse) { throw "No walk-in course for ship list $ShipList." }
 }
+if (($Route -eq 'Airlock' -and $Mode -notin 'Build','Release') -or ($With -and $Route -ne 'Airlock')) {
+    throw 'Airlock uses -Mode Release. -With is for Airlock only.'
+}
+$others = @($With -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff','Marathon') { throw 'No mod-absent control for this route.' }
 if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
     throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
@@ -124,6 +130,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Reports.ps1"
 . "$PSScriptRoot\profiling\ShipRoute.ps1"
 . "$PSScriptRoot\profiling\Takeoff.ps1"
+. "$PSScriptRoot\profiling\AirlockRoute.ps1"
 
 $script:Config.TestProfile = 'OSF Ship Benchmark'
 $script:HarnessModName = 'OSF Ship Benchmark - Payload'
@@ -152,7 +159,8 @@ function Initialize-ShipBenchmark {
         Copy-Item -LiteralPath $file.FullName -Destination $ProfileRoot
     }
     Write-JsonFile "$ProfileRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
-    $required + $library | ForEach-Object { "+$_" } | Set-Content "$ProfileRoot\modlist.txt"
+    foreach ($name in $others) { if (!(Test-Path -LiteralPath "$ModRoot\$name")) { throw "No MO2 mod $name" } }
+    $required + $others + $library | ForEach-Object { "+$_" } | Set-Content "$ProfileRoot\modlist.txt"
     $script:SaveRoot = Assert-ChildPath "$GameDocuments\OSFTestingFixture" "$GameDocuments\OSFTestingFixture\$($Run.id)"
     $Run.saveDirectory = $SaveRoot
     Write-JsonFile "$SaveRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
@@ -208,6 +216,7 @@ function Initialize-ShipBenchmark {
                 # Keep the direct-transfer workload identical across the ladder feature boundary.
                 Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchClimb 0
             }
+            if ($Route -eq 'Airlock') { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
         }
         $Run.bench.effectiveIni = Get-Digest "$plugins\$modName.ini"
         Copy-Item -LiteralPath "$plugins\$modName.ini" -Destination $Run.path
@@ -298,22 +307,25 @@ try {
         $frameView = $frameMap.CreateViewAccessor()
         $frameView.Write(0,[uint32]0x31524650)
     }
-    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1" -Destination $dir
+    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
     if ($course -and ($frameView.ReadUInt32(4) -ne $Run.bench.session -or $frameView.ReadUInt32(8) -ne 1 -or
         $frameView.ReadUInt32(16) -or !$frameView.ReadUInt32(12))) { throw 'Invalid frame probe handshake.' }
     if ($takeoff) {
         Invoke-Takeoff
+    } elseif ($Route -eq 'Airlock') {
+        Invoke-AirlockRoute
     } else {
         Invoke-ShipRoute
     }
     Start-Sleep -Milliseconds 500
     $outcome = 'passed'
-    $message = if ($takeoff) { 'Check the view in orbit and on foot in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
+    $message = if ($takeoff) { 'Check the view in orbit and on foot in the screenshots.' }
+        elseif ($Route -eq 'Airlock') { 'All airlock checks passed. Look at the bay with the ramp up in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
-    if ($takeoff -and $message.StartsWith('[camera]')) { $outcome = 'failed' }
+    if (($takeoff -and $message.StartsWith('[camera]')) -or ($Route -eq 'Airlock' -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
     Write-Warning $message
     if ($Session) {
         try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }

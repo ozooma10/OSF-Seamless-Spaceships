@@ -1,0 +1,251 @@
+# The walk-in bays as airlocks. The observer reads the ramp, the doors and the player in the game, so the checks do not go
+# by what the mod says about itself. Only the point to cross at comes from its log. Needs no keyboard.
+
+$bayOpen,$bayOpening,$bayClosed,$bayClosing = 1,2,3,4
+
+function ConvertFrom-AirlockSample([uint32]$Bits) {
+    if (!($Bits -band 0x1000)) { return }
+    @{
+        ramp=$Bits -band 7; outside=($Bits -shr 3) -band 7; inside=($Bits -shr 6) -band 7
+        marked=[bool]($Bits -band 0x200); aboard=[bool]($Bits -band 0x400); unsafe=[bool]($Bits -band 0x800)
+        out=((($Bits -shr 13) -band 0x7FF)-1024)/50; up=(($Bits -shr 24)-128)/25
+    }
+}
+
+function Wait-Airlock([string]$What,[scriptblock]$Until,[int]$Seconds = 15) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $last = $null
+    do {
+        $last = ConvertFrom-AirlockSample $maps.ShipObserver.ReadUInt32(48)
+        if ($last -and (& $Until $last)) {
+            Add-Evidence 'airlock' $What @{ seconds=[Math]::Round($timer.Elapsed.TotalSeconds,2); state=$last }
+            Write-Host ("  {0}: {1:F2} s" -f $What,$timer.Elapsed.TotalSeconds)
+            return $last
+        }
+        Start-Sleep -Milliseconds 15
+    } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
+    Add-Evidence 'airlock-timeout' $What $last
+    throw "[failed] $What. Last seen: $($last | ConvertTo-Json -Compress)"
+}
+
+function Wait-AirlockAtRest([string]$What) {
+    Wait-Airlock $What { param($s) $s.ramp -eq $bayOpen -and $s.outside -eq $bayClosed -and $s.inside -eq $bayClosed -and !$s.marked } 25
+}
+
+# The mod's log from here on
+function Get-AirlockLogMark { (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$modName.log")).Length }
+
+function Wait-AirlockLog([int]$Mark,[string]$Pattern) {
+    $path = Join-Path $Run.logs "$modName.log"
+    $text = Wait-Observed "Log $Pattern" { (Get-Content -Raw -LiteralPath $path).Substring($Mark) } { param($t) $t -match $Pattern } 15
+    [regex]::Match($text,$Pattern)
+}
+
+function Set-AirlockHeading([double]$Degrees) {
+    Send-ShipCommand ('player.setangle z ' + (($Degrees+720) % 360).ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
+}
+
+function Set-PlayerAxis([string]$Axis,[double]$Value) {
+    Send-ShipCommand ("player.setpos $Axis " + $Value.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
+}
+
+# Through the doorway at the seam, with a single command for the axis that leads across.
+function Step-ThroughBay([Text.RegularExpressions.Match]$Seam,[double]$Past) {
+    $position = (Get-GameState).position
+    $x = [double]$Seam.Groups[1].Value; $y = [double]$Seam.Groups[2].Value
+    $dx = $x-$position.x; $dy = $y-$position.y
+    if ([Math]::Abs($dx) -gt [Math]::Abs($dy)) {
+        Set-PlayerAxis y $y
+        Set-PlayerAxis x ($x+$Past*[Math]::Sign($dx))
+    } else {
+        Set-PlayerAxis x $x
+        Set-PlayerAxis y ($y+$Past*[Math]::Sign($dy))
+    }
+}
+
+# Further along the way the player came through, on the far side.
+function Step-Onward([double]$Heading,[double]$Meters) {
+    $position = (Get-GameState).position
+    $dx = $Meters*[Math]::Sin($Heading); $dy = $Meters*[Math]::Cos($Heading)
+    Set-PlayerAxis x ($position.x+$dx)
+    Set-PlayerAxis y ($position.y+$dy)
+}
+
+# Looks through every frame of a cycle for a moment with a way from the cabin to the outside.
+function Test-AirlockFrames([string]$What,[int]$First,[switch]$Marked) {
+    $view = $maps.ShipObserver
+    $count = $view.ReadInt32(0)-$First
+    if ($count -lt 60) { throw "Only $count frames of $What" }
+    $bytes = [byte[]]::new(16*$count)
+    $null = $view.ReadArray(64+16L*$First,$bytes,0,$bytes.Length)
+    $breaches = 0; $marks = 0; $read = 0; $lowest = 99.0; $highest = -99.0; $farthest = -99.0
+    for ($i=0; $i -lt $count; $i++) {
+        $s = ConvertFrom-AirlockSample ([BitConverter]::ToUInt32($bytes,16*$i+8))
+        if (!$s) { continue }
+        $read++
+        if ($s.ramp -ne $bayClosed -and ($s.outside -ne $bayClosed -or $s.inside -ne $bayClosed)) { $breaches++ }
+        if ($s.marked) { $marks++ }
+        if (!$s.aboard) {
+            $lowest = [Math]::Min($lowest,$s.up); $highest = [Math]::Max($highest,$s.up); $farthest = [Math]::Max($farthest,$s.out)
+        }
+    }
+    $seen = @{ frames=$count; read=$read; breaches=$breaches; marked=$marks; lowest=$lowest; highest=$highest; farthest=$farthest }
+    Write-Host "  $What $($seen | ConvertTo-Json -Compress)"
+    $script:airlockChecks += @{ what=$What; seen=$seen }
+    Assert-Test ($read -gt 0.9*$count) "$What was observed" $seen
+    Assert-Test ($breaches -eq 0) "${What}: the ramp and a door were never open together" $seen
+    if (!$Marked) { Assert-Test ($marks -eq 0) "${What}: the player never counted as inside an airlock" $seen }
+}
+
+function Enter-AirlockBay([string]$List) {
+    $maps.ShipObserver.Write(4,[int]0)
+    Send-ShipCommand 'player.moveto 00023604'
+    Start-Sleep -Seconds 5
+    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $List"
+    Start-Sleep -Seconds 6
+    $script:ship = Get-ShipBay
+    $course = $courses[$List]
+    if ($ship.base -notin $course.bases -or $ship.doorBase -ne $course.door) { throw "Wrong ship or bay for $List" }
+    $script:outward = Get-BayOutwardYaw
+    Stand-InBay
+    $maps.ShipObserver.Write(4,[int]13)
+}
+
+function Stand-InBay {
+    Set-ShipPosition ($ship.x+2.2*[Math]::Sin($outward)) ($ship.y+2.2*[Math]::Cos($outward)) ($ship.z+0.2)
+    Set-AirlockHeading ($outward*180/[Math]::PI+180)
+    Start-Sleep -Seconds 3
+}
+
+function Open-AirlockFromOutside {
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-Airlock 'Ramp starts to rise' { param($s) $s.ramp -eq $bayClosing } 5
+    $null = Wait-Airlock 'Ramp is up' { param($s) $s.ramp -eq $bayClosed } 12
+    $null = Wait-Airlock 'Outside door opens' { param($s) $s.outside -in $bayOpening,$bayOpen } 5
+    $null = Wait-Airlock 'The player counts as inside' { param($s) $s.marked } 5
+    Wait-AirlockLog $mark 'Bay OPEN_HOLD dir=BoardDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),'
+}
+
+function Test-AirlockBoarding([string]$Name) {
+    Write-Host "$Name boarding"
+    $first = $maps.ShipObserver.ReadInt32(0)
+    $mark = Get-AirlockLogMark
+    $seam = Open-AirlockFromOutside
+    Set-AirlockHeading ($outward*180/[Math]::PI)
+    Start-Sleep -Milliseconds 700
+    $null = Save-Capture "$Name-ramp-up"
+    Set-AirlockHeading ($outward*180/[Math]::PI+180)
+    Start-Sleep -Milliseconds 700
+    $null = Save-Capture "$Name-door-open"
+    Step-ThroughBay $seam 0.15
+    $null = Wait-Airlock 'Aboard' { param($s) $s.aboard } 8
+    $script:aboardHeading = [double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value
+    Step-Onward $aboardHeading 2.0
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+    Test-AirlockFrames "$Name boarding" $first -Marked
+}
+
+function Test-AirlockLeaving([string]$Name) {
+    Write-Host "$Name leaving"
+    $first = $maps.ShipObserver.ReadInt32(0)
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.inside).activate player"
+    $null = Wait-Airlock 'Ramp is up' { param($s) $s.ramp -eq $bayClosed } 12
+    $null = Wait-Airlock 'Inside door opens' { param($s) $s.inside -in $bayOpening,$bayOpen } 5
+    $seam = Wait-AirlockLog $mark 'Bay OPEN_HOLD dir=ExitDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),'
+    Start-Sleep -Seconds 1
+    Step-ThroughBay $seam 0.15
+    $null = Wait-Airlock 'In the bay' { param($s) !$s.aboard } 8
+    Step-Onward $outward 1.8
+    Set-AirlockHeading ($outward*180/[Math]::PI)
+    Start-Sleep -Milliseconds 500
+    $null = Save-Capture "$Name-in-bay"
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+    $null = Save-Capture "$Name-ramp-down"
+    Test-AirlockFrames "$Name leaving" $first
+}
+
+function Test-AirlockSecondThoughts([string]$Name) {
+    Write-Host "$Name second thoughts"
+    Stand-InBay
+    $first = $maps.ShipObserver.ReadInt32(0)
+    $null = Open-AirlockFromOutside
+    Start-Sleep -Seconds 3
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+    Test-AirlockFrames "$Name second thoughts" $first -Marked
+}
+
+function Restore-AirlockSave {
+    $maps.ShipObserver.Write(4,[int]0)
+    Send-ShipCommand 'load airlock_test'
+    $null = Wait-Observed 'the load to start' { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
+    $null = Wait-Observed 'the world after the load' { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
+    Start-Sleep -Seconds 6
+    $script:ship = Get-ShipBay
+    $maps.ShipObserver.Write(4,[int]13)
+    $null = Wait-AirlockAtRest 'At rest after the load'
+}
+
+function Test-AirlockSaves([string]$Name) {
+    Write-Host "$Name saving and loading"
+    Stand-InBay
+    $null = Open-AirlockFromOutside
+    Send-ShipCommand 'save airlock_test'
+    $null = Wait-Observed 'the save file' { @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count } { param($n) $n -gt 0 } 20
+    $null = Wait-AirlockAtRest 'At rest after the save'
+    Restore-AirlockSave
+    $null = Open-AirlockFromOutside
+    Restore-AirlockSave
+    # It still works
+    Test-AirlockBoarding "$Name-reloaded"
+    Test-AirlockLeaving "$Name-reloaded"
+}
+
+function Test-SafeAir([string]$Name) {
+    Write-Host "$Name in safe air"
+    Send-ShipCommand 'set ENV_Debug_Weather_Corrosive to 0'
+    Stand-InBay
+    $null = Wait-Airlock 'The air is safe' { param($s) !$s.unsafe }
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockLog $mark 'Bay OPEN_HOLD dir=BoardDoor'
+    $null = Wait-Airlock 'The door opens and the ramp stays down' { param($s) $s.outside -eq $bayOpen -and $s.ramp -eq $bayOpen } 8
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut'
+}
+
+function Invoke-AirlockRoute {
+    $courses = Get-Content -Raw -LiteralPath "$PSScriptRoot\BayCourses.json" | ConvertFrom-Json -AsHashtable
+    $script:airlockChecks = @()
+    Start-Sleep -Seconds 5
+    $start = (Get-GameState).cellFormId
+    Send-ShipCommand 'player.moveto 00023604'
+    $null = Wait-ShipCell $start -Outside
+    Start-Sleep -Seconds 5
+    Send-ShipCommand 'startquest 002C0FD8'
+    Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+    # New Atlantis has good air. Rain that the game's own debug switch turns corrosive makes it unsafe.
+    Send-ShipCommand 'fw 000C3048'
+    try {
+        foreach ($list in $airlockShips) {
+            $name = $courses[$list].name
+            Send-ShipCommand 'set ENV_Debug_Weather_Corrosive to 1'
+            Enter-AirlockBay $list
+            $null = Wait-Airlock 'The air is unsafe' { param($s) $s.unsafe }
+            $null = Wait-AirlockAtRest 'At rest'
+            Test-AirlockBoarding $name
+            Test-AirlockLeaving $name
+            Test-AirlockSecondThoughts $name
+            if ($list -eq $airlockShips[0]) {
+                Test-SafeAir $name
+                Send-ShipCommand 'set ENV_Debug_Weather_Corrosive to 1'
+                $null = Wait-Airlock 'The air is unsafe again' { param($s) $s.unsafe }
+                Test-AirlockSaves $name
+            }
+        }
+    } finally {
+        $Run.bench.airlock = $script:airlockChecks
+    }
+}
