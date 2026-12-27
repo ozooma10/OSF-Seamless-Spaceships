@@ -284,6 +284,9 @@ def score_course(path, bench, events):
         problems.append("Door or interior changed during lap")
     if board[-1][3] != 7:
         problems.append("Straight run ended outside the ship")
+    drift = max(abs(p[2]) for p in board if p[3] != 7)
+    if drift > 0.10:
+        problems.append("Straight run strayed over 10 cm from the doorway centerline")
     log = (path / "logs" / (MOD+".log")).read_text(encoding="utf-8-sig")
     moves = transitions(log)
     if (recovery or board)[-1][3] == 7:
@@ -331,7 +334,7 @@ def score_course(path, bench, events):
     return dict(id=path.name, bench=bench, windows=windows, moves=moves, cleanup="removed",
                 problems=problems, review=review, lapMeters=round(distance, 1), lapTicks=len(lap),
                 lapMounted=sum(bool(p[3] & 8) for p in lap), speed=round(speed, 2), mountedMeters=mounted[1],
-                driftMeters=max(abs(p[2]) for p in board if p[3] != 7),
+                driftMeters=drift,
                 leadMs=round((opening[0]-mounted[0])*1000/hz), timing={}, allUs={})
 
 

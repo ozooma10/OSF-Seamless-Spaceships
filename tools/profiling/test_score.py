@@ -118,15 +118,18 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Scripted"):
             verify()
 
-    def test_marathon_retry_does_not_pass(self):
+    def marathon_run(self, *, retry=False, drift_cm=0):
         self.bench.update(route="Marathon", ship=dict(base="000F2C63", doorBase="001721E1"))
         self.log.write_text("Approach PREMOUNT_OK kind=LandedHorizontalBay\nBay PROMOTE_PREMOUNT\n"
                             "Bay CROSSED dir=BoardDoor\n"
                             "Transition #1 COMPLETE landedExit=false totalMs=12 moveIntMs=10 moveExtMs=0 loadMenu=false fader=false\n"
                             "Transition #1 SETTLED longestFrameMs=15\n")
         events, rows = [], []
-        for leg, start, end in [("front", 100, 600), ("starboard", 700, 1200), ("stern", 1300, 1800),
-                                ("port", 1900, 2400), ("board", 3000, 6000), ("recovery", 7000, 8000)]:
+        legs = [("front", 100, 600), ("starboard", 700, 1200), ("stern", 1300, 1800),
+                ("port", 1900, 2400), ("board", 3000, 6000)]
+        if retry:
+            legs.append(("recovery", 7000, 8000))
+        for leg, start, end in legs:
             events.extend([dict(name=leg, kind="course-start", data=dict(qpc=start)),
                            dict(name=leg, kind="course-end", data=dict(qpc=end))])
         for t in range(10, 8500, 10):
@@ -137,15 +140,29 @@ class Scoring(unittest.TestCase):
             elif t < 7000:
                 x = max(60, 1600 - (t-3000)*8//10)
                 state = 3 if t < 3800 else 11 if t < 4600 else 9
+                if t == 4900:
+                    y = drift_cm
+                if not retry and t >= 5000:
+                    x, y, state = -8192, -8192, 7
             else:
                 x, state = 400, 9 if t < 7500 else 7
             bits = (x+8192) << 18 | (y+8192) << 4 | state
             rows.append(score.EVENT.pack(t, bits, 0))
         self.raw.write_bytes(struct.pack("<i60x", len(rows)) + b"".join(rows))
         with unittest.mock.patch.object(score, "read_presents", return_value=list(range(10, 8500, 10))):
-            result = score.score_course(self.path, self.bench, events)
+            return score.score_course(self.path, self.bench, events)
+
+    def test_marathon_retry_does_not_pass(self):
+        result = self.marathon_run(retry=True)
         self.assertIn("Open-door retry", result["windows"])
         self.assertEqual(result["problems"], ["Straight run ended outside the ship"])
+
+    def test_marathon_sideways_shove_fails_even_when_player_boards(self):
+        self.assertEqual(self.marathon_run(drift_cm=10)["problems"], [])
+        for drift in (-11, 96):
+            result = self.marathon_run(drift_cm=drift)
+            self.assertEqual(result["driftMeters"], abs(drift) / 100)
+            self.assertEqual(result["problems"], ["Straight run strayed over 10 cm from the doorway centerline"])
 
     def test_kinds(self):
         header = Path(__file__).with_name("Trace.h").read_text(encoding="utf-8")
