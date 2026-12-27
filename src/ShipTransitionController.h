@@ -29,6 +29,10 @@ namespace OSF::Seamless
         [[nodiscard]] bool                 IsPositionPlayerInFlight() const noexcept { return m_positionPlayerInFlight.load(std::memory_order_acquire); }
         [[nodiscard]] bool                 IsInMenuOrLoading() const;
 
+        // Every bay and ladder hatch that stands open. Only one can be, as the mod loads only one ship ahead: without the ship
+        // there is no floor behind its door.
+        void ShutOpenBaysAtOnce(const char* reason);
+
         // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B). Both
         // stand open from before until after it, because their leaves swing to different sides and a change would be seen.
         struct BayCrossing
@@ -109,7 +113,6 @@ namespace OSF::Seamless
         // Before a save or a load. A save would keep the player under the floor if the door were closed on them, and a load
         // that the game then refuses would leave them there.
         void StepOutOfOpenBay();
-        void SnapCloseAllOpenBayDoorsForSave(const char* reason);
 
         // Stroud-Eklund Stability Pro bays have a solid outer hull shell across the doorway. It has to be passable while
         // the bay is open, and hidden as well while the camera sees its back. In third person that is still so after the

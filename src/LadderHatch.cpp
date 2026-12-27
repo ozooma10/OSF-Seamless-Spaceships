@@ -589,6 +589,7 @@ namespace OSF::Seamless::LadderHatch
                 }
                 return false;
             }
+            ShipTransitionController::GetSingleton().ShutOpenBaysAtOnce("a hatch opens");
             if (way.isBoard && !ships.PromoteOrPreMountForBayHold(way.shipHandle, way.shipFormId, info.destCell)) {
                 return false;
             }

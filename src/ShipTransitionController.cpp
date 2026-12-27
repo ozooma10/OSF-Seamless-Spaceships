@@ -367,7 +367,7 @@ namespace OSF::Seamless
                     m_loadMenuOpenedInPos = true;
                 } else {
                     // Shut open bay doors before the ship's interior is detached.
-                    SnapCloseAllOpenBayDoorsForSave("LoadingMenu opened");
+                    ShutOpenBaysAtOnce("LoadingMenu opened");
                     (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("LoadingMenu opened");
                 }
             } else if (std::strcmp(name, "FaderMenu") == 0) {
@@ -375,7 +375,7 @@ namespace OSF::Seamless
                     m_faderMenuOpenedInPos = true;
                 }
             } else if (std::strcmp(name, "SpaceshipEditorMenu") == 0) {
-                SnapCloseAllOpenBayDoorsForSave("SpaceshipEditorMenu opened");
+                ShutOpenBaysAtOnce("SpaceshipEditorMenu opened");
                 ShipSubSceneManager::GetSingleton().OnSpaceshipEditorMenuChanged();
                 (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("SpaceshipEditorMenu opened");
             } else if (std::strcmp(name, "MainMenu") == 0) {
@@ -400,7 +400,7 @@ namespace OSF::Seamless
             constexpr auto kReason = "save load";
             StepOutOfOpenBay();
             AbandonCrossing(kReason);
-            SnapCloseAllOpenBayDoorsForSave(kReason);
+            ShutOpenBaysAtOnce(kReason);
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
             ResetRuntimeState(kReason);
         }
@@ -609,6 +609,7 @@ namespace OSF::Seamless
             REX::WARN("[Ship] Bay doors 0x{:08X} and 0x{:08X} do not meet on ship 0x{:08X}, so crossing will move the player",
                 info.doorFormId, linkedDoorId, wtCtx.shipFormId);
         }
+        ShutOpenBaysAtOnce("another bay opens");
 
         const auto curState = Engine::GetDoorOpenState(doorRef);
         if (curState == DoorOpenState::kClosed || curState == DoorOpenState::kClosing) {
@@ -625,7 +626,6 @@ namespace OSF::Seamless
             }
         }
 
-        RestoreStroudBayHull("the bay opens again");
         FarDoor farDoor{};
         AdvanceFarDoor(linkedDoorId, farDoor, 0.0);
         OpenStroudBayHullNearDoor(
@@ -716,7 +716,7 @@ namespace OSF::Seamless
             if (isOpen) {
                 constexpr auto kReason = "settings changed";
                 StepOutOfOpenBay();
-                SnapCloseAllOpenBayDoorsForSave(kReason);
+                ShutOpenBaysAtOnce(kReason);
                 (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
             }
         }
@@ -1291,7 +1291,7 @@ namespace OSF::Seamless
         }
     }
 
-    void ShipTransitionController::SnapCloseAllOpenBayDoorsForSave(const char* reason)
+    void ShipTransitionController::ShutOpenBaysAtOnce(const char* reason)
     {
         RE::TESObjectREFR* doorA = nullptr;
         RE::TESObjectREFR* doorB = nullptr;
@@ -1426,17 +1426,10 @@ namespace OSF::Seamless
 
                 // 3. Hold walk-in bay doors as soon as Activate starts opening them.
                 if (activated && doorRef && player && activator == player &&
-                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening) {
-                    bool busy = false;
-                    {
-                        std::scoped_lock lock{ ctrl.m_stateMutex };
-                        busy = ctrl.m_walkThrough.active;
-                    }
-                    if (!busy) {
-                        Engine::DoorInfo info{};
-                        if (Engine::InspectDoor(doorRef, info)) {
-                            (void)ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs());
-                        }
+                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening && GetOpenBayDoors().ahead != doorRef->GetFormID()) {
+                    Engine::DoorInfo info{};
+                    if (Engine::InspectDoor(doorRef, info)) {
+                        (void)ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs());
                     }
                 }
 
@@ -1935,7 +1928,7 @@ namespace OSF::Seamless
             {
                 auto& ctrl = GetSingleton();
                 ctrl.StepOutOfOpenBay();
-                ctrl.SnapCloseAllOpenBayDoorsForSave("SaveGuard");
+                ctrl.ShutOpenBaysAtOnce("SaveGuard");
                 CompanionArrival::BringInNow();
                 VisualSnap::GetSingleton().RestoreNow("SaveGuard");
                 ShipSubSceneManager::GetSingleton().OnPreSave(Engine::NowMs(), "SaveGuard");
@@ -1985,7 +1978,7 @@ namespace OSF::Seamless
                     auto* const targetCell = target->parentCell;
                     const bool  crossCell = (!playerCell || !targetCell || targetCell != playerCell);
                     if (crossCell) {
-                        GetSingleton().SnapCloseAllOpenBayDoorsForSave("external MoveTo");
+                        GetSingleton().ShutOpenBaysAtOnce("external MoveTo");
                         CompanionArrival::Forget();
                         auto& shipMgr = ShipSubSceneManager::GetSingleton();
                         if (shipMgr.HasAnyManagedSubScene() &&
