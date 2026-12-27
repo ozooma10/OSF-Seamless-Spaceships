@@ -1,6 +1,6 @@
 includes("lib/commonlibsf")
 
-local version = "0.6.0"
+local version = "0.1.0"
 
 set_project("OSF Seamless Spaceships")
 set_version(version)

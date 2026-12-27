@@ -22,7 +22,6 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - **Space battles and conversations bring the loading screen back** for all ship doors.
 - **Doors inside a starstation keep their loading screen.** So do the airlocks of some quest ships and stations, such as the UC Vigilance, the Siren of the Stars and SY-920. The game unloads space when you enter those and loads it again when you leave.
 - **Walking or climbing in needs 1 GB of free memory** while the ship is not loaded yet. With less, the bay takes you aboard at once, still without a loading screen.
-- **The landing ramp has no prompt any more.** Only version 0.6.0 had one. If you closed your ship's ramp with it, open it before you update, or land again, which brings it down.
 - **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.
 
 ## Requirements
