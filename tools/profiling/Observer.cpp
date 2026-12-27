@@ -113,6 +113,34 @@ namespace
         InterlockedExchange(&capture.request, 5);
     }
 
+    // During a stationary bay comparison the tick's otherwise unused duration
+    // holds the observed state. Never infer an unload from a missing cell.
+    std::uint32_t ReadBayState(const Bench::Capture& capture)
+    {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(capture.cell);
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        if (!player || !player->parentCell || player->parentCell->IsInterior() || !cell || !door ||
+            !camera || !camera->IsInFirstPerson()) {
+            return 0;
+        }
+        const auto pos = player->GetPosition();
+        static const auto origin = pos;
+        static const auto yaw = player->GetAngleZ();
+        static const auto pitch = player->GetAngleX();
+        if (pos.GetDistance(origin) > 0.05f || std::abs(WrapAnglePi(player->GetAngleZ() - yaw)) > 0.01f ||
+            std::abs(player->GetAngleX() - pitch) > 0.01f) {
+            return 0;
+        }
+        const auto state = Engine::GetDoorOpenState(door);
+        const bool mounted = Engine::CellHasMountedSubScene(cell);
+        if (state == DoorOpenState::kOpen && mounted) {
+            return 1;
+        }
+        return state == DoorOpenState::kClosed ? (mounted ? 2 : 3) : 0;
+    }
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -129,9 +157,15 @@ namespace
                 if (Queue::GetDrainOwnerThreadID() != GetCurrentThreadId()) {
                     return;
                 }
-                Bench::Record({ Bench::Now(), 0, Bench::Kind::kTick });
+                const auto now = Bench::Now();
                 auto& capture = *Bench::g_capture;
                 const auto request = InterlockedCompareExchange(&capture.request, 2, 1);
+                const auto state = request == 10 ? ReadBayState(capture) : 0u;
+                Bench::Record({ now, state, Bench::Kind::kTick });
+                if (request == 10) {
+                    std::atomic_ref(capture.camera).store(state);
+                    return;
+                }
                 if (request == 4) {
                     ReadCamera(capture);
                     return;

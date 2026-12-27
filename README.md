@@ -28,6 +28,19 @@ For a live check, use a disposable save with Horizontal Bay Walk-Through enabled
 
 Check the development log for `UncutBayInteriorWall` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
 
+## Measuring the cost of a landed interior
+
+Build the private probes with `pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build`. For a requested local run, use the [game queue](../OSF%20Test%20Harness/GAME_QUEUE.md) with the game closed. This route uses the disposable fixture and sends no desktop input.
+
+```powershell
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Profile','-Route','Residency','-ShipList','00055FBC','-Rounds','3','-Seconds','8','-SkipBuild' -Purpose 'Measure the Narwhal bay' -Wait
+python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
+```
+
+Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedOnly'` to the argument array. Its inner door takes the player straight aboard, so it only supports the two closed-door measurements.
+
+The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build suspends landed approach loading for the detached state. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
+
 ## Checking the camera after takeoff
 
 The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harness/GAME_QUEUE.md), its fixture save and a temporary MO2 profile. It takes keyboard focus. Run it only with permission for desktop input. Build `ShipObserver` with `xmake build -y ShipObserver`. Use a local directory containing the DLL and INI for both Max-Q and Soft Landing. Keep these files out of the mod package.

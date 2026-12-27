@@ -122,6 +122,41 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             score.score(self.path)
 
+    def test_bay_residency(self):
+        window = dict(before=dict(qpc=100), after=dict(qpc=1100))
+        gpu = dict(before=dict(qpc=50, engines={"3d": 500}),
+                   after=dict(qpc=1150, engines={"3d": 5500500}, dedicatedBytes=2**30))
+        samples = [(90, 2), (100, 3), (500, 3), (1100, 3), (1101, 2)]
+        self.assertEqual(score.check_bay_window("detached", window, samples, gpu, 1000),
+                         dict(gpu3dPct=50, dedicatedMiB=1024))
+        for invalid in (0, 1, 2):
+            samples[2] = (500, invalid)
+            with self.subTest(state=invalid), self.assertRaisesRegex(ValueError, "Wrong door"):
+                score.check_bay_window("detached", window, samples, gpu, 1000)
+        gpu["after"]["qpc"] = 1099
+        with self.assertRaisesRegex(ValueError, "GPU sample"):
+            score.check_bay_window("closed", window, [(500, 2)], gpu, 1000)
+
+    def test_residency_orders(self):
+        for closed_only, orders in [
+                (False, ["OCD", "CDO", "DOC", "ODC", "COD", "DCO"]),
+                (True, ["CD", "DC", "CD", "DC"])]:
+            bench = dict(route="Residency", rounds=len(orders), closedOnly=closed_only)
+            names = dict(O="openBay", C="closed", D="detached")
+            markers = [("idle", 0)] + [(names[c], i) for i, order in enumerate(orders, 1) for c in order]
+            events = [dict(kind=k, name=n, data=dict(round=r, before={}))
+                      for n, r in markers for k in ("start", "window")]
+            self.assertEqual(len(score.capture_windows(events, bench)), len(markers))
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                score.capture_windows(events[:-2], bench)
+
+    def test_switch_peaks_include_work_after_the_mount(self):
+        samples = [(t, 3 if 500 <= t < 1300 else 2) for t in range(0, 2000, 10)
+                   if t not in (500, 1340, 1350, 1360)]
+        result = score.bay_switch_gaps(samples, 1000)
+        self.assertEqual(result["detach.peakGapMs"]["max"], 20)
+        self.assertEqual(result["remount.peakGapMs"]["max"], 40)
+
     def test_ladder_input(self):
         bench = dict(route="Ladder", session=1)
         data = dict(vk=87, holdMs=700, ok=True, released=True, keyDownAfter=False,

@@ -159,6 +159,81 @@ function Invoke-ShipClimb([bool]$Up,[int]$Round) {
     $null = Wait-ShipCell $ship.cell -Outside:(!$Up)
 }
 
+function Get-ShipGpuSample {
+    # Sample outside the timed window. Windows exposes cumulative 100 ns
+    # running time for each engine and PID, even in a background session.
+    $prefix = "pid_$($Run.bench.session)_*"
+    $times = @{}
+    $engines = [Diagnostics.PerformanceCounterCategory]::new('GPU Engine').ReadCategory()
+    foreach ($item in $engines['Running Time'].Values) {
+        if ($item.InstanceName -like "$($prefix)engtype_3D") { $times[$item.InstanceName] = $item.RawValue }
+    }
+    $stamp = [Diagnostics.Stopwatch]::GetTimestamp()
+    $memory = [Diagnostics.PerformanceCounterCategory]::new('GPU Process Memory').ReadCategory()
+    $bytes = 0L
+    foreach ($item in $memory['Dedicated Usage'].Values) {
+        if ($item.InstanceName -like $prefix) { $bytes += $item.RawValue }
+    }
+    @{ qpc=$stamp; engines=$times; dedicatedBytes=$bytes }
+}
+
+function Wait-BayState([int]$Code) {
+    $null = Wait-Observed "Bay state $Code" { $maps.ShipObserver.ReadInt32(48) } {
+        param($observed) $observed -eq $Code
+    } 20
+}
+
+function Invoke-BayResidency {
+    # Positive thin axis faces the landing bay on these two exterior doors.
+    $angle = switch ($ship.doorBase) {
+        '0016C025' { $ship.yaw + [Math]::PI/2 }
+        '001721E1' { $ship.yaw }
+        default { throw 'Residency requires a Stroud or Taiyo walk-in bay.' }
+    }
+    Set-ShipPosition ($ship.x+2*[Math]::Sin($angle)) ($ship.y+2*[Math]::Cos($angle)) ($ship.z+0.2)
+    Start-Sleep -Seconds 4
+    Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+    Start-Sleep -Seconds 1
+    Send-ShipCommand 'player.setangle x 0'
+    $yaw = ($angle*180/[Math]::PI + 180) % 360
+    Send-ShipCommand ('player.setangle z ' + $yaw.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
+    Start-Sleep -Seconds 5
+    $maps.ShipObserver.Write(4,[int]10)
+    Wait-BayState 2
+    $states = @{ openBay=1; closed=2; detached=3 }
+    $order = if ($ClosedOnly) { 'closed','detached' } else { 'openBay','closed','detached' }
+    for ($i=1; $i -le $Rounds; $i++) {
+        # Rotate the first state, then repeat the rotations in reverse.
+        $direction = if ($i -le $order.Count) { 1 } else { -1 }
+        for ($j=0; $j -lt $order.Count; $j++) {
+            $name = $order[($i-1 + $direction*$j) % $order.Count]
+            $code = $states[$name]
+            $current = $maps.ShipObserver.ReadInt32(48)
+            if ($current -notin 1,2,3) { throw 'Bay or camera became unstable.' }
+            if ($current -ne $code) {
+                # Change one variable at a time, always through closed + loaded.
+                if ($current -eq 1) { Send-ShipCommand "$($ship.outside).activate player" }
+                if ($current -eq 3) { $maps.ShipProfile.Write(4,[int]0) }
+                Wait-BayState 2
+                if ($code -eq 1) { Send-ShipCommand "$($ship.outside).activate player" }
+                if ($code -eq 3) { $maps.ShipProfile.Write(4,[int]1) }
+                Wait-BayState $code
+            }
+            Start-Sleep -Seconds 3
+            if ($i -eq 1) {
+                $null = Save-Capture $name
+                Start-Sleep -Seconds 1
+            }
+            $null = Invoke-Input 'status'
+            $gpuBefore = Get-ShipGpuSample
+            Measure-ShipWindow $name $i
+            $gpuAfter = Get-ShipGpuSample
+            Add-Evidence 'gpu' $name @{round=$i; before=$gpuBefore; after=$gpuAfter}
+            $null = Invoke-Input 'status'
+        }
+    }
+}
+
 function Measure-ShipWindow([string]$Name,[int]$Round,[scriptblock]$Action = {}) {
     Write-Host "Measuring $Name $Round"
     $before = Get-ShipMarker
@@ -183,6 +258,10 @@ function Invoke-ShipRoute {
     Start-Sleep -Seconds 5
     $ship = Get-ShipBay
     $Run.bench.ship = $ship
+    if ($Route -eq 'Residency') {
+        Invoke-BayResidency
+        return
+    }
     $expected = if ($Route -eq 'Bay') { '001721E1' } else { '00144F86' }
     if ($ship.doorBase -ne $expected) { throw 'Wrong bay type.' }
 

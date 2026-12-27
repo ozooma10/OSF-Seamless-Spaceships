@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency')][string]$Route = 'Hatch',
     [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
     [string]$PackageRoot,
@@ -11,6 +11,7 @@ param(
     [ValidateRange(4,60)][int]$Seconds = 10,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
+    [switch]$ClosedOnly,
     [switch]$Interactive,
     [switch]$SkipBuild
 )
@@ -19,7 +20,13 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $project 'build\windows\x64\releasedbg'
 $modName = 'OSF Seamless Spaceships'
-if (!$ShipList) { $ShipList = if ($Route -eq 'Bay') { '00055FBF' } else { '00055FC0' } }
+if (!$ShipList) {
+    $ShipList = switch ($Route) {
+        Bay { '00055FBF' }
+        Residency { if ($ClosedOnly) { '00055FC2' } else { '00055FBF' } }
+        default { '00055FC0' }
+    }
+}
 $asset = Join-Path $project "assets\$modName.ini"
 if ($PinnedBuild) {
     if (!$SkipBuild) { throw 'An archived build requires -SkipBuild.' }
@@ -35,6 +42,10 @@ if ($Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff') -or ($Interactive
 }
 if (!$takeoff -and ($PackageRoot -or $FlightPlugins -or $PSBoundParameters.ContainsKey('Boarding'))) { throw 'Boarding, flight plugins and packaged builds are for Takeoff only.' }
 if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
+if ($ClosedOnly -and $Route -ne 'Residency') { throw 'Use -ClosedOnly with -Route Residency.' }
+if ($Route -eq 'Residency' -and ($Mode -notin 'Build','Profile' -or $Rounds -gt 6 -or $Seconds -gt 12)) {
+    throw 'Residency uses Profile with up to six rounds and 12 seconds per window.'
+}
 
 function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File).Hash }
 
@@ -142,6 +153,10 @@ function Initialize-ShipBenchmark {
     foreach ($key in 'bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest') {
         Set-IniValue "$ProfileRoot\StarfieldPrefs.ini" GamePlay $key 0
     }
+    if ($Route -eq 'Residency') {
+        Set-IniValue "$ProfileRoot\StarfieldPrefs.ini" Display bDynamicResolutionEnabled 0
+        Set-IniValue "$ProfileRoot\StarfieldCustom.ini" Camera bDisableAutoVanityMode 1
+    }
     $plugins = "$ModRoot\$HarnessModName\SFSE\Plugins"
     $loader = "$ModRoot\$AutoLoadModName\SFSE\Plugins"
     $null = New-Item -ItemType Directory -Path $plugins,$loader
@@ -243,6 +258,7 @@ try {
         gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
         ram=[long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     }
+    if ($Route -eq 'Residency') { $Run.bench.closedOnly = $ClosedOnly.IsPresent }
     if ($takeoff) {
         $Run.bench.boarding = $Boarding
         $Run.bench.takeoff = Get-Digest "$PSScriptRoot\profiling\Takeoff.ps1"

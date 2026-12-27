@@ -885,11 +885,15 @@ namespace OSF::Seamless
             return;
         }
         m_lastApproachEvalMs = nowMs;
+        auto cfg = ConfigManager::GetSingleton().Get();
 #ifdef OSF_SHIP_PROFILE
         const Bench::Scope evalTime{ Bench::Kind::kApproach };
+        // Exercise the normal approach cancellation without moving the benchmark camera.
+        if (Bench::g_capture && InterlockedCompareExchange(&Bench::g_capture->request, 0, 0) == 1) {
+            cfg.ship.landedEnabled = false;
+        }
 #endif
 
-        const auto  cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const main = RE::Main::GetSingleton();
 

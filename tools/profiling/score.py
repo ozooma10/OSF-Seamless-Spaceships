@@ -16,7 +16,8 @@ KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull op
          "switch_interior finalize docked_probe exit_ready attach_loads exit_sleep game_wait "
          "move_to_switch move_to_paths move_to_loads move_to_camera move_to_end cell_queue "
          "pick held_door visual_boost").split()
-STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked"}
+BAY_STATES = {"openBay": 1, "closed": 2, "detached": 3}
+STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked", *BAY_STATES}
 MOD = "OSF Seamless Spaceships"
 EVENT = struct.Struct("<qII")
 COMPLETE = re.compile(
@@ -124,6 +125,12 @@ def capture_windows(events, bench):
         expected = [("idle", 0), ("docked", 0)]
         for i in range(1, bench["rounds"]+1):
             expected.extend([("station", i), ("return", i)])
+    elif bench["route"] == "Residency":
+        expected = [("idle", 0)]
+        order = ["closed", "detached"] if bench.get("closedOnly") else list(BAY_STATES)
+        for i in range(bench["rounds"]):
+            direction = 1 if i < len(order) else -1
+            expected.extend((order[(i + direction*j) % len(order)], i+1) for j in range(len(order)))
     else:
         raise ValueError("Unknown route")
     for kind in ("start", "window"):
@@ -165,6 +172,36 @@ def score_window(window, ticks, scopes, frequency):
     return metrics
 
 
+def check_bay_window(name, data, samples, gpu, frequency):
+    start, end = data["before"]["qpc"], data["after"]["qpc"]
+    i, j = bisect.bisect_left(samples, (start,)), bisect.bisect_left(samples, (end+1,))
+    require(j > i and all(state == BAY_STATES[name] for _, state in samples[i:j]),
+            f"Wrong door, interior or camera state during {name}")
+    before, after = gpu["before"], gpu["after"]
+    require(before["qpc"] <= start < end <= after["qpc"], "GPU sample does not span the window")
+    elapsed = (after["qpc"] - before["qpc"]) / frequency
+    active = max((value - before["engines"][key] for key, value in after["engines"].items()
+                  if key in before["engines"]), default=0)
+    require(active > 0 and after["dedicatedBytes"] > 0, "No per-process GPU readings")
+    return dict(gpu3dPct=round(active / (100000 * elapsed), 2),
+                dedicatedMiB=round(after["dedicatedBytes"] / 2**20, 1))
+
+
+def bay_switch_gaps(samples, frequency):
+    # A quick attach request can leave expensive work to later updates.
+    # Measure the worst gap around a change the observer actually saw.
+    gaps = collections.defaultdict(list)
+    switches = {(2, 3): "detach", (3, 2): "remount"}
+    for (_, prev), (stamp, state) in zip(samples, samples[1:]):
+        action = switches.get((prev, state))
+        if action:
+            i = max(0, bisect.bisect_left(samples, (stamp - frequency/4,)) - 1)
+            j = bisect.bisect_left(samples, (stamp + frequency/4,))
+            peak = max(samples[k][0] - samples[k-1][0] for k in range(i+1, j))
+            gaps[action + ".peakGapMs"].append(1000*peak/frequency)
+    return {key: summary(values) for key, values in gaps.items()}
+
+
 def score(path):
     def read_json(file):
         return json.loads((path / file).read_text(encoding="utf-8-sig"))
@@ -191,7 +228,13 @@ def score(path):
     events = [json.loads(line) for line in (path / "events.jsonl").read_text(encoding="utf-8-sig").splitlines()]
     windows = capture_windows(events, bench)
     verify_input(events, bench)
-    ticks = [start for start, _ in read_trace(path / "ShipObserver.bin", True)["tick"]]
+    observations = read_trace(path / "ShipObserver.bin", True)["tick"]
+    ticks = [start for start, _ in observations]
+    if route == "Residency":
+        require(mode == "Profile" and "bDynamicResolutionEnabled=0" in bench["display"],
+                "Residency requires fixed resolution and the private profile")
+        gpu = {(e["name"], e["data"]["round"]): e["data"] for e in events if e["kind"] == "gpu"}
+        require(len(gpu) == len(windows) - 1, "Missing GPU windows")
     scopes = read_trace(path / "ShipProfile.bin") if mode == "Profile" else {}
     require(mode != "Profile" or scopes, "Missing internal timings")
     frequency = bench["frequency"]
@@ -203,6 +246,9 @@ def score(path):
         require(d["before"]["qpc"] > previous, "Overlapping captures")
         previous = d["after"]["qpc"]
         m = score_window(w, ticks, scopes, frequency)
+        if name in BAY_STATES:
+            require(d["before"]["cell"] != bench["ship"]["cell"], "Unexpected boarding")
+            m.update(check_bay_window(name, d, observations, gpu[name, d["round"]], frequency))
         if name in STEADY:
             require(m["seconds"] >= bench["seconds"] - .1 and d["before"]["cell"] == d["after"]["cell"],
                     f"Short or unstable {key}")
@@ -231,7 +277,10 @@ def score(path):
     if plugin:
         require("[Hook] Installed" in log and "[Config] Loaded" in log and "Registered BSService" in log,
                 "Missing hook, configuration or frame-pump evidence")
-        if route != "Dock":
+        if route == "Residency":
+            require(("Bay OPEN_HOLD dir=BoardDoor" in log) != bool(bench.get("closedOnly")) and "Bay CROSSED" not in log and
+                    re.search(r"DETACH_MANAGED .*ok=true", log), "Missing door or detach evidence")
+        elif route != "Dock":
             require(log.count("Approach PREMOUNT_OK kind=Landed") >= 2 and
                     re.search(r"DETACH_MANAGED .*ok=true .*reason='approach walk-away'", log),
                     "Unconfirmed approach cycle")
@@ -251,7 +300,7 @@ def score(path):
             require("ladderClimb=false" in log, "Direct hatch route attempted a climb")
     moves = transitions(log)
     if plugin:
-        rounds = 1 if route == "Bay" else bench["rounds"]
+        rounds = {"Bay": 1, "Residency": 0}.get(route, bench["rounds"])
         require(len(moves) == 2 * rounds, "Unexpected transition count")
         for i, move in enumerate(moves):
             if route == "Dock":
@@ -272,7 +321,7 @@ def score(path):
     for key, m in rows.items():
         if m["over50"]:
             review.append(f"{key} had {m['over50']} tick gap{'s' if m['over50'] != 1 else ''} over 50 ms")
-    timed = {}
+    timed = bay_switch_gaps(observations, frequency) if route == "Residency" else {}
     for action in ("board", "exit", "station", "return"):
         peaks = [m["tickMs"]["max"] for key, m in rows.items() if key.startswith(action + ".")]
         if peaks:
@@ -306,6 +355,8 @@ def comparison(run, baseline):
     keys = ("schema", "mode", "route", "rounds", "seconds", "cpu", "ram", "gpu", "prefs", "clientPx",
             "address", "fixture", "runtime", "scenario")
     differences = [key for key in keys if old[key] != new[key]]
+    if bool(old.get("closedOnly")) != bool(new.get("closedOnly")):
+        differences.append("closedOnly")
     for key in ("doorBase", "base"):
         if old["ship"][key] != new["ship"][key]:
             differences.append("ship." + key)
@@ -358,6 +409,43 @@ def save_baseline(directory, run):
     return destination
 
 
+def bay_report(run):
+    b = run["bench"]
+    windows = run["windows"]
+    lines = ["", "## Stationary bay", "",
+             f"Ship list {b['shipList']}, template {b['ship']['base']}, "
+             f"{b['clientPx'][0]} × {b['clientPx'][1]}. "
+             f"Each row averages {b['rounds']} windows of {b['seconds']} seconds. "
+             "The observer checks the door, interior scene and first-person pose on each update.", "",
+             "State | Mean ms | Mean p95 ms | CPU cores | 3D busy % | Dedicated MiB | Private MiB",
+             "---|---:|---:|---:|---:|---:|---:"]
+    labels = {"openBay": "Open, loaded", "closed": "Closed, loaded", "detached": "Closed, detached"}
+    means = {}
+    for state, label in labels.items():
+        if state == "openBay" and b.get("closedOnly"):
+            continue
+        rows = [windows[f"{state}.{i+1}"] for i in range(b["rounds"])]
+        means[state] = [m["tickMs"]["mean"] for m in rows]
+        metrics = [statistics.fmean(means[state]), statistics.fmean(m["tickMs"]["p95"] for m in rows)]
+        metrics.extend(statistics.fmean(m[k] for m in rows)
+                       for k in ("cores", "gpu3dPct", "dedicatedMiB", "privateMiB"))
+        lines.append(label + " | " + " | ".join(f"{value:.2f}" for value in metrics))
+    lines.extend(["", "Paired reductions in mean update interval. Positive means faster.", ""])
+    for label, left, right in (("Close", "openBay", "closed"), ("Detach", "closed", "detached")):
+        if left not in means:
+            continue
+        values = [a - b for a, b in zip(means[left], means[right])]
+        change = statistics.fmean(values)
+        percent = 100 * change / statistics.fmean(means[left])
+        lines.append(f"- {label} {change:+.3f} ms ({percent:+.2f}%). "
+                     "By round " + ", ".join(f"{v:+.3f}" for v in values) + " ms.")
+    lines.extend(["", "3D busy is the busiest Windows 3D engine for this process. Memory is sampled at window end. "
+                  "Detachment removes the interior scene. Assets may stay cached. "
+                  "Peak gaps cover a quarter second either side of the observed switch. "
+                  "Mount and detach timings cover only the engine call."])
+    return lines
+
+
 def report(run):
     b = run["bench"]
     lines = [f"# {run['id']}", "", f"{b['route']} / {b['mode']} · {b['cpu'].strip()} · Starfield {b['runtime']}",
@@ -370,6 +458,8 @@ def report(run):
         lines.append(f"{key} | {t['n']} | {t['mean']:.2f} | {t['p50']:.2f} | {t['p95']:.2f} | "
                      f"{t['p99']:.2f} | {t['max']:.2f} | {m['over50']} | {m['over100']} | "
                      f"{m['cores']:.2f} | {m['privateMiB']}")
+    if b["route"] == "Residency":
+        lines.extend(bay_report(run))
     for title, data in [("Transition times in ms", run["timing"]), ("Inclusive scopes in µs", run["allUs"])]:
         if data:
             lines.extend(["", "## " + title, "", "Metric | N | Mean | p50 | p95 | p99 | Max",
