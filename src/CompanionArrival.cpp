@@ -101,7 +101,7 @@ namespace OSF::Seamless::CompanionArrival
             if (spacing) {
                 spacing->SetFloat(usualSpacing);
             }
-            REX::INFO("[Companions] Coming in at ({:.2f},{:.2f},{:.2f}), {:.1f} m from the player",
+            REX::DEBUG("[Companions] Coming in at ({:.2f},{:.2f},{:.2f}), {:.1f} m from the player",
                 position.x, position.y, position.z, place.metersFromPlayer);
         }
 

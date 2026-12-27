@@ -1,4 +1,4 @@
-# Builds the release archive and checks it:
+# Builds the release archive from the release target, which logs less than the normal build, and checks it:
 #   build/release/OSF-Seamless-Spaceships-v<version>.zip  to publish, with SHA256SUMS.txt next to it. It only has the files
 #                                                         the game needs, so link to the license where it is published.
 #   build/symbols/v<version>/                             the matching PDB. Keep it, it is needed to read crash logs.
@@ -28,14 +28,14 @@ try {
 
     if (-not $SkipBuild) {
         Invoke-Checked { xmake f -m releasedbg -y } 'Configuration'
-        Invoke-Checked { xmake build $name } 'Build'
+        Invoke-Checked { xmake build release } 'Build'
     }
     if (-not $SkipChecks) {
         Invoke-Checked { xmake test -v } 'Unit tests'
         Invoke-Checked { python tools/audit-hygiene.py } 'Audit'
     }
 
-    $built = 'build\windows\x64\releasedbg'
+    $built = 'build\release-dll'
     $releaseDir = 'build\release'
     $stage = Join-Path $releaseDir 'stage'
     $symbols = "build\symbols\v$version"

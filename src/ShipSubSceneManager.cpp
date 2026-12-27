@@ -427,10 +427,10 @@ namespace OSF::Seamless
             (void)TakeBackPendingUnload(cellId);
             manageForBoard();
             if (prevMode != ManagedSubSceneMode::kNone && prevMode != ManagedSubSceneMode::kPreMountedForBoard) {
-                REX::INFO("[Ship] Bay PROMOTE_PREMOUNT prevMode={} ship=0x{:08X} cell=0x{:08X}",
+                REX::DEBUG("[Ship] Bay PROMOTE_PREMOUNT prevMode={} ship=0x{:08X} cell=0x{:08X}",
                     ManagedModeName(prevMode, prevKind), shipFormId, cellId);
             } else {
-                REX::INFO("[Ship] Bay PREMOUNT_REUSE ship=0x{:08X} cell=0x{:08X}", shipFormId, cellId);
+                REX::DEBUG("[Ship] Bay PREMOUNT_REUSE ship=0x{:08X} cell=0x{:08X}", shipFormId, cellId);
             }
             return true;
         }
@@ -457,7 +457,7 @@ namespace OSF::Seamless
         const double attachMs = Engine::NowMs() - t0;
         const bool   mountedNow = Engine::CellHasMountedSubScene(shipInteriorCell);
         manageForBoard();
-        REX::INFO("[Ship] Bay PREMOUNT_OK ship=0x{:08X} cell=0x{:08X} attachMs={:.2f} mountedNow={} freeMB={}",
+        REX::DEBUG("[Ship] Bay PREMOUNT_OK ship=0x{:08X} cell=0x{:08X} attachMs={:.2f} mountedNow={} freeMB={}",
             shipFormId, cellId, attachMs, mountedNow, availMB);
         return true;
     }
@@ -549,7 +549,7 @@ namespace OSF::Seamless
                             }
                         }
                         if (demoted) {
-                            REX::INFO("[Ship] DEMOTE_TO_APPROACH prevMode={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m reason='{}'",
+                            REX::DEBUG("[Ship] DEMOTE_TO_APPROACH prevMode={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m reason='{}'",
                                 ManagedModeName(curMode, ShipApproachPreMountKind::kNone), curShipId, curCellId, doorFormId, distMeters, reason ? reason : "");
                             return false;
                         }
@@ -601,10 +601,10 @@ namespace OSF::Seamless
             ClearManagedTrackingLocked();
         }
         if (prevMode == ManagedSubSceneMode::kApproach) {
-            REX::INFO("[Ship] Approach ownership handed to engine kind={} ship=0x{:08X} cell=0x{:08X}",
+            REX::DEBUG("[Ship] Approach ownership handed to engine kind={} ship=0x{:08X} cell=0x{:08X}",
                 ToString(prevKind), shipId, shipCellFormId);
         } else {
-            REX::INFO("[Ship] Bay pre-mount ownership handed to engine ship=0x{:08X} cell=0x{:08X}",
+            REX::DEBUG("[Ship] Bay pre-mount ownership handed to engine ship=0x{:08X} cell=0x{:08X}",
                 shipId, shipCellFormId);
         }
     }
@@ -656,7 +656,7 @@ namespace OSF::Seamless
         // CRITICAL INVARIANT: Never detach a ship interior while the player is standing inside it!
         if (auto* const player = RE::PlayerCharacter::GetSingleton();
             player && player->parentCell && player->parentCell->GetFormID() == cellId) {
-            REX::INFO("[Ship] DETACH_SKIPPED_PLAYER_INSIDE ship=0x{:08X} cell=0x{:08X} reason='{}'",
+            REX::DEBUG("[Ship] DETACH_SKIPPED_PLAYER_INSIDE ship=0x{:08X} cell=0x{:08X} reason='{}'",
                 shipId, cellId, reason ? reason : "unknown");
             return false;
         }
@@ -668,14 +668,14 @@ namespace OSF::Seamless
                 std::scoped_lock lock{ m_managedMutex };
                 m_pendingUnloads.push_back({ handle, shipId, cellId, mountedMs });
             }
-            REX::INFO("[Ship] DETACH_WAITS mode={} ship=0x{:08X} cell=0x{:08X} reason='{}'",
+            REX::DEBUG("[Ship] DETACH_WAITS mode={} ship=0x{:08X} cell=0x{:08X} reason='{}'",
                 ManagedModeName(prevMode, prevKind), shipId, cellId, reason ? reason : "unknown");
             return false;
         }
 
         const bool   ok = Engine::DetachSpaceshipInteriorCellByHandle(handle);
         const double dt = Engine::NowMs() - t0;
-        REX::INFO("[Ship] DETACH_MANAGED mode={} ship=0x{:08X} cell=0x{:08X} ok={} ms={:.2f} reason='{}'",
+        REX::DEBUG("[Ship] DETACH_MANAGED mode={} ship=0x{:08X} cell=0x{:08X} ok={} ms={:.2f} reason='{}'",
             ManagedModeName(prevMode, prevKind), shipId, cellId, ok, dt, reason ? reason : "");
         return ok;
     }
@@ -711,7 +711,7 @@ namespace OSF::Seamless
             }
             if (TakeBackPendingUnload(unload.shipCellFormId) && !playerInside) {
                 const bool ok = Engine::DetachSpaceshipInteriorCellByHandle(unload.shipHandle);
-                REX::INFO("[Ship] DETACH_AFTER_LOAD ship=0x{:08X} cell=0x{:08X} ok={} afterMs={:.0f}",
+                REX::DEBUG("[Ship] DETACH_AFTER_LOAD ship=0x{:08X} cell=0x{:08X} ok={} afterMs={:.0f}",
                     unload.shipFormId, unload.shipCellFormId, ok, nowMs - unload.mountRequestedMs);
             }
         }
@@ -808,7 +808,7 @@ namespace OSF::Seamless
         }
         std::scoped_lock lock{ m_managedMutex };
         if (m_managedShipCellFormId == cellFormId) {
-            REX::INFO("[Ship] Cleared managed tracking on cell eviction cell=0x{:08X} reason='{}'",
+            REX::DEBUG("[Ship] Cleared managed tracking on cell eviction cell=0x{:08X} reason='{}'",
                 cellFormId, reason ? reason : "");
             ClearManagedTrackingLocked();
         }
@@ -841,7 +841,7 @@ namespace OSF::Seamless
             m_pendingUnloads.clear();
         }
         if (hadManaged) {
-            REX::INFO("[Ship] Cleared managed tracking on world teardown (no detach) reason='{}'",
+            REX::DEBUG("[Ship] Cleared managed tracking on world teardown (no detach) reason='{}'",
                 reason ? reason : "");
         }
     }
@@ -856,7 +856,7 @@ namespace OSF::Seamless
             m_settlingLongestMs = (std::max)(m_settlingLongestMs, nowMs - m_settlingLastMs);
             m_settlingLastMs = nowMs;
             if (--m_settlingFrames == 0) {
-                REX::INFO("[Ship] Transition #{} SETTLED longestFrameMs={:.2f}", m_completedCount.load(), m_settlingLongestMs);
+                REX::DEBUG("[Ship] Transition #{} SETTLED longestFrameMs={:.2f}", m_completedCount.load(), m_settlingLongestMs);
             }
         }
 
@@ -1038,7 +1038,7 @@ namespace OSF::Seamless
                 m_lastApproachDoorId = doorInfo.doorFormId;
                 m_lastApproachReason = res.reason;
                 if (!res.eligible && res.reason != ShipApproachRejectReason::kOutOfTriggerRadius) {
-                    REX::INFO("[Ship] Approach PREMOUNT_SKIP reason={} kind={} ship=0x{:08X} door=0x{:08X} dist={:.1f}m freeMB={} minFreeMB={}",
+                    REX::DEBUG("[Ship] Approach PREMOUNT_SKIP reason={} kind={} ship=0x{:08X} door=0x{:08X} dist={:.1f}m freeMB={} minFreeMB={}",
                         ToString(res.reason), ToString(kind), targetShip->GetFormID(), doorInfo.doorFormId,
                         distMeters, in.availPhysMB, kPreMountMinFreeMB);
                 }
@@ -1065,12 +1065,12 @@ namespace OSF::Seamless
                 m_managedMountedMs = Engine::NowMs();
             }
             if (loadedOrLoading) {
-                REX::INFO("[Ship] Approach PREMOUNT_ADOPT kind={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m",
+                REX::DEBUG("[Ship] Approach PREMOUNT_ADOPT kind={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m",
                     ToString(kind), targetShip->GetFormID(), doorInfo.destCellFormId, doorInfo.doorFormId, distMeters);
                 return;
             }
 
-            REX::INFO("[Ship] Approach PREMOUNT_OK kind={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m attachMs={:.2f} freeMB={}",
+            REX::DEBUG("[Ship] Approach PREMOUNT_OK kind={} ship=0x{:08X} cell=0x{:08X} door=0x{:08X} dist={:.1f}m attachMs={:.2f} freeMB={}",
                 ToString(kind), targetShip->GetFormID(), doorInfo.destCellFormId,
                 doorInfo.doorFormId, distMeters, attachMs, in.availPhysMB);
         };
@@ -1292,7 +1292,7 @@ namespace OSF::Seamless
                             ShipTransitionDirection::kBoardCockpit, player, nullptr, localReq);
                         if (ctx.result.eligible) {
                             self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kBoardCockpit);
-                            REX::INFO("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
+                            REX::DEBUG("[Ship] BoardCockpit SEAMLESS ship=0x{:08X} cell=0x{:08X}",
                                 ctx.shipFormId, ctx.shipCellFormId);
                         } else {
                             REX::INFO("[Ship] BoardCockpit REJECT reason={}", ToString(ctx.result.reason));
@@ -1302,7 +1302,7 @@ namespace OSF::Seamless
                             ShipTransitionDirection::kDockedReturnCockpit, player, nullptr, localReq);
                         if (ctx.result.eligible) {
                             self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kDockedReturnCockpit);
-                            REX::INFO("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
+                            REX::DEBUG("[Ship] DockedReturnCockpit SEAMLESS homeShip=0x{:08X} cell=0x{:08X}",
                                 ctx.homeShipFormId, ctx.destCellFormId);
                         } else {
                             REX::INFO("[Ship] DockedReturnCockpit REJECT reason={}", ToString(ctx.result.reason));
@@ -1334,7 +1334,7 @@ namespace OSF::Seamless
                         ShipTransitionDirection::kExitCockpit, player, nullptr, localReq);
                     if (ctx.result.eligible) {
                         self.ArmCockpitTransition(*localReq, ShipTransitionDirection::kExitCockpit);
-                        REX::INFO("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
+                        REX::DEBUG("[Ship] ExitCockpit SEAMLESS ship=0x{:08X} ws=0x{:08X}",
                             ctx.shipFormId, localReq->worldSpace->GetFormID());
                     } else {
                         REX::INFO("[Ship] ExitCockpit REJECT reason={}", ToString(ctx.result.reason));
@@ -1369,7 +1369,7 @@ namespace OSF::Seamless
                                 teleport = info.teleportData;
                                 doorId = info.doorFormId;
                                 self.ArmTransition(ShipTransitionDirection::kDockedBoardCockpit, Engine::NowMs());
-                                REX::INFO("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
+                                REX::DEBUG("[Ship] DockedBoardCockpit SEAMLESS door=0x{:08X} partner=0x{:08X} dest=0x{:08X}",
                                     doorId, ctx.destShipFormId, ctx.destCellFormId);
                             } else {
                                 REX::INFO("[Ship] DockedBoardCockpit REJECT reason={}", ToString(ctx.result.reason));
@@ -1415,7 +1415,7 @@ namespace OSF::Seamless
                         self.m_managedShipCellFormId = self.m_deferExitDetachCellFormId;
                         self.m_managedMountedMs = Engine::NowMs();
                         self.m_exitReturnRetainedLast = true;
-                        REX::INFO("[Ship] DEFER_EXIT_DETACH ship=0x{:08X} cell=0x{:08X} (return bay live behind Door B)",
+                        REX::DEBUG("[Ship] DEFER_EXIT_DETACH ship=0x{:08X} cell=0x{:08X} (return bay live behind Door B)",
                             self.m_managedShipFormId, self.m_managedShipCellFormId);
                         return;
                     }

@@ -214,7 +214,7 @@ namespace OSF::Seamless::ArrivalWaits
             m_navMeshWait->SetBool(true);
         }
         if (g_arrival && (g_arrival->gameWaits != 0 || g_arrival->ownWait >= 1ms)) {
-            REX::INFO("[Arrival] The destination was still loading: waited {:.0f} ms for it, and for everything in {} of the game's waits",
+            REX::DEBUG("[Arrival] The destination was still loading: waited {:.0f} ms for it, and for everything in {} of the game's waits",
                 ToMs(g_arrival->ownWait), g_arrival->gameWaits);
         }
         g_arrival.reset();

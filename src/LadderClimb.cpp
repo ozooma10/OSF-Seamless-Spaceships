@@ -733,7 +733,7 @@ namespace OSF::Seamless::LadderClimb
             if (const auto obstacle = StartClimb(player, hatch, waiting.ladder.height); !obstacle.empty()) {
                 return isAtTop && ShouldTryAgain(waiting, nowMs) ? Progress::kWaiting : GiveUpWaiting(pos - foot, obstacle);
             }
-            REX::INFO("[Ladder] Climbing {} at hatch 0x{:08X}, height={:.2f}", isAtTop ? "down" : "up", waiting.hatchId, waiting.ladder.height);
+            REX::DEBUG("[Ladder] Climbing {} at hatch 0x{:08X}, height={:.2f}", isAtTop ? "down" : "up", waiting.hatchId, waiting.ladder.height);
             g_climb = ActiveClimb{ .startedMs = nowMs,
                 .foot = foot,
                 .ladder = waiting.ladder,
@@ -803,7 +803,7 @@ namespace OSF::Seamless::LadderClimb
             HoldCamera(player, ComputeCameraPlace(fromFoot.z, g_climb->ladder), nowMs);
             return Progress::kUnderWay;
         }
-        REX::INFO("[Ladder] Climb ended after {:.1f} s, steppedOff={} up={:.2f} highest={:.2f} aside={:.2f}",
+        REX::DEBUG("[Ladder] Climb ended after {:.1f} s, steppedOff={} up={:.2f} highest={:.2f} aside={:.2f}",
             (nowMs - g_climb->startedMs) / 1000.0, hasSteppedOff, fromFoot.z, g_climb->track.GetHighest(), std::hypot(fromFoot.x, fromFoot.y));
         if (isClimbing) {
             EndClimb(player);

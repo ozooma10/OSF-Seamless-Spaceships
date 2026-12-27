@@ -190,7 +190,7 @@ namespace OSF::Seamless::OpenedDoors
                 if (released.putBack != 0 && released.calmFrames < kCalmFrames) {
                     REX::WARN("[Ship] Bay door 0x{:08X} looks shut although the way through it is open", formId);
                 } else {
-                    REX::INFO("[Ship] Bay door 0x{:08X} kept its open look, put back in {} of {} updates",
+                    REX::DEBUG("[Ship] Bay door 0x{:08X} kept its open look, put back in {} of {} updates",
                         formId, released.putBack, released.updates);
                 }
             }
@@ -228,7 +228,7 @@ namespace OSF::Seamless::OpenedDoors
             auto&            door = GetDoorLocked(ref.GetFormID());
             door.hiddenParts |= hiddenParts;
             door.hiddenFramesLeft = kHiddenFrames;
-            REX::INFO("[Ship] Bay door 0x{:08X} is hidden for {} frames, as its open look is not known", ref.GetFormID(), kHiddenFrames);
+            REX::DEBUG("[Ship] Bay door 0x{:08X} is hidden for {} frames, as its open look is not known", ref.GetFormID(), kHiddenFrames);
         }
         return true;
     }

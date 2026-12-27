@@ -68,6 +68,28 @@ target("OSF Seamless Spaceships")
     end)
 target_end()
 
+-- The build that tools/package-release.ps1 packages. It leaves the details out of the log and never deploys.
+target("release")
+    set_default(false)
+    set_basename("OSF Seamless Spaceships")
+    set_targetdir("build/release-dll")
+    add_rules("commonlibsf.plugin", {
+        name = "OSF Seamless Spaceships",
+        author = "ozooma10",
+        description = "Board and leave your ship without loading screens",
+        email = "",
+        options = { layout_dependent = false }
+    })
+    set_values("commonlib.plugin.install", false)
+    add_files("src/**.cpp")
+    add_headerfiles("src/**.h")
+    add_includedirs("src", "include")
+    set_pcxxheader("src/pch.h")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "OSF_SEAMLESS_RELEASE", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '"')
+    add_cxxflags({ "/d1trimfile:" .. os.projectdir() }, { force = true, expand = false })
+    add_shflags("/PDBALTPATH:%_PDB%", { force = true })
+target_end()
+
 -- Private build for tools/airlock-proof, which puts a rough room behind a docking door. It never ships and never deploys.
 target("airlock-proof")
     set_default(false)

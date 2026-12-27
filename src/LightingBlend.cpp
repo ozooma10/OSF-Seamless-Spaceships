@@ -58,7 +58,7 @@ namespace OSF::Seamless::LightingBlend
             ++g_pictures;
             if (g_share >= 1.0f) {
                 g_blending = false;
-                REX::INFO("[Light] Eased into the lighting of the new place: pictures={} ms={:.0f}", g_pictures, elapsed.count() * 1000.0f);
+                REX::DEBUG("[Light] Eased into the lighting of the new place: pictures={} ms={:.0f}", g_pictures, elapsed.count() * 1000.0f);
             }
         }
 

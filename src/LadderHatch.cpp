@@ -377,7 +377,7 @@ namespace OSF::Seamless::LadderHatch
             for (const auto& room : rooms) {
                 (void)changes.MoveHull(*room, roomOffset);
             }
-            REX::INFO("[Ladder] Cleared the shaft: plugs={} hulls={} rooms={}", plugs.size(), hulls.size(), rooms.size());
+            REX::DEBUG("[Ladder] Cleared the shaft: plugs={} hulls={} rooms={}", plugs.size(), hulls.size(), rooms.size());
         }
 
         void SetRoofOpen(bool isOpen)
@@ -599,7 +599,7 @@ namespace OSF::Seamless::LadderHatch
             }
             g_isCellGone.store(false);
             g_hatch = std::move(hatch);
-            REX::INFO("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f}",
+            REX::DEBUG("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f}",
                 g_hatch->isPlayerInside ? "inside" : "outside", g_hatch->pair.outsideFormId, g_hatch->pair.insideFormId,
                 g_hatch->shipFormId, g_hatch->shaft.height);
             OpenAndClimb();
@@ -823,7 +823,7 @@ namespace OSF::Seamless::LadderHatch
             SetRoofOpen(false);
         }
         ShowLids();  // before the first picture on this side
-        REX::INFO("[Ladder] Hatch CROSSED to={} pos=({:.2f},{:.2f},{:.2f}) speedUp={:.2f} insideKept={}",
+        REX::DEBUG("[Ladder] Hatch CROSSED to={} pos=({:.2f},{:.2f},{:.2f}) speedUp={:.2f} insideKept={}",
             hatch.isPlayerInside ? "inside" : "outside", pos.x, pos.y, pos.z, speedUp, hatch.ownsInterior);
         return true;
     }
@@ -855,7 +855,7 @@ namespace OSF::Seamless::LadderHatch
         g_hatch->changes.RestoreAll();
         g_hatch.reset();
         ShareView();
-        REX::INFO("[Ladder] Hatch SHUT reason='{}'", reason);
+        REX::DEBUG("[Ladder] Hatch SHUT reason='{}'", reason);
     }
 
     void OnCellEvict(std::uint32_t cellFormId)

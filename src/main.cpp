@@ -8,6 +8,13 @@
 
 namespace
 {
+    // The details of every door are only for whoever works on the mod, and the test scripts read them.
+#ifdef OSF_SEAMLESS_RELEASE
+    constexpr auto kLogLevel = REX::ELogLevel::Info;
+#else
+    constexpr auto kLogLevel = REX::ELogLevel::Debug;
+#endif
+
     void PumpFrame()
     {
         static std::atomic<bool> pending{ false };
@@ -53,14 +60,14 @@ namespace
             return;
         }
         tasks->AddPermanentTask(PumpFrame);
-        REX::INFO("[OSF Seamless] Registered BSService::TaskQueue main-thread frame pump");
+        REX::DEBUG("[OSF Seamless] Registered BSService::TaskQueue main-thread frame pump");
     }
 }
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     // This also puts in the hooks. Each one is a static that has registered itself by now.
-    SFSE::Init(sfse, { .trampoline = true });
+    SFSE::Init(sfse, { .logLevel = kLogLevel, .trampoline = true });
 #ifdef OSF_SHIP_PROFILE
     if (!Bench::Start(L"ShipProfile")) {
         REX::ERROR("[Bench] Cannot create timing buffer");

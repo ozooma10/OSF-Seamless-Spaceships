@@ -495,7 +495,7 @@ namespace OSF::Seamless
         m_openStroudBayHullFormId.store(bestId, std::memory_order_release);
         const bool passable = g_passableRefs.Add(hullRef);
         SetStroudBayHullHidden(viewedFromInside);
-        REX::INFO("[Ship] Opened Stroud bay hull shell 0x{:08X} passable={} hidden={} (dist={:.2f}m reason={})",
+        REX::DEBUG("[Ship] Opened Stroud bay hull shell 0x{:08X} passable={} hidden={} (dist={:.2f}m reason={})",
             bestId, passable, viewedFromInside, bestDist, reason ? reason : "");
     }
 
@@ -652,7 +652,7 @@ namespace OSF::Seamless
             m_walkThrough.elapsedActiveMs = 0.0;
         }
 
-        REX::INFO("[Ship] Bay OPEN_HOLD dir={} doorA=0x{:08X} doorB=0x{:08X} ship=0x{:08X} atSeam={} crossAt=({:.2f},{:.2f},{:.2f})",
+        REX::DEBUG("[Ship] Bay OPEN_HOLD dir={} doorA=0x{:08X} doorB=0x{:08X} ship=0x{:08X} atSeam={} crossAt=({:.2f},{:.2f},{:.2f})",
             wtCtx.isBoard ? "BoardDoor" : "ExitDoor", info.doorFormId, linkedDoorId, wtCtx.shipFormId,
             frame.atSeam, frame.doorAPos.x, frame.doorAPos.y, frame.doorAPos.z);
         return true;
@@ -958,7 +958,7 @@ namespace OSF::Seamless
             if (farDoor.state == kOpen) {
                 OpenedDoors::RememberLook(*door);
             }
-            REX::INFO("[Ship] Bay FAR_DOOR_OPENED doorB=0x{:08X} afterMs={:.0f} movedMeters={:.2f}", doorFormId, elapsedMs, movedMeters);
+            REX::DEBUG("[Ship] Bay FAR_DOOR_OPENED doorB=0x{:08X} afterMs={:.0f} movedMeters={:.2f}", doorFormId, elapsedMs, movedMeters);
         }
         if (farDoor.state == kHidden) {
             REX::WARN("[Ship] Bay door 0x{:08X} on the far side does not open, so it is hidden", doorFormId);
@@ -1140,7 +1140,7 @@ namespace OSF::Seamless
                     ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
                         snap.shipHandle, snap.shipFormId, snap.cellFormId);
                 }
-                REX::INFO("[Ship] Bay REVERSE_WALK_THROUGH dir={} doorB=0x{:08X} -> doorA=0x{:08X}",
+                REX::DEBUG("[Ship] Bay REVERSE_WALK_THROUGH dir={} doorB=0x{:08X} -> doorA=0x{:08X}",
                     wayBackBoards ? "BoardDoor" : "ExitDoor", snap.doorFormId, snap.partnerDoorFormId);
                 m_swappedSkipLoading = false;
                 GoThroughDoor(wayBack.openCloseSelf, wayBack.doorRef, player, true);
@@ -2039,7 +2039,7 @@ namespace OSF::Seamless
 
         ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
-        REX::INFO("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
+        REX::DEBUG("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
             ToString(eval.direction), doorRef->GetFormID(), walkThroughCommit);
 
         auto&      teleport = *info.teleportData;
@@ -2064,7 +2064,7 @@ namespace OSF::Seamless
         } else {
             Engine::PlayDoorCloseSound(RE::TESForm::LookupByID<RE::TESObjectREFR>(crossing.doorBFormId));
         }
-        REX::INFO("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
+        REX::DEBUG("[Ship] Bay CROSSED dir={} atSeam={} target=({:.2f},{:.2f},{:.2f}) heading={:.2f} pushedMeters={:.2f} offTargetMeters={:.2f} walkingMps={:.2f}",
             crossing.isBoard ? "BoardDoor" : "ExitDoor", crossing.frame.atSeam, target.x, target.y, target.z,
             player.GetAngle().z, pushedMeters, player.GetPosition().GetDistance(target),
             std::hypot(crossing.velocity.x, crossing.velocity.y));
