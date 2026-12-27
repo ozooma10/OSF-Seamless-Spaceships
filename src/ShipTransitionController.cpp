@@ -545,7 +545,7 @@ namespace OSF::Seamless
         }
     }
 
-    ShipTransitionController::BayHoldResult ShipTransitionController::TryEnterBayWalkThroughHold(
+    BayHoldResult ShipTransitionController::TryEnterBayWalkThroughHold(
         RE::TESObjectREFR*      doorRef,
         const Engine::DoorInfo& info,
         RE::PlayerCharacter*    player,
@@ -566,11 +566,6 @@ namespace OSF::Seamless
             return kNotApplicable;
         }
 
-        if (!Engine::GetDoorOpenCloseForm(doorRef)) {
-            LogBayHoldSkip(info, "NoOpenCloseController");
-            return kNotApplicable;
-        }
-
         const auto paired = Engine::InspectPairedShipDoor(
             info, player->GetPosition(), wtCtx.resolvedWs, wtCtx.shipFormId);
         if (!paired) {
@@ -579,7 +574,7 @@ namespace OSF::Seamless
         }
         if (paired->bayHullKind == HorizontalBayHullKind::kUncutInteriorWall) {
             LogBayHoldSkip(info, "UncutBayInteriorWall");
-            return kGoThroughNow;
+            return kUncutInteriorWall;
         }
         const DoorwayFrame& frame = paired->frame;
         const std::uint32_t linkedDoorId = paired->linkedDoorFormId;
@@ -737,7 +732,7 @@ namespace OSF::Seamless
             m_pendingCrossing = crossing;
         }
         m_swappedSkipLoading = false;
-        GoThroughDoor(openCloseSelf, &hatch, &player, true);
+        GoThroughDoor(openCloseSelf, &hatch, &player, DoorUse::kCrossing);
         if (!m_swappedSkipLoading) {
             std::scoped_lock lock{ m_stateMutex };
             m_pendingCrossing.reset();
@@ -906,7 +901,7 @@ namespace OSF::Seamless
                 ShipSubSceneManager::GetSingleton().ArmDeferExitDetachForReturnBay(
                     snap.shipHandle, snap.shipFormId, snap.sourceCellFormId);
             }
-            GoThroughDoor(wayThrough.openCloseSelf, wayThrough.doorRef, player, true);
+            GoThroughDoor(wayThrough.openCloseSelf, wayThrough.doorRef, player, DoorUse::kCrossing);
         }
     }
 
@@ -1131,7 +1126,7 @@ namespace OSF::Seamless
                 REX::DEBUG("[Ship] Bay REVERSE_WALK_THROUGH dir={} doorB=0x{:08X} -> doorA=0x{:08X}",
                     wayBackBoards ? "BoardDoor" : "ExitDoor", snap.doorFormId, snap.partnerDoorFormId);
                 m_swappedSkipLoading = false;
-                GoThroughDoor(wayBack.openCloseSelf, wayBack.doorRef, player, true);
+                GoThroughDoor(wayBack.openCloseSelf, wayBack.doorRef, player, DoorUse::kCrossing);
             }
             if (!readyToFire || !m_swappedSkipLoading) {
                 AbandonCrossing("reverse arrival commit rejected");
@@ -1408,15 +1403,8 @@ namespace OSF::Seamless
                 // 3. Hold walk-in bay doors as soon as Activate starts opening them.
                 if (activated && doorRef && player && activator == player &&
                     Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening && GetOpenBayDoors().ahead != doorRef->GetFormID()) {
-                    Engine::DoorInfo info{};
-                    if (Engine::InspectDoor(doorRef, info)) {
-                        if (ctrl.TryEnterBayWalkThroughHold(doorRef, info, player, Engine::NowMs()) == BayHoldResult::kGoThroughNow) {
-                            if (auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorRef); openCloseSelf) {
-                                // Keep the door shut so the uncut wall behind it is never shown, and cross seamlessly now.
-                                ctrl.ShutHeldDoor(doorRef, true, false);
-                                ctrl.GoThroughDoor(openCloseSelf, doorRef, player, true);
-                            }
-                        }
+                    if (auto* const self = Engine::GetDoorOpenCloseForm(doorRef)) {
+                        ctrl.GoThroughDoor(self, doorRef, player, DoorUse::kActivate);
                     }
                 }
 
@@ -1454,7 +1442,7 @@ namespace OSF::Seamless
                     }
                 }
 
-                ctrl.GoThroughDoor(self, doorRef, player, false);
+                ctrl.GoThroughDoor(self, doorRef, player, DoorUse::kHandleOpen);
             }
 
             static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[0], Engine::Offsets::kDoorHandleOpenVtableSlot, Modified };
@@ -2003,20 +1991,23 @@ namespace OSF::Seamless
     }
 
     void ShipTransitionController::GoThroughDoor(
-        void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit)
+        void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, DoorUse use)
     {
 #ifdef OSF_SHIP_PROFILE
         const Bench::Scope openTime{ Bench::Kind::kOpen };
 #endif
         Engine::DoorInfo info{};
         if (!Engine::InspectDoor(doorRef, info) || !info.teleportData) {
-            Hooks::DoorHandleOpen::Original(self, doorRef, player);
+            if (use != DoorUse::kActivate) {
+                Hooks::DoorHandleOpen::Original(self, doorRef, player);
+            }
             return;
         }
 
-        // If HandleOpen fired directly on an eligible horizontal landing bay door (not yet in OPEN_HOLD), enter OPEN_HOLD.
         const double nowMs = Engine::NowMs();
-        if (!walkThroughCommit && TryEnterBayWalkThroughHold(doorRef, info, player, nowMs) == BayHoldResult::kHeld) {
+        if (!PrepareDoorTransition(use,
+                [&] { return TryEnterBayWalkThroughHold(doorRef, info, player, nowMs); },
+                [&] { ShutHeldDoor(doorRef, true, false); })) {
             return;
         }
 
@@ -2033,7 +2024,7 @@ namespace OSF::Seamless
         ShipSubSceneManager::GetSingleton().ArmTransition(eval.direction, nowMs);
 
         REX::DEBUG("[Ship] Door SEAMLESS dir={} door=0x{:08X} walkThroughCommit={}",
-            ToString(eval.direction), doorRef->GetFormID(), walkThroughCommit);
+            ToString(eval.direction), doorRef->GetFormID(), use == DoorUse::kCrossing);
 
         auto&      teleport = *info.teleportData;
         const auto flagsBefore = teleport.flags;

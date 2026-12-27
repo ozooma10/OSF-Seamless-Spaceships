@@ -8,6 +8,7 @@ int main()
     TestLandedShipEligibility();
     TestDockedShipEligibility();
     TestShipDoorGeometryAndWalkThroughPolicy();
+    TestBayDoorCallbacks();
     TestApproachPreMountAndHysteresis();
     TestLandedApproachKinds();
     TestAutosaveNpcAndVisualSnapPolicies();

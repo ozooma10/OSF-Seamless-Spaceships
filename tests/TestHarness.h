@@ -27,6 +27,7 @@ void TestCellClassification();
 void TestLandedShipEligibility();
 void TestDockedShipEligibility();
 void TestShipDoorGeometryAndWalkThroughPolicy();
+void TestBayDoorCallbacks();
 void TestApproachPreMountAndHysteresis();
 void TestLandedApproachKinds();
 void TestAutosaveNpcAndVisualSnapPolicies();

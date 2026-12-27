@@ -384,6 +384,39 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(!ShouldDeferShipDetachOnExitReturn(cfg, true, true, 0u));
 }
 
+void TestBayDoorCallbacks()
+{
+    using enum BayHoldResult;
+
+    // A blocked bay can reach HandleOpen directly. Both entries must shut it before
+    // passing control to the teleport, even if the door has already finished opening.
+    const auto check = [](DoorUse use, BayHoldResult hold, bool shouldPass, int expectedShuts) {
+        int holds = 0;
+        int shuts = 0;
+        const bool pass = PrepareDoorTransition(use, [&] {
+            ++holds;
+            return hold;
+        }, [&] {
+            CHECK(holds == 1);
+            ++shuts;
+        });
+        CHECK(pass == shouldPass);
+        CHECK(shuts == expectedShuts);
+        CHECK(holds == (use == DoorUse::kCrossing ? 0 : 1));
+    };
+    for (const auto use : { DoorUse::kActivate, DoorUse::kHandleOpen }) {
+        check(use, kUncutInteriorWall, true, 1);
+        check(use, kHeld, false, 0);
+    }
+
+    // An ordinary activation leaves travel to the game's callback. A committed walk
+    // or climb must skip inspection entirely, even if a new hold would be possible.
+    check(DoorUse::kActivate, kNotApplicable, false, 0);
+    check(DoorUse::kHandleOpen, kNotApplicable, true, 0);
+    check(DoorUse::kCrossing, kHeld, true, 0);
+    check(DoorUse::kCrossing, kUncutInteriorWall, true, 0);
+}
+
 void TestApproachPreMountAndHysteresis()
 {
     ShipTransitionConfig      cfg{};

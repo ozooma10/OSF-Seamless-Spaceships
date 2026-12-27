@@ -653,6 +653,36 @@ namespace OSF::Seamless
         return { true, ShipWalkThroughRejectReason::kEligible };
     }
 
+    enum class DoorUse : std::uint8_t
+    {
+        kActivate,    // the door has started opening
+        kHandleOpen,  // the game asks to move the player, sometimes without an opening animation
+        kCrossing     // the player has already walked or climbed through
+    };
+
+    enum class BayHoldResult : std::uint8_t
+    {
+        kNotApplicable,
+        kHeld,
+        kUncutInteriorWall
+    };
+
+    // Ordinary activation waits for HandleOpen. A solid wall needs the same immediate, closed-door
+    // passage whichever callback first sees it. An existing crossing must never start a second hold.
+    template <class TryHold, class ShutDoor>
+    [[nodiscard]] bool PrepareDoorTransition(DoorUse use, TryHold tryHold, ShutDoor shutDoor)
+    {
+        if (use == DoorUse::kCrossing) {
+            return true;
+        }
+        const auto hold = tryHold();
+        if (hold == BayHoldResult::kUncutInteriorWall) {
+            shutDoor();
+            return true;
+        }
+        return hold == BayHoldResult::kNotApplicable && use == DoorUse::kHandleOpen;
+    }
+
     enum class HorizontalBayHullKind : std::uint8_t
     {
         kNone = 0,

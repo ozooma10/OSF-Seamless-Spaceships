@@ -76,13 +76,6 @@ namespace OSF::Seamless
         // Takes over what the player has changed in the menu, once nothing is open that counts on it.
         void ApplyChosenSettings();
 
-        enum class BayHoldResult : std::uint8_t
-        {
-            kNotApplicable = 0,
-            kHeld,
-            kGoThroughNow
-        };
-
         // Horizontal bay walk-through & arrival Door B servicing (game thread only)
         [[nodiscard]] BayHoldResult TryEnterBayWalkThroughHold(
             RE::TESObjectREFR*      doorRef,
@@ -135,10 +128,9 @@ namespace OSF::Seamless
 
         // Core transition commit orchestrator
         bool HandlePositionPlayer(RE::PlayerCharacter* player, const REL::THook<bool(RE::PlayerCharacter*)>& original);
-        // What the game does once a door has opened for the player, but without its loading screen where that is possible.
-        // walkThroughCommit: they have walked through a bay that was held open, so it must not be held open again. The game
-        // did not call then, so a mod that hooked the door after this one is left out.
-        void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, bool walkThroughCommit);
+        // Only HandleOpen comes from the game's virtual call. Immediate passage and completed crossings
+        // call the captured predecessor directly, bypassing any hooks installed after ours.
+        void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, DoorUse use);
         // For a door that is no longer held open for the player to go through.
         void ShutHeldDoor(RE::TESObjectREFR* door, bool instant, bool playSfx);
 
