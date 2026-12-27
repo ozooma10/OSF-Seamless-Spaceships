@@ -1,0 +1,47 @@
+#pragma once
+
+#include "BayAirlockPolicy.h"
+#include "EngineBindings.h"
+
+#include <cstdint>
+#include <optional>
+
+// Uses the ramp of a walk-in landing bay as the outer door of an airlock wherever the air outside is unsafe. E on the bay
+// door raises the ramp first, and it comes down again once the bay door has shut. While the player is sealed in on their way
+// aboard they count as inside one of the game's own airlocks, so whatever goes by those works here as well.
+//
+// The controller opens and shuts the bay door. This only says when.
+namespace OSF::Seamless::BayAirlock
+{
+    // For any thread. The first two are about a door that has to wait for the ramp, or stands open while the ramp is up.
+    [[nodiscard]] bool Holds(std::uint32_t doorId);
+    [[nodiscard]] bool IsBusy();
+    [[nodiscard]] bool IsSealed();
+    [[nodiscard]] bool IsActive();  // until the ramp is down
+
+    // The rest is for the game thread, except the last two.
+    struct Passage
+    {
+        std::uint32_t doorId{ 0 };       // that the player uses
+        std::uint32_t otherDoorId{ 0 };  // behind it
+        std::uint32_t shipId{ 0 };
+        bool          isBoarding{ false };
+    };
+    // The ramp that can shut the bay now, if there is one.
+    [[nodiscard]] std::optional<Engine::BayRamp> FindRamp(RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
+    void                                         Start(const Passage& passage, const Engine::BayRamp& ramp);
+
+    struct Update
+    {
+        AirlockCycle::Action action{ AirlockCycle::Action::kNone };  // only what is left to do: kOpenDoor or kGiveUp
+        Passage              passage{};
+    };
+    [[nodiscard]] Update OnFrame(double nowMs, bool isBayInUse);
+
+    // Before a save, a load, or when the player leaves some other way. Puts the ramp down at once.
+    void Abort(const char* reason);
+    // A save from the middle of it can still have the player inside.
+    void OnLoaded();
+    // The world is going away, and nothing in it may be touched any more.
+    void Forget();
+}

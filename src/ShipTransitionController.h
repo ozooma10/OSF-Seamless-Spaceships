@@ -33,6 +33,10 @@ namespace OSF::Seamless
         // there is no floor behind its door.
         void ShutOpenBaysAtOnce(const char* reason);
 
+        // Raises the ramp of a bay before its door opens, if the player wants that and the air outside is unsafe. True when
+        // the press has been dealt with: the door opens once the ramp is up.
+        [[nodiscard]] bool UseAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
+
         // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B). Both
         // stand open from before until after it, because their leaves swing to different sides and a change would be seen.
         struct BayCrossing
@@ -84,6 +88,8 @@ namespace OSF::Seamless
             double                  nowMs);
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
+        void ServiceAirlock(double nowMs);
+        void ShutOpenDoorsAtOnce(const char* reason);  // without the ramp of an airlock
 
         // The far door of a bay that is held open, which the player sees through the near one
         struct FarDoor
@@ -131,6 +137,8 @@ namespace OSF::Seamless
         // Only HandleOpen comes from the game's virtual call. Immediate passage and completed crossings
         // call the captured predecessor directly, bypassing any hooks installed after ours.
         void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, DoorUse use);
+        // As soon as the player's use of a door starts to open it. False when it does not open.
+        bool HoldOpeningDoor(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
         // For a door that is no longer held open for the player to go through.
         void ShutHeldDoor(RE::TESObjectREFR* door, bool instant, bool playSfx);
 

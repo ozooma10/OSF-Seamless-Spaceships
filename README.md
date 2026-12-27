@@ -8,7 +8,19 @@ Within 12 m of your home ship's entrance, the mod checks your movement about ten
 
 If you reach a walk-in bay while the door is swinging toward you, the mod hides the moving door and turns off its collision once the cabin is ready. You still cross at the threshold. Stand back and the door swings open normally.
 
-Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. The ramp and docked ships keep their usual behavior.
+Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
+
+## Landing bays as airlocks
+
+`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door from being open together where the air outside is unsafe. It works on your own landed ship with the Taiyo Ship Bed 200 and Stroud Stability Pro bays.
+
+- Going in, use the bay door as usual. The ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
+- Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
+- Use the open door to shut it if you change your mind. The ramp then goes down.
+
+While the ramp is up on your way in, you count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open.
+
+The bay works as it does without the setting in a fight, on worlds with safe air and when somebody stands on the ramp. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
 
 ## Building
 

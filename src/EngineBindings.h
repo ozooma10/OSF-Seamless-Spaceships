@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BayAirlockPolicy.h"
 #include "DoorwayMath.h"
 #include "HatchLid.h"
 #include "HatchMath.h"
@@ -87,6 +88,10 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t AudioPlaySound = 73478;                      // RVA 0xF20430
         inline constexpr std::uint64_t AudioPlayParamsFreeVec = 37286;              // RVA 0x31A780
         inline constexpr std::uint64_t BSFixedStringRelease = 139340;               // RVA 0x28CAEA0
+
+        // The bay as an airlock
+        inline constexpr std::uint64_t RefSetOpenState = 47129;                     // RVA 0x5CC6A0
+        inline constexpr std::uint64_t ConditionIsTrue = 71422;                     // RVA 0xE466F0
 
         // Collision of doors and bay hulls
         inline constexpr std::uint64_t ExtraDataListGetHavokWorld = 44831;          // RVA 0x005105C0
@@ -516,6 +521,26 @@ namespace OSF::Seamless::Engine
         RE::TESObjectREFR* homeShip,
         RE::TESWorldSpace* ws,
         RE::TESObjectCELL* extraExtCell = nullptr);
+
+    // The bay as an airlock (EngineAirlockHelpers.cpp)
+    struct BayRamp
+    {
+        std::uint32_t refFormId;
+        BayRampSpec   spec;
+        bool          isInTheWay;  // somebody stands on it
+    };
+    [[nodiscard]] std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
+    [[nodiscard]] bool                   IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship);
+    // As when the activator uses the door or a script opens it, with sound, events and pathing. It needs an animation graph.
+    void                                 SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator = nullptr);
+    // Without the way there. The state follows with the next update of the ramp's animation.
+    void                                 SetRampAtOnce(RE::TESObjectREFR& ramp, bool open);
+    // What makes the game show the spacesuit, except that it does not ask whether that place is sealed.
+    [[nodiscard]] bool                   IsAirUnsafeAt(RE::TESObjectREFR& outdoorRef);
+    // The game keeps everyone who is inside an airlock in an alias of a quest, which gives them a keyword. That makes the
+    // air around them safe. A script does it, so it takes a few frames.
+    [[nodiscard]] bool                   IsInsideAirlock(RE::Actor& actor);
+    void                                 SetInsideAirlock(RE::Actor& actor, bool isInside);
 
     // Ladder hatches (EngineHatchHelpers.cpp). A collision without a name is that of the model's root. All of these are for
     // the game thread and return false when the ref has no 3D, or no such part.

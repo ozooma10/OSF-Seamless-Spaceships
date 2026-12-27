@@ -16,6 +16,7 @@ void TestConfigParsing()
         "bLandedShipTransitions = false\n"
         "bDockedShipTransitions = 0\n"
         "bHorizontalBayWalkThrough = 0\n"
+        "bBayAirlock = 1\n"
         "bLadderHatchClimb = 0\n"
         "bLadderHatchAutoClimb = 1\n"
         "bLadderHatchJumpPrompt = 0\n"
@@ -28,6 +29,7 @@ void TestConfigParsing()
     CHECK(!cfg.ship.landedEnabled);
     CHECK(!cfg.ship.dockedEnabled);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
+    CHECK(cfg.ship.bayAirlock);
     CHECK(!cfg.ship.ladderHatchClimb);
     CHECK(cfg.ship.ladderHatchAutoClimb);
     CHECK(!cfg.ship.ladderHatchJumpPrompt);
@@ -59,6 +61,8 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.landedEnabled == defaults.ship.landedEnabled);
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
+    CHECK(fromIni.ship.bayAirlock == defaults.ship.bayAirlock);
+    CHECK(!fromIni.ship.bayAirlock);
     CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
     CHECK(fromIni.ship.ladderHatchAutoClimb == defaults.ship.ladderHatchAutoClimb);
     CHECK(!fromIni.ship.ladderHatchAutoClimb);

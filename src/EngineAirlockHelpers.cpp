@@ -1,0 +1,163 @@
+#include "EngineBindings.h"
+
+#include <algorithm>
+#include <vector>
+
+namespace OSF::Seamless::Engine
+{
+    namespace
+    {
+        constexpr std::uint32_t kBreathableAir = 0x0023C7B8u;     // ENV_CND_InBreathableAtmosphere_Any
+        constexpr std::uint32_t kExtremePlanet = 0x00047878u;     // ENV_CND_OnExtremePlanet
+        constexpr std::uint32_t kHazardousWeather = 0x0011F38Bu;  // ENV_CND_InHazardousWeather
+        constexpr std::uint32_t kAirlockQuest = 0x00046617u;      // SQ_Airlock
+        constexpr std::uint32_t kInsideAirlock = 0x00046614u;     // ENV_Actor_InAirlockInterior
+
+        // Everything outdoors around a landed ship. The cells hold a read lock during the visit, so only look and take notes.
+        template <class Visit>
+        void VisitAroundShip(const RE::TESObjectREFR& center, float radius, RE::TESObjectREFR* ship, Visit visit)
+        {
+            auto* const cell = center.parentCell;
+            if (!cell || cell->IsInterior()) {
+                return;
+            }
+            const auto          pos = center.GetPosition();
+            const RE::NiPoint3A origin{ pos.x, pos.y, pos.z };
+            for (const auto* const nearbyCell : CollectLandedShipCells(ship, cell->cellWorldspace, cell)) {
+                nearbyCell->ForEachReferenceInRange(origin, radius, [&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+                    if (!ref->IsDisabled() && !ref->IsDeleted()) {
+                        visit(*ref);
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
+            }
+        }
+
+        // CommonLibSF only has the check of a single condition, without the rules for combining them.
+        [[nodiscard]] bool IsConditionTrue(std::uint32_t formId, RE::TESObjectREFR& subject)
+        {
+            using isTrue_t = bool (*)(const RE::TESCondition*, RE::ConditionCheckParams*);
+            static REL::Relocation<isTrue_t> isTrue{ REL::ID(IDs::ConditionIsTrue) };
+
+            const auto* const form = RE::TESForm::LookupByID<RE::BGSConditionForm>(formId);
+            if (!form) {
+                REX::ERROR("[Airlock] Condition 0x{:08X} is missing", formId);
+                return false;
+            }
+            RE::ConditionCheckParams params{};
+            params.actionRef.reset(&subject);
+            params.targetRef.reset(&subject);
+            params.scopeQuest = form->quest;
+            return isTrue(&form->conditions, &params);
+        }
+    }
+
+    std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship)
+    {
+        constexpr float kReachMeters = 12.0f;  // up to the far end of the ramp
+
+        const auto        doorBase = outsideDoor.GetBaseObject();
+        const auto* const spec = doorBase ? FindBayRampSpec(doorBase->GetFormID()) : nullptr;
+        if (!spec) {
+            return std::nullopt;
+        }
+
+        const Vec3        doorPos = ToVec3(outsideDoor.GetPosition());
+        std::uint32_t     rampId = 0u;
+        Vec3              rampPos{};
+        std::vector<Vec3> others;
+        VisitAroundShip(outsideDoor, kReachMeters, ship, [&](RE::TESObjectREFR& ref) {
+            const Vec3 pos = ToVec3(ref.GetPosition());
+            if (const auto* const actor = ref.As<RE::Actor>()) {
+                if (!actor->IsDead()) {
+                    others.push_back(pos);
+                }
+            } else if (const auto base = ref.GetBaseObject(); base && IsRampOfBay(*spec, base->GetFormID(), doorPos, pos)) {
+                rampId = ref.GetFormID();
+                rampPos = pos;
+            }
+        });
+        if (rampId == 0u) {
+            return std::nullopt;
+        }
+        const bool isInTheWay = std::ranges::any_of(others, [&](const Vec3& pos) { return IsOnBayRamp(*spec, doorPos, rampPos, pos); });
+        return BayRamp{ rampId, *spec, isInTheWay };
+    }
+
+    bool IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship)
+    {
+        constexpr float kInsideBayMeters = 8.0f;
+        bool            isNear = false;
+        VisitAroundShip(ref, kInsideBayMeters, ship, [&](RE::TESObjectREFR& other) {
+            const auto base = other.GetBaseObject();
+            isNear = isNear || (base && IsBayRamp(base->GetFormID()));
+        });
+        return isNear;
+    }
+
+    void SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator)
+    {
+        // Without a graph this one goes on to doors that have two models, which no ship has.
+        if (!HasDoorAnimGraph(&ref)) {
+            return;
+        }
+        using setOpenState_t = void (*)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool);
+        static REL::Relocation<setOpenState_t> setOpenState{ REL::ID(IDs::RefSetOpenState) };
+        setOpenState(&ref, activator, open);
+    }
+
+    void SetRampAtOnce(RE::TESObjectREFR& ramp, bool open)
+    {
+        // What the game sends to every part of a ship that takes off or lands. Its usual events for doors do nothing here.
+        static const RE::BSFixedString kLanded{ "Landed" };
+        static const RE::BSFixedString kFlying{ "Flying" };
+        ramp.NotifyAnimationGraphImpl(open ? kLanded : kFlying, false);
+        if (open) {
+            // SetOpenState may have cleared it, and a save has to have the ramp down.
+            using setFlag_t = void (*)(RE::TESObjectREFR*, std::uint32_t);
+            static REL::Relocation<setFlag_t> setFlag{ REL::ID(IDs::DoorSetOpenStateFlag) };
+            setFlag(&ramp, 4u);
+        }
+    }
+
+    bool IsAirUnsafeAt(RE::TESObjectREFR& outdoorRef)
+    {
+        return !IsConditionTrue(kBreathableAir, outdoorRef) || IsConditionTrue(kExtremePlanet, outdoorRef) ||
+               IsConditionTrue(kHazardousWeather, outdoorRef);
+    }
+
+    bool IsInsideAirlock(RE::Actor& actor)
+    {
+        auto* const keyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kInsideAirlock);
+        return keyword && actor.HasKeyword(keyword);
+    }
+
+    void SetInsideAirlock(RE::Actor& actor, bool isInside)
+    {
+        auto* const       quest = RE::TESForm::LookupByID<RE::TESQuest>(kAirlockQuest);
+        auto* const       game = RE::GameVM::GetSingleton();
+        auto* const       vm = game ? game->GetVM() : nullptr;
+        if (!quest || !vm) {
+            return;
+        }
+        const auto& handles = vm->GetObjectHandlePolicy();
+        const auto  handle = handles.GetHandleForObject(static_cast<std::uint32_t>(quest->GetFormType()), quest);
+        RE::BSTSmartPointer<RE::BSScript::Object> script;
+        if (handle == handles.EmptyHandle() ||
+            !vm->FindBoundObject(handle, "SQ_Airlock_QuestScript", false, script, true) || !script) {
+            REX::WARN("[Airlock] The game's airlock quest has no script, so nobody counts as inside");
+            return;
+        }
+        const bool isSent = vm->DispatchMethodCall(script, "SetActorInside",
+            [target = &actor, isInside](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+                args.resize(2);
+                RE::BSScript::PackVariable(args[0], target);
+                RE::BSScript::PackVariable(args[1], isInside);
+                return true;
+            },
+            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        if (!isSent) {
+            REX::WARN("[Airlock] The game refused to set 0x{:08X} inside={}", actor.GetFormID(), isInside);
+        }
+    }
+}
