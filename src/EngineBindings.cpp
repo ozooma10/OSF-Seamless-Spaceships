@@ -35,6 +35,12 @@ namespace OSF::Seamless::Engine
             return freq.QuadPart > 0 ? (1000.0 / static_cast<double>(freq.QuadPart)) : 0.0;
         }
 
+        // How many frames the queued tasks still wait. CommonLibSF has no name for it yet.
+        [[nodiscard]] std::uint32_t& GetQueuedTaskDelay(RE::BGSSaveLoadManager& manager) noexcept
+        {
+            return reinterpret_cast<std::uint32_t&>(manager.pad054);
+        }
+
         // The third-person state or one that comes after it, while the camera is in one of them.
         [[nodiscard]] RE::ThirdPersonState* ResolveActiveThirdPersonState() noexcept
         {
@@ -346,7 +352,12 @@ namespace OSF::Seamless::Engine
         if (!IsSaveLoadManagerAutosavePending()) {
             return false;
         }
-        RE::BGSSaveLoadManager::GetSingleton()->queuedTasks.reset(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
+        auto& manager = *RE::BGSSaveLoadManager::GetSingleton();
+        manager.queuedTasks.reset(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
+        // The game counts the frames down only while a task is queued, and greys out Load in the pause menu until they are over.
+        if (!manager.queuedTasks) {
+            GetQueuedTaskDelay(manager) = 0u;
+        }
         return true;
     }
 
@@ -356,8 +367,7 @@ namespace OSF::Seamless::Engine
         if (!manager) {
             return false;
         }
-        // How many frames the queued tasks still wait. CommonLibSF has no name for it yet.
-        auto& delay = reinterpret_cast<std::uint32_t&>(manager->pad054);
+        auto& delay = GetQueuedTaskDelay(*manager);
         delay = (std::max)(delay, delayFrames);
         manager->queuedTasks.set(RE::BGSSaveLoadManager::QueuedTask::kAutoSave);
         return true;
