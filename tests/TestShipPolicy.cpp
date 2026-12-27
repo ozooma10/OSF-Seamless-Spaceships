@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 using namespace OSF::Seamless;
 using OSF::Seamless::Tests::Near;
@@ -80,58 +81,73 @@ void TestLandedShipEligibility()
         CHECK(res.reason == ShipRejectReason::kEligible);
     }
 
-    // Config toggles
+    // Each of these alone keeps the player from crossing without a loading screen, by the ways it applies to
+    using enum ShipTransitionDirection;
+    struct Refusal
     {
-        auto disabledCfg = cfg;
-        disabledCfg.landedEnabled = false;
-        CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor), disabledCfg).reason == ShipRejectReason::kDisabled);
-        CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(ShipTransitionDirection::kExitCockpit), disabledCfg).reason == ShipRejectReason::kDisabled);
-    }
+        void (*change)(LandedShipProbe&);
+        ShipRejectReason                     reason;
+        std::vector<ShipTransitionDirection> ways{ kBoardDoor, kBoardCockpit, kExitDoor, kExitCockpit };
+    };
+    const std::vector<ShipTransitionDirection> doors{ kBoardDoor, kExitDoor };
+    const std::vector<ShipTransitionDirection> waysIn{ kBoardDoor, kBoardCockpit };
+    const std::vector<ShipTransitionDirection> waysOut{ kExitDoor, kExitCockpit };
+    const Refusal                              refusals[]{
+        { [](auto& p) { p.spaceshipEditorOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.loadingMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.faderMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.dialogueMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.loadingScreenActive = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.playerInSpaceCombat = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
+        { [](auto& p) { p.playerDead = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
+        { [](auto& p) { p.playerInDialogue = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat, doors },
+        { [](auto& p) { p.doorLocked = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
+        { [](auto& p) { p.hasTransitionCell = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
+        { [](auto& p) { p.hasNativeNoFade = true; }, ShipRejectReason::kDoorLockedOrFlagged, doors },
+        { [](auto& p) { p.playerInExterior = false; }, ShipRejectReason::kInvalidCellKind, waysIn },
+        { [](auto& p) { p.destIsSpaceshipInterior = false; }, ShipRejectReason::kInvalidCellKind, waysIn },
+        { [](auto& p) { p.hasTargetFurnHandle = false; }, ShipRejectReason::kInvalidCellKind, { kBoardCockpit } },
+        { [](auto& p) { p.playerInSpaceshipInterior = false; }, ShipRejectReason::kInvalidCellKind, waysOut },
+        { [](auto& p) { p.linkedDoorInSpaceshipExterior = false; }, ShipRejectReason::kInvalidCellKind, { kExitDoor } },
+        { [](auto& p) { p.shipRefValid = false; }, ShipRejectReason::kShipInvalidOrDisabled },
+        { [](auto& p) { p.shipDisabledOrDeleted = true; }, ShipRejectReason::kShipInvalidOrDisabled },
+        { [](auto& p) { p.shipHas3D = false; }, ShipRejectReason::kShipInvalidOrDisabled },
+        { [](auto& p) { p.shipInSpace = true; }, ShipRejectReason::kShipInSpace },
+        { [](auto& p) { p.shipDocked = true; }, ShipRejectReason::kShipDocked },
+        { [](auto& p) { p.shipIsLanded = false; }, ShipRejectReason::kShipNotLanded },
+        { [](auto& p) { p.shipIsInExterior = false; }, ShipRejectReason::kShipNotInExterior },
+        { [](auto& p) { p.shipParentCellExteriorAttached = false; }, ShipRejectReason::kExteriorNotAlive },
+        { [](auto& p) { p.tesWorldSpaceFormId = 0x00099999u; }, ShipRejectReason::kExteriorNotAlive },
+        { [](auto& p) { p.shipWorldSpaceFormId = p.tesWorldSpaceFormId = 0u; }, ShipRejectReason::kExteriorNotAlive },
+        { [](auto& p) { p.destGridCellAttached = false; }, ShipRejectReason::kDestGridNotAttached, waysOut },
+        { [](auto& p) { p.tesExteriorCenterMatches = false; }, ShipRejectReason::kDestGridNotAttached, waysOut },
+    };
+    for (const auto way : { kBoardDoor, kBoardCockpit, kExitDoor, kExitCockpit }) {
+        for (const auto& refusal : refusals) {
+            auto p = MakeValidLandedProbe(way);
+            refusal.change(p);
+            const bool applies = std::ranges::contains(refusal.ways, way);
+            CHECK(EvaluateLandedShipEligibility(p, cfg).reason == (applies ? refusal.reason : ShipRejectReason::kEligible));
+        }
+        auto off = cfg;
+        off.landedEnabled = false;
+        CHECK(EvaluateLandedShipEligibility(MakeValidLandedProbe(way), off).reason == ShipRejectReason::kDisabled);
 
-    // Blocking UI, space combat, conversation, locks, homeShipOnly, space/docked/landed, worldspace/grid checks
-    {
-        auto p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.spaceshipEditorOpen = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kBlockingUiOpen);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.playerInSpaceCombat = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.playerInDialogue = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.doorLocked = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kDoorLockedOrFlagged);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
+        // Somebody else's ship, which only the setting for it rules out
+        auto homeOnly = cfg;
+        homeOnly.homeShipOnly = true;
+        auto p = MakeValidLandedProbe(way);
+        CHECK(EvaluateLandedShipEligibility(p, homeOnly).eligible);
         p.shipIsPlayerHomeShip = false;
         CHECK(EvaluateLandedShipEligibility(p, cfg).eligible);
-        auto homeOnlyCfg = cfg;
-        homeOnlyCfg.homeShipOnly = true;
-        CHECK(EvaluateLandedShipEligibility(p, homeOnlyCfg).reason == ShipRejectReason::kNotOwnedHomeShip);
+        CHECK(EvaluateLandedShipEligibility(p, homeOnly).reason == ShipRejectReason::kNotOwnedHomeShip);
+    }
 
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.shipInSpace = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kShipInSpace);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.shipDocked = true;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kShipDocked);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kBoardDoor);
-        p.shipIsLanded = false;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kShipNotLanded);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kExitDoor);
-        p.tesWorldSpaceFormId = 0x00099999u;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kExteriorNotAlive);
-
-        p = MakeValidLandedProbe(ShipTransitionDirection::kExitDoor);
-        p.destGridCellAttached = false;
-        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kDestGridNotAttached);
+    // Neither no way at all nor that of a docked ship
+    for (const auto way : { kNone, kDockedBoardDoor, kDockedReturnCockpit }) {
+        auto p = MakeValidLandedProbe(kBoardDoor);
+        p.direction = way;
+        CHECK(EvaluateLandedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
     }
 }
 
@@ -152,26 +168,52 @@ void TestDockedShipEligibility()
         CHECK(res.reason == ShipRejectReason::kEligible);
     }
 
-    // Space combat, landed, not in space, not loaded, no pilot seat
+    // Each of these alone leaves the player to the game and its loading screen, by the ways it applies to
+    struct Refusal
     {
-        auto p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.playerInSpaceCombat = true;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kPlayerBusyOrSpaceCombat);
+        void (*change)(DockedShipProbe&);
+        ShipRejectReason                     reason;
+        std::vector<ShipTransitionDirection> ways{ kDockedBoardDoor, kDockedBoardCockpit, kDockedReturnDoor, kDockedReturnCockpit };
+    };
+    // Into the pilot seat of the own ship is the only way that no door leads.
+    const std::vector<ShipTransitionDirection> byDoor{ kDockedBoardDoor, kDockedBoardCockpit, kDockedReturnDoor };
+    const Refusal                              refusals[]{
+        { [](auto& p) { p.spaceshipEditorOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.loadingMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.faderMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.dialogueMenuOpen = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.loadingScreenActive = true; }, ShipRejectReason::kBlockingUiOpen },
+        { [](auto& p) { p.playerInSpaceCombat = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
+        { [](auto& p) { p.playerDead = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
+        { [](auto& p) { p.playerInDialogue = true; }, ShipRejectReason::kPlayerBusyOrSpaceCombat },
+        { [](auto& p) { p.doorLocked = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
+        { [](auto& p) { p.hasTransitionCell = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
+        { [](auto& p) { p.hasNativeNoFade = true; }, ShipRejectReason::kDoorLockedOrFlagged, byDoor },
+        { [](auto& p) { p.hasTargetFurnHandle = false; }, ShipRejectReason::kInvalidCellKind, { kDockedReturnCockpit } },
+        // An interior that the game unloads space for
+        { [](auto& p) { p.sourceIsSpaceshipInterior = false; }, ShipRejectReason::kInvalidCellKind },
+        { [](auto& p) { p.destIsSpaceshipInterior = false; }, ShipRejectReason::kInvalidCellKind },
+        { [](auto& p) { p.shipDisabledOrDeleted = true; }, ShipRejectReason::kShipInvalidOrDisabled },
+        { [](auto& p) { p.shipHas3D = false; }, ShipRejectReason::kShipInvalidOrDisabled },
+        { [](auto& p) { p.shipLanded = true; }, ShipRejectReason::kShipLanded },
+        { [](auto& p) { p.shipInSpace = false; }, ShipRejectReason::kShipNotInSpace },
+    };
+    for (const auto way : { kDockedBoardDoor, kDockedBoardCockpit, kDockedReturnDoor, kDockedReturnCockpit }) {
+        for (const auto& refusal : refusals) {
+            auto p = MakeValidDockedProbe(way);
+            refusal.change(p);
+            const bool applies = std::ranges::contains(refusal.ways, way);
+            CHECK(EvaluateDockedShipEligibility(p, cfg).reason == (applies ? refusal.reason : ShipRejectReason::kEligible));
+        }
+        auto off = cfg;
+        off.dockedEnabled = false;
+        CHECK(EvaluateDockedShipEligibility(MakeValidDockedProbe(way), off).reason == ShipRejectReason::kDisabled);
+    }
 
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.shipLanded = true;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipLanded);
-
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.shipInSpace = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipNotInSpace);
-
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedBoardDoor);
-        p.shipHas3D = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kShipInvalidOrDisabled);
-
-        p = MakeValidDockedProbe(ShipTransitionDirection::kDockedReturnCockpit);
-        p.hasTargetFurnHandle = false;
+    // Neither no way at all nor that of a landed ship
+    for (const auto way : { kNone, kBoardDoor, kExitCockpit }) {
+        auto p = MakeValidDockedProbe(kDockedBoardDoor);
+        p.direction = way;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
     }
 
@@ -192,18 +234,6 @@ void TestDockedShipEligibility()
         p.sourceDockedToFormId = kOtherShip;
         p.destDockedToFormId = kOtherShip;
         CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kDockedPartnerMismatch);
-    }
-
-    // Into and out of an interior that the game unloads space for, at the airlock and in the cockpit
-    for (auto dir : { ShipTransitionDirection::kDockedBoardDoor, ShipTransitionDirection::kDockedBoardCockpit,
-                      ShipTransitionDirection::kDockedReturnDoor, ShipTransitionDirection::kDockedReturnCockpit }) {
-        auto p = MakeValidDockedProbe(dir);
-        p.destIsSpaceshipInterior = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
-
-        p = MakeValidDockedProbe(dir);
-        p.sourceIsSpaceshipInterior = false;
-        CHECK(EvaluateDockedShipEligibility(p, cfg).reason == ShipRejectReason::kInvalidCellKind);
     }
 
     // A side that belongs to no ship
