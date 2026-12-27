@@ -6,7 +6,6 @@
 
 #include <array>
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -33,14 +32,6 @@ namespace OSF::Seamless::LightingBlend
         ColorGrade          g_shownGrade;
         Look                g_oldLook;  // what the blend started from
         ColorGrade          g_oldGrade;
-
-        struct SkyLight
-        {
-            std::optional<MainLight> shown;  // in the last picture
-            std::optional<MainLight> old;    // what the blend started from
-            MainLight                game;   // what the game last asked for
-        };
-        std::array<SkyLight, 2> g_skyLights;  // sun and moon
 
         std::optional<Clock::time_point> g_firstPicture;  // of the new place
         float                            g_share{ 1.0f };  // of the new look in this picture
@@ -72,48 +63,12 @@ namespace OSF::Seamless::LightingBlend
             }
         }
 
-        // The game sets both lights anew in every frame, before it gets to the look, so nothing has to be put back.
-        void ShowSkyLight(SkyLight& state, Engine::SkyLightView* skyLight, bool isBlending)
-        {
-            auto* const light = skyLight ? skyLight->light : nullptr;
-            if (!light) {
-                state = {};
-                return;
-            }
-            const MainLight found{ std::bit_cast<std::array<float, 12>>(light->local.rotate), light->color, light->dimmer };
-            // While the game is paused it may leave the lights alone, and then this is what the last picture put there.
-            if (found != state.shown) {
-                state.game = found;
-            }
-            state.shown = found;
-            if (!isBlending || !state.old) {
-                return;
-            }
-
-            static const REL::Relocation<void(Engine::SkyLightView*, float, bool)> setDimmer{ REL::ID(Engine::IDs::SetSkyLightDimmer) };
-            state.shown = HandOverLight(*state.old, state.game, g_share);
-            light->local.rotate = std::bit_cast<RE::NiMatrix3>(state.shown->rotation);
-            light->color = state.shown->color;
-            setDimmer(skyLight, state.shown->dimmer, true);  // true also sends the light to the renderer
-        }
-
-        void ShowSkyLights(bool isBlending)
-        {
-            const auto* const tes = RE::TES::GetSingleton();
-            auto* const       sky = tes ? tes->sky : nullptr;
-            auto* const       sun = sky ? static_cast<Engine::SkyLightView*>(sky->unk148) : nullptr;
-            auto* const       moon = sky ? *reinterpret_cast<Engine::SkyLightView**>(sky->pad150) : nullptr;
-            ShowSkyLight(g_skyLights[0], sun, isBlending);
-            ShowSkyLight(g_skyLights[1], moon, isBlending);
-        }
-
         // The last step before the look goes to the renderer. Weather and screen effects are already in it.
         struct FinishedLook
         {
             static void Modified(void* sceneLighting, Look* look)
             {
-                const bool isBlending = g_blending;
-                if (isBlending) {
+                if (g_blending) {
                     AdvanceBlend();
                     if (g_share < 1.0f) {
                         static const REL::Relocation<void(Look*, const Look*, const Look*, float)> blend{
@@ -123,7 +78,6 @@ namespace OSF::Seamless::LightingBlend
                         blend(look, &g_oldLook, &newLook, g_share);
                     }
                 }
-                ShowSkyLights(isBlending);
                 g_shownLook = *look;
                 Original(sceneLighting, look);
             }
@@ -167,9 +121,6 @@ namespace OSF::Seamless::LightingBlend
         }
         g_oldLook = *g_shownLook;
         Keep(g_oldGrade, g_shownGrade);
-        for (auto& light : g_skyLights) {
-            light.old = light.shown;
-        }
         g_firstPicture.reset();
         g_share = 0.0f;
         g_pictures = 0u;

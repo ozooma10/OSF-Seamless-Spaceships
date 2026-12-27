@@ -6,7 +6,6 @@
 #include "HatchPolicy.h"
 #include "ShipPolicy.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -57,7 +56,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t PushSceneLighting = 127249;                  // RVA 0x2431680
         inline constexpr std::uint64_t BlendImageSpaces = 127271;                   // RVA 0x2433D50
         inline constexpr std::uint64_t AssignColorGradeTables = 127265;             // RVA 0x2433360
-        inline constexpr std::uint64_t SetSkyLightDimmer = 69428;                   // RVA 0xD7C1E0
 
         // Transition pipeline & empty-frame CreationRenderer pump
         inline constexpr std::uint64_t DoorTeleport = 61403;                        // RVA 0xA8F9D0
@@ -267,28 +265,6 @@ namespace OSF::Seamless::Engine
         std::uint8_t*        faderFlag;  // 10 [rbp+0x9C8]
     };
     static_assert(sizeof(ForceLoadingScreenCtx) == 0x18);
-
-    // A light of the scene (BSLight). SetSkyLightDimmer (ID 69428) passes these values on to the renderer.
-    struct SceneLightView
-    {
-        std::byte            unk000[0x40];           // 000
-        RE::NiTransform      local;                  // 040
-        std::byte            unk080[0x18C - 0x80];   // 080
-        std::array<float, 3> color;                  // 18C
-        float                unk198;                 // 198
-        float                dimmer;                 // 19C
-    };
-    static_assert(offsetof(SceneLightView, local) == 0x40);
-    static_assert(offsetof(SceneLightView, color) == 0x18C);
-    static_assert(offsetof(SceneLightView, dimmer) == 0x19C);
-
-    // The sun or the moon, in RE::Sky at 148 and 150. Interiors use the same two for their main light.
-    struct SkyLightView
-    {
-        std::byte       unk00[0x78];  // 00
-        SceneLightView* light;        // 78
-    };
-    static_assert(offsetof(SkyLightView, light) == 0x78);
 
     // What the crosshair is on. CrosshairPickData_Pick (ID 82620) writes it, and ID 82616 reads it.
     struct CrosshairPickView

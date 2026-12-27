@@ -1128,35 +1128,6 @@ namespace OSF::Seamless
         return t * t * (3.0f - 2.0f * t);
     }
 
-    // The main light of a place, which has no position: the sun, the moon, or the light a ship's cabin has instead.
-    struct MainLight
-    {
-        std::array<float, 12> rotation{};
-        std::array<float, 3>  color{};
-        float                 dimmer{ 0.0f };
-
-        [[nodiscard]] bool operator==(const MainLight&) const = default;
-    };
-
-    // One light cannot shine from two directions, and turning it would sweep its shadows through the picture. So the old one
-    // goes out where it is before the new one comes up. Two that shine the same way just change color.
-    [[nodiscard]] constexpr MainLight HandOverLight(const MainLight& from, const MainLight& to, float shareOfTo) noexcept
-    {
-        constexpr float kSameRotation = 0.01f;
-        const bool      shinesTheSameWay = std::ranges::equal(from.rotation, to.rotation,
-            [](float a, float b) { return a - b < kSameRotation && b - a < kSameRotation; });
-        if (!shinesTheSameWay) {
-            MainLight light = shareOfTo < 0.5f ? from : to;
-            light.dimmer *= shareOfTo < 0.5f ? 1.0f - 2.0f * shareOfTo : 2.0f * shareOfTo - 1.0f;
-            return light;
-        }
-        const auto mix = [shareOfTo](float a, float b) { return a * (1.0f - shareOfTo) + b * shareOfTo; };
-        MainLight  light = to;
-        std::ranges::transform(from.color, to.color, light.color.begin(), mix);
-        light.dimmer = mix(from.dimmer, to.dimmer);
-        return light;
-    }
-
     // The color grading tables the renderer mixes by weight, laid out like the game's. Every place needs a loaded table,
     // also the ones without weight, or the game leaves the whole change out.
     struct ColorGrade
