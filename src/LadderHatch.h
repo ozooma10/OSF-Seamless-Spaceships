@@ -1,19 +1,23 @@
 #pragma once
 
+#include "HatchPolicy.h"
+
 #include <cstdint>
 #include <optional>
 
-// The ladder hatches of a landed ship's bay. E opens both lids and has the player climb the ladder between them with the
-// game's own climb (LadderClimb), and the player carries on from where they are when the cells change. What fills the shaft
-// is out of the way for as long as the hatch is open (HatchChanges). Whenever something here does not work out, the player
-// goes straight to the other side, as they do in the game itself. They can also ask for that (HatchPrompt).
+// The ladder hatches of a landed ship's bay. E opens both lids (and climbs right away when auto-climb is on); once open,
+// the player can boost or drop through, or press E again to climb the ladder with the game's own climb (LadderClimb), and
+// carries on from where they are when the cells change. What fills the shaft is out of the way for as long as the hatch is
+// open (HatchChanges). Whenever something here does not work out, the player goes straight to the other side, as they do in
+// the game itself. They can also ask for that while the hatch is closed (HatchPrompt).
 namespace OSF::Seamless::LadderHatch
 {
     [[nodiscard]] bool AreHooksInstalled();
 
-    // For any thread: whether that door is one of the two while they are open, and whether somebody else can use it then.
-    [[nodiscard]] bool Holds(std::uint32_t doorId);
-    [[nodiscard]] bool CanOthersPass(std::uint32_t doorId, const RE::TESObjectREFR& other);
+    // For any thread: the state of that door while it is open or moving, whether it is held, and whether somebody else can use it.
+    [[nodiscard]] HatchOpenState StateOf(std::uint32_t doorId);
+    [[nodiscard]] bool           Holds(std::uint32_t doorId);
+    [[nodiscard]] bool           CanOthersPass(std::uint32_t doorId, const RE::TESObjectREFR& other);
 
     // For any thread too: the open hatch on the player's side, and whether they look at its ladder.
     struct LookedAtHatch

@@ -43,11 +43,43 @@ namespace OSF::Seamless
         return isPluginEnabled && cfg.landedEnabled && cfg.ladderHatchClimb && IsLandingHatch(baseFormId);
     }
 
-    // Whether the hatch's prompt also offers to skip the climb.
-    [[nodiscard]] constexpr bool HasJumpPrompt(
-        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg) noexcept
+    enum class HatchOpenState : std::uint8_t
     {
-        return cfg.ladderHatchJumpPrompt && HasHatchClimb(baseFormId, isPluginEnabled, cfg);
+        kClosed = 0,
+        kOpening,
+        kOpen,
+        kShutting
+    };
+
+    struct HatchPromptState
+    {
+        const char* activateLabel{ nullptr };  // null leaves the game's own Board/Exit text
+        bool        showJumpPrompt{ false };
+    };
+
+    // What an eligible, unbarred landing hatch shows outside combat.
+    [[nodiscard]] constexpr HatchPromptState EvaluateHatchPrompt(
+        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg, HatchOpenState state) noexcept
+    {
+        if (!HasHatchClimb(baseFormId, isPluginEnabled, cfg)) {
+            return {};
+        }
+        switch (state) {
+        case HatchOpenState::kClosed:
+            return {
+                .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",
+                .showJumpPrompt = cfg.ladderHatchJumpPrompt
+            };
+        case HatchOpenState::kOpening:
+        case HatchOpenState::kOpen:
+            return { .activateLabel = "Climb", .showJumpPrompt = false };
+        case HatchOpenState::kShutting:
+            return {
+                .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",
+                .showJumpPrompt = false
+            };
+        }
+        return {};
     }
 
     // The plugs below a ship's rooms (SMOD_Plug_*_Bottom). The game leaves the one above the bay's opening in place.

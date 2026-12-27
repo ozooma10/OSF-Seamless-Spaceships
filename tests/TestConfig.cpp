@@ -17,6 +17,7 @@ void TestConfigParsing()
         "bDockedShipTransitions = 0\n"
         "bHorizontalBayWalkThrough = 0\n"
         "bLadderHatchClimb = 0\n"
+        "bLadderHatchAutoClimb = 1\n"
         "bLadderHatchJumpPrompt = 0\n"
     };
 
@@ -28,15 +29,17 @@ void TestConfigParsing()
     CHECK(!cfg.ship.dockedEnabled);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
     CHECK(!cfg.ship.ladderHatchClimb);
+    CHECK(cfg.ship.ladderHatchAutoClimb);
     CHECK(!cfg.ship.ladderHatchJumpPrompt);
 
     // Anything that is not a yes or no leaves the default
     {
-        std::istringstream bad{ "bEnabled = maybe\nbLadderHatchClimb = 2\n" };
+        std::istringstream bad{ "bEnabled = maybe\nbLadderHatchClimb = 2\nbLadderHatchAutoClimb = maybe\n" };
         RuntimeConfig      badCfg{};
         ParseConfigStream(bad, badCfg);
         CHECK(badCfg.enabled);
         CHECK(badCfg.ship.ladderHatchClimb);
+        CHECK(!badCfg.ship.ladderHatchAutoClimb);
     }
 }
 
@@ -57,5 +60,7 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
     CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
+    CHECK(fromIni.ship.ladderHatchAutoClimb == defaults.ship.ladderHatchAutoClimb);
+    CHECK(!fromIni.ship.ladderHatchAutoClimb);
     CHECK(fromIni.ship.ladderHatchJumpPrompt == defaults.ship.ladderHatchJumpPrompt);
 }

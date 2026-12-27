@@ -88,14 +88,15 @@ void TestOpenHatch()
 {
     const auto shaft = MakeShaft();
 
-    // It never shuts on the player. Inside it does once they are 2 m away, and outside it stays open near the ship.
+    // It never shuts on the player. Inside it stays open within arm's reach and shuts past 3 m; outside it stays open near the ship.
     for (const bool isInside : { false, true }) {
         CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.05f, 0.0f, 0.0f), isInside));
         CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 0.0f, 0.0f, -3.0f), isInside));
         CHECK(!ShouldShutHatch(shaft, Vec3{ NAN, 0.0f, 0.0f }, isInside));
         CHECK(!ShouldShutHatch(shaft, At(shaft, isInside, 1.5f, 0.0f, 0.0f), isInside));
     }
-    CHECK(ShouldShutHatch(shaft, At(shaft, true, 2.1f, 0.0f, 0.0f), true));
+    CHECK(!ShouldShutHatch(shaft, At(shaft, true, 2.5f, 0.0f, 0.0f), true));
+    CHECK(ShouldShutHatch(shaft, At(shaft, true, 3.1f, 0.0f, 0.0f), true));
     CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false));
     CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false));
 

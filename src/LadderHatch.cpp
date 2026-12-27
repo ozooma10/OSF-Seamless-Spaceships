@@ -1,5 +1,6 @@
 #include "LadderHatch.h"
 
+#include "Config.h"
 #include "EngineBindings.h"
 #include "HatchChanges.h"
 #include "HatchPrompt.h"
@@ -28,13 +29,6 @@ namespace OSF::Seamless::LadderHatch
     {
         using Until = HatchChanges::Until;
 
-        enum class State : std::uint8_t
-        {
-            kOpening,  // from inside, where the player waits until the lid is out of the way
-            kOpen,
-            kShutting
-        };
-
         struct Lid
         {
             HatchLidMotion motion{};
@@ -55,13 +49,14 @@ namespace OSF::Seamless::LadderHatch
             std::uint32_t     shipFormId{ 0u };
             std::uint32_t     worldSpaceFormId{ 0u };  // outside. 0 when it is not known
 
-            State       state{ State::kOpening };
-            bool        isPlayerInside{ false };
-            bool        isCrossing{ false };       // the cells are about to change
-            bool        ownsInterior{ false };     // the player is outside, and the inside is only loaded for the hatch
-            bool        staysLoaded{ false };      // the inside, once the hatch has shut
-            bool        hasLetGo{ false };         // of the ladder, on the way up
-            const char* shutReason{ "" };
+            HatchOpenState state{ HatchOpenState::kOpening };
+            bool           isPlayerInside{ false };
+            bool           climbWhenOpen{ false };  // from inside, start climbing once the lid clears
+            bool           isCrossing{ false };     // the cells are about to change
+            bool           ownsInterior{ false };   // the player is outside, and the inside is only loaded for the hatch
+            bool           staysLoaded{ false };    // the inside, once the hatch has shut
+            bool           hasLetGo{ false };       // of the ladder, on the way up
+            const char*    shutReason{ "" };
 
             Lid               outsideLid{};
             Lid               insideLid{};
@@ -87,7 +82,10 @@ namespace OSF::Seamless::LadderHatch
         {
             Engine::HatchPair pair{};
             HatchShaft        shaft{};
-            bool              isReady{ false };  // to be climbed
+            HatchOpenState    state{ HatchOpenState::kClosed };
+            bool              isCrossing{ false };
+
+            [[nodiscard]] bool IsReady() const noexcept { return state == HatchOpenState::kOpen && !isCrossing; }
         };
         std::mutex                g_viewMutex;
         std::optional<SharedView> g_view;
@@ -105,13 +103,13 @@ namespace OSF::Seamless::LadderHatch
         {
             std::optional<SharedView> view;
             if (g_hatch) {
-                view = SharedView{ g_hatch->pair, g_hatch->shaft, g_hatch->state == State::kOpen && !g_hatch->isCrossing };
+                view = SharedView{ g_hatch->pair, g_hatch->shaft, g_hatch->state, g_hatch->isCrossing };
             }
             std::scoped_lock lock{ g_viewMutex };
             g_view = view;
         }
 
-        void Enter(State state)
+        void Enter(HatchOpenState state)
         {
             g_hatch->state = state;
             ShareView();
@@ -229,7 +227,8 @@ namespace OSF::Seamless::LadderHatch
 
             hatch.shutReason = reason;
             hatch.staysLoaded = staysLoaded;
-            Enter(State::kShutting);
+            hatch.climbWhenOpen = false;
+            Enter(HatchOpenState::kShutting);
         }
 
         // Shuts at once, and gives the inside back if it was only loaded for the hatch.
@@ -287,7 +286,7 @@ namespace OSF::Seamless::LadderHatch
             changes.AddParts(*hatch, g_hatch->shaft.height);
             Engine::RaiseLadderTop(hatch, g_hatch->insideLid.motion.OpenShare());
             HidePlates(*hatch, kInsideHatchParts);
-            if (g_hatch->state == State::kOpening) {
+            if (g_hatch->state == HatchOpenState::kOpening) {
                 return;  // the player may be standing on the lid
             }
             g_hatch->isInsideClear = changes.KeepLidForOthers(*hatch, collision, player) || changes.MoveLidAside(*hatch, collision);
@@ -475,13 +474,19 @@ namespace OSF::Seamless::LadderHatch
             CarryOn(player, false, top);
         }
 
-        // Upwards, the climb takes longer than the lids do.
-        void OpenAndClimb()
+        // Opens both lids, and starts the climb right away when asked. Upwards, the climb takes longer than the lids do.
+        void StartHatch(bool climb)
         {
+            auto& hatch = *g_hatch;
             OpenLids();
-            Enter(g_hatch->isPlayerInside ? State::kOpening : State::kOpen);
-            if (!g_hatch->isPlayerInside) {
-                LadderClimb::Request(g_hatch->pair.outsideFormId, BuildBayLadder(g_hatch->shaft.height));
+            hatch.climbWhenOpen = climb;
+            if (hatch.isPlayerInside) {
+                Enter(HatchOpenState::kOpening);
+            } else {
+                Enter(HatchOpenState::kOpen);
+                if (climb) {
+                    LadderClimb::Request(hatch.pair.outsideFormId, BuildBayLadder(hatch.shaft.height));
+                }
             }
         }
 
@@ -599,17 +604,18 @@ namespace OSF::Seamless::LadderHatch
             }
             g_isCellGone.store(false);
             g_hatch = std::move(hatch);
-            REX::DEBUG("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f}",
+            const bool autoClimb = ConfigManager::GetSingleton().Get().ship.ladderHatchAutoClimb;
+            REX::DEBUG("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f} autoClimb={}",
                 g_hatch->isPlayerInside ? "inside" : "outside", g_hatch->pair.outsideFormId, g_hatch->pair.insideFormId,
-                g_hatch->shipFormId, g_hatch->shaft.height);
-            OpenAndClimb();
+                g_hatch->shipFormId, g_hatch->shaft.height, autoClimb);
+            StartHatch(autoClimb);
             return true;
         }
 
         [[nodiscard]] bool UseAgain(RE::PlayerCharacter& player, bool isClimbSkipped)
         {
             auto& hatch = *g_hatch;
-            if (hatch.isCrossing || hatch.state == State::kOpening || LadderClimb::IsRequested() || LadderClimb::IsUnderWay()) {
+            if (hatch.isCrossing || LadderClimb::IsRequested() || LadderClimb::IsUnderWay()) {
                 return true;
             }
             if (const char* const reason = IsDeadOrInSpaceCombat(player) ? "dead or in space combat" : FindReasonToShut(player)) {
@@ -620,6 +626,11 @@ namespace OSF::Seamless::LadderHatch
                 Shut("climb skipped", true);
                 return false;
             }
+            if (hatch.state == HatchOpenState::kOpening) {
+                hatch.climbWhenOpen = true;
+                return true;
+            }
+            const bool climb = hatch.state == HatchOpenState::kOpen || ConfigManager::GetSingleton().Get().ship.ladderHatchAutoClimb;
             hatch.isPlayerInside = IsInside(hatch.pair, player);
             if (!hatch.isPlayerInside) {
                 auto* const inside = RE::TESForm::LookupByID<RE::TESObjectCELL>(hatch.pair.insideCellFormId);
@@ -629,7 +640,7 @@ namespace OSF::Seamless::LadderHatch
                 }
                 hatch.ownsInterior = true;
             }
-            OpenAndClimb();
+            StartHatch(climb);
             return true;
         }
 
@@ -645,7 +656,7 @@ namespace OSF::Seamless::LadderHatch
                     return isOffScreen;
                 }
                 const auto view = GetView();
-                const auto spot = view && view->isReady ? FindLadderPromptSpot(view->shaft, ToVec3(*position)) : std::nullopt;
+                const auto spot = view && view->IsReady() ? FindLadderPromptSpot(view->shaft, ToVec3(*position)) : std::nullopt;
                 if (!spot) {
                     return isOffScreen;
                 }
@@ -666,7 +677,7 @@ namespace OSF::Seamless::LadderHatch
         const RE::PlayerCharacter& player, const RE::NiPoint3& viewPos, const RE::NiPoint3& viewDir)
     {
         const auto view = GetView();
-        if (!view || !view->isReady) {
+        if (!view || !view->IsReady()) {
             return std::nullopt;
         }
         const bool isInside = IsInside(view->pair, player);
@@ -677,10 +688,16 @@ namespace OSF::Seamless::LadderHatch
         };
     }
 
-    bool Holds(std::uint32_t doorId)
+    HatchOpenState StateOf(std::uint32_t doorId)
     {
         const auto view = GetView();
-        return view && (doorId == view->pair.outsideFormId || doorId == view->pair.insideFormId);
+        return view && (doorId == view->pair.outsideFormId || doorId == view->pair.insideFormId) ?
+            view->state : HatchOpenState::kClosed;
+    }
+
+    bool Holds(std::uint32_t doorId)
+    {
+        return StateOf(doorId) != HatchOpenState::kClosed;
     }
 
     // Others do not climb. The game puts them on its own spot on the other side, which must not be over the open hole.
@@ -736,14 +753,14 @@ namespace OSF::Seamless::LadderHatch
         }
         hatch.isPlayerInside = IsInside(hatch.pair, *player);
         const auto pos = ToVec3(player->GetPosition());
-        if (hatch.state != State::kShutting) {
+        if (hatch.state != HatchOpenState::kShutting) {
             ClearTheWay(*player, pos);
         }
         if (IsDeadOrInSpaceCombat(*player)) {
             Shut("dead or in space combat", false);
             return;
         }
-        if (hatch.state == State::kOpen && !IsPlayerOnTheWay()) {
+        if (hatch.state == HatchOpenState::kOpen && !IsPlayerOnTheWay()) {
             if (const char* const reason = FindReasonToShut(*player)) {
                 StartShutting(reason, false);
                 return;
@@ -760,16 +777,18 @@ namespace OSF::Seamless::LadderHatch
         hatch.insideLid.motion.Advance(passedSec);
         ShowLids();
 
-        if (hatch.state == State::kShutting) {
+        if (hatch.state == HatchOpenState::kShutting) {
             if (hatch.outsideLid.motion.IsClosed() && hatch.insideLid.motion.IsClosed()) {
                 Shut(hatch.shutReason, hatch.staysLoaded);
             }
             return;
         }
-        if (hatch.state == State::kOpening) {
-            if (hatch.insideLid.motion.WillBeOpenBy(kLidClearOfFeetMeters, kFeetReachLidSec)) {
-                Enter(State::kOpen);
-                if (MetersFromHatch(hatch.shaft, pos, true) <= kWalkedAwayMeters) {
+        if (hatch.state == HatchOpenState::kOpening) {
+            const float leadSec = hatch.climbWhenOpen ? kFeetReachLidSec : 0.0f;
+            if (hatch.insideLid.motion.WillBeOpenBy(kLidClearOfFeetMeters, leadSec)) {
+                const bool shouldClimb = std::exchange(hatch.climbWhenOpen, false);
+                Enter(HatchOpenState::kOpen);
+                if (shouldClimb && MetersFromHatch(hatch.shaft, pos, true) <= kWalkedAwayMeters) {
                     StepOut(*player);
                 }
             }

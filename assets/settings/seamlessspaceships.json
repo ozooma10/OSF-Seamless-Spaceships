@@ -26,20 +26,29 @@
       {
         "key": "ladderClimb",
         "type": "bool",
-        "label": "Climb ladders",
+        "label": "Open ladder hatches",
         "hint": "Off: the hatch takes you straight through, with no loading screen.",
         "default": true,
         "enabledWhen": { "enabled": true },
         "disabledHint": "Turn on the mod first."
       },
       {
+        "key": "autoClimb",
+        "type": "bool",
+        "label": "Auto-climb when opening hatches",
+        "hint": "Off: pressing E opens the hatch so you can boost, drop, or press E again to climb.",
+        "default": false,
+        "enabledWhen": { "enabled": true, "ladderClimb": true },
+        "disabledHint": "Turn on the mod and Open ladder hatches first."
+      },
+      {
         "key": "jumpPrompt",
         "type": "bool",
         "label": "Show \"Jump through\" at ladder hatches",
-        "hint": "Lets you skip the climb with the Jump key.",
+        "hint": "Lets you go straight through a closed hatch with the Jump key.",
         "default": true,
         "enabledWhen": { "enabled": true, "ladderClimb": true },
-        "disabledHint": "Turn on the mod and Climb ladders first."
+        "disabledHint": "Turn on the mod and Open ladder hatches first."
       }
     ]
   }

@@ -105,7 +105,7 @@ namespace OSF::Seamless
 
     bool ShouldShutHatch(const HatchShaft& shaft, Vec3 pos, bool isInside) noexcept
     {
-        constexpr float kInsideMeters = 2.0f;  // farther than the game's own spot beside it, so turning straight back works
+        constexpr float kInsideMeters = 3.0f;  // past the prompt's 2.4 m reach, so opening from arm's length stays open
         if (IsInHatchsWay(shaft, pos, isInside)) {
             return false;
         }
