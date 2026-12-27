@@ -118,9 +118,10 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Scripted"):
             verify()
 
-    def marathon_run(self, *, retry=False, drift_cm=0, pushback_cm=0):
+    def marathon_run(self, *, retry=False, drift_cm=0, pushback_cm=0, request_m=10.6):
         self.bench.update(route="Marathon", shipList="00055FBF", ship=dict(base="000F2C63", doorBase="001721E1"))
-        self.log.write_text("Approach PREMOUNT_OK kind=LandedHorizontalBay\nBay PROMOTE_PREMOUNT\n"
+        self.log.write_text(f"Approach PREMOUNT_OK kind=LandedHorizontalBay dist={request_m:.1f}m attachMs=0.02\n"
+                            "Bay PROMOTE_PREMOUNT\n"
                             "Bay CROSSED dir=BoardDoor atSeam=true\n"
                             "Transition #1 COMPLETE landedExit=false totalMs=12 moveIntMs=10 moveExtMs=0 loadMenu=false fader=false\n"
                             "Transition #1 SETTLED longestFrameMs=15\n")
@@ -151,8 +152,16 @@ class Scoring(unittest.TestCase):
             bits = (x+8192) << 18 | (y+8192) << 4 | state
             rows.append(score.EVENT.pack(t, bits, 0))
         self.raw.write_bytes(struct.pack("<i60x", len(rows)) + b"".join(rows))
-        with unittest.mock.patch.object(score, "read_presents", return_value=list(range(10, 8500, 10))):
+        presents = [t for t in range(10, 8500, 10) if t not in (3800, 3880, 3890)]
+        with unittest.mock.patch.object(score, "read_presents", return_value=presents):
             return score.score_course(self.path, self.bench, events)
+
+    def test_request_and_mount_are_separate_from_the_largest_nearby_gap(self):
+        result = self.marathon_run()
+        self.assertEqual((result["requestMeters"], result["requestMs"]), (10.6, 0.02))
+        self.assertEqual((result["mountedMeters"], result["mountTickMs"], result["mountPresentMs"]), (9.6, 10, 20))
+        self.assertEqual(result["windows"]["Mount ±250 ms"]["presentMs"]["max"], 30)
+        self.assertIn("outside the 12 m", self.marathon_run(request_m=12.1)["problems"][0])
 
     def test_marathon_retry_does_not_pass(self):
         result = self.marathon_run(retry=True)

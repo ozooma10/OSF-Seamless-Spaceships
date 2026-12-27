@@ -78,6 +78,8 @@ python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/me
 
 Score the capture even when the runner reports success. The scorer requires a detached lap, at least 7 m/s from 12 to 4 m, an interior mounted before the door starts opening, and a direct crossing without a loading screen. It reports the peak offset for the whole sprint and the separate movement after opening starts. It flags Present gaps above 33.3 ms for review and fails gaps above 50 ms.
 
+For loading hitches, compare the logged request distance and call time with the first mounted sample. The scorer fails a request beyond 12 m. It reports the game update gap ending at that sample and the Present interval containing it. Check the full approach and crossing windows too, since a shorter mount frame can leave a stall a few frames later.
+
 To check for drift on the ramp itself, use the same keyboard setup with `-Mode Control`. This omits the mod and sprints from 16 m to the activation distance without pressing E. The control measures the approach only.
 
 ## Checking the camera after takeoff

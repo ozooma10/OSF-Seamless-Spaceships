@@ -24,6 +24,7 @@ COMPLETE = re.compile(
     r"Transition #(\d+) COMPLETE landedExit=(\w+) totalMs=([\d.]+) moveIntMs=([\d.]+) "
     r"moveExtMs=([\d.]+) loadMenu=(\w+) fader=(\w+)")
 SETTLED = re.compile(r"Transition #(\d+) SETTLED longestFrameMs=([\d.]+)")
+APPROACH = re.compile(r"Approach PREMOUNT_OK kind=LandedHorizontalBay .*?dist=(\d+\.\d+)m attachMs=(\d+\.\d+)")
 
 
 def require(condition, message):
@@ -344,10 +345,23 @@ def score_course(path, bench, events):
         require(not moves, "Unexpected transfer")
     if log.count("Approach PREMOUNT_OK kind=Landed") != 1 or "Bay PROMOTE_PREMOUNT" not in log:
         problems.append("Expected exactly one approach load")
+    request = APPROACH.search(log)
+    require(request, "Missing walk-in load request timing")
+    request_meters, request_ms = map(float, request.groups())
+    if request_meters > 12:
+        problems.append("Interior load requested outside the 12 m approach radius")
     mounted = next((p for p in board if p[3] & 8), None)
     opening = next((p for p in board if (p[3] & 7) in (1, 2)), None)
     crossed = next((p for p in (recovery or board) if p[3] == 7), None)
     require(mounted and opening and mounted[0] < opening[0], "Missing early mount or door opening")
+
+    # The observer and Present use the same clock. A later stall in the ±250 ms
+    # window may be longer than the frame containing the first mounted sample.
+    def gap_at_mount(stamps):
+        i = bisect.bisect_left(stamps, mounted[0])
+        require(0 < i < len(stamps), "Trace did not span the mount")
+        return round((stamps[i] - stamps[i-1])*1000/hz, 3)
+
     door_drift = max(abs(y-opening[2]) for t, _, y, state in board if t >= opening[0] and state != 7)
     if any(not (s & 8) and s != 7 for t, _, _, s in board if t >= mounted[0]):
         problems.append("Interior unloaded while boarding")
@@ -378,6 +392,8 @@ def score_course(path, bench, events):
     return dict(id=path.name, bench=bench, windows=windows, moves=moves, cleanup="removed",
                 problems=problems, review=review, lapMeters=round(distance, 1), lapTicks=len(lap),
                 lapMounted=sum(bool(p[3] & 8) for p in lap), speed=speed, mountedMeters=mounted[1],
+                requestMeters=request_meters, requestMs=request_ms,
+                mountTickMs=gap_at_mount(ticks), mountPresentMs=gap_at_mount(presents),
                 driftMeters=drift, doorDriftMeters=round(door_drift, 2), pushbackMeters=pushback,
                 leadMs=round((opening[0]-mounted[0])*1000/hz), timing={}, allUs={})
 
@@ -647,7 +663,10 @@ def course_report(run):
     lines = [f"# {course['name']} boarding · {course['bay']}", "", f"{run['id']} · {run['bench']['build']['revision']}", "",
              f"The interior was mounted on {run['lapMounted']} of {run['lapTicks']} updates over a {run['lapMeters']} m lap.",
              f"The player covered the approach from 12 m to 4 m at {run['speed']} m/s. "
+             f"The load request took {run['requestMs']:.2f} ms at {run['requestMeters']} m. "
              f"The interior mounted at {run['mountedMeters']} m, {run['leadMs']} ms before the door began opening. "
+             f"The first mounted sample followed a {run['mountTickMs']:.2f} ms game update gap "
+             f"and fell in a {run['mountPresentMs']:.2f} ms frame.", "",
              f"The largest sideways offset was {run['driftMeters']} m. "
              f"From the start of door movement, lateral position changed by up to {run['doorDriftMeters']} m. "
              f"The largest backward movement was {run['pushbackMeters']} m.", "",
