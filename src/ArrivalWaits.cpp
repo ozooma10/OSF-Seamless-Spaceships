@@ -44,6 +44,39 @@ namespace OSF::Seamless::ArrivalWaits
                                      Engine::AreCellsAroundFullyLoaded(g_arrival->worldSpace, g_arrival->position);
         }
 
+        // Sleeps for about 1 ms. An ordinary sleep of 1 ms takes 2 ms or more.
+        class ShortSleep
+        {
+        public:
+            ShortSleep() :
+                m_timer(::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE))
+            {}
+
+            ~ShortSleep()
+            {
+                if (m_timer) {
+                    ::CloseHandle(m_timer);
+                }
+            }
+
+            ShortSleep(const ShortSleep&) = delete;
+            ShortSleep& operator=(const ShortSleep&) = delete;
+
+            void operator()() const
+            {
+                constexpr LARGE_INTEGER kFromNow{ .QuadPart = -5000 };  // 0.5 ms in units of 100 ns, which comes out at about 1 ms
+                constexpr DWORD         kLimitMs = 10;
+
+                if (!m_timer || !::SetWaitableTimerEx(m_timer, &kFromNow, 0, nullptr, nullptr, nullptr, 0) ||
+                    ::WaitForSingleObject(m_timer, kLimitMs) != WAIT_OBJECT_0) {
+                    std::this_thread::sleep_for(1ms);
+                }
+            }
+
+        private:
+            HANDLE m_timer;
+        };
+
         // The game's own wait covers everything it is loading anywhere, and sleeps for 50 ms at a time.
         [[nodiscard]] bool FinishLoadingOutside(void* loader)
         {
@@ -57,7 +90,8 @@ namespace OSF::Seamless::ArrivalWaits
                 const auto* const worldCell = g_arrival->worldSpace->GetPersistentCell(false);
                 return EvaluateExitWait(IsArrivalPlaceLoaded(), worldCell && worldCell->IsAttached(), ToMs(Clock::now() - begin));
             };
-            auto action = evaluate();
+            const ShortSleep shortSleep;
+            auto             action = evaluate();
             while (action == ExitWaitAction::kWait) {
                 {
 #ifdef OSF_SHIP_PROFILE
@@ -70,7 +104,7 @@ namespace OSF::Seamless::ArrivalWaits
 #ifdef OSF_SHIP_PROFILE
                     const Bench::Scope sleepTime{ Bench::Kind::kExitSleep };
 #endif
-                    std::this_thread::sleep_for(1ms);
+                    shortSleep();
                 }
             }
             g_arrival->ownWait = Clock::now() - begin;

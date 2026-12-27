@@ -10,7 +10,8 @@ namespace Bench
         kAutosave, kMenu, kHatch, kUseHatch, kClearWay, kClearBay, kSaveIdle,
         kPositionHook, kPositionEngine, kSwitchInterior, kFinalize, kDockedProbe,
         kExitReady, kAttachLoads, kExitSleep, kGameWait,
-        kMoveToSwitch, kMoveToPaths, kMoveToLoads, kMoveToCamera, kMoveToEnd, kCellQueue
+        kMoveToSwitch, kMoveToPaths, kMoveToLoads, kMoveToCamera, kMoveToEnd, kCellQueue,
+        kPick, kDistantPick, kHeldDoor, kVisualBoost
     };
 
     struct Event

@@ -164,9 +164,8 @@ namespace OSF::Seamless::LadderHatch
         // Nobody goes through a hatch in the middle of a conversation either.
         [[nodiscard]] bool IsOnHold()
         {
-            const auto* const ui = RE::UI::GetSingleton();
-            return ShipTransitionController::GetSingleton().IsInMenuOrLoading() ||
-                   (ui && (ui->IsMenuOpen("DialogueMenu") || ui->IsMenuOpen("Console")));
+            return ShipTransitionController::GetSingleton().IsInMenuOrLoading() || Engine::IsMenuOpen(Engine::Menu::kDialogue) ||
+                   Engine::IsMenuOpen(Engine::Menu::kConsole);
         }
 
         // ---- Lids ----

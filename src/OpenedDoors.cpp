@@ -2,6 +2,9 @@
 
 #include "EngineBindings.h"
 #include "EngineSceneWalk.h"
+#ifdef OSF_SHIP_PROFILE
+#include "Trace.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -32,9 +35,15 @@ namespace OSF::Seamless::OpenedDoors
         };
         // Models are updated on several threads, and a world can be torn down on another one. Never call the game while
         // holding the lock, because opening a door can update its model right there.
-        std::mutex        g_mutex;
-        std::vector<Door> g_doors;
-        std::atomic<int>  g_heldCount{ 0 };  // spares all other models the lock
+        std::mutex                 g_mutex;
+        std::vector<Door>          g_doors;
+        std::atomic<std::uint64_t> g_heldModels{ 0 };  // the bits of all that are held, which spares nearly all others the lock
+
+        // Several models share each bit, so it can only tell that one is not held.
+        [[nodiscard]] std::uint64_t ModelBit(const RE::NiAVObject* model)
+        {
+            return 1ull << ((reinterpret_cast<std::uintptr_t>(model) * 0x9E3779B97F4A7C15ull) >> 58);
+        }
 
         // The model itself is left out, because that is where the door stands in the world.
         template <class Fn>
@@ -75,6 +84,9 @@ namespace OSF::Seamless::OpenedDoors
 
         void PutBack(RE::NiAVObject& model)
         {
+#ifdef OSF_SHIP_PROFILE
+            const Bench::Scope heldDoorTime{ Bench::Kind::kHeldDoor };
+#endif
             std::scoped_lock lock{ g_mutex };
             const auto       door = std::ranges::find(g_doors, &model, &Door::model);
             if (door == g_doors.end()) {
@@ -100,7 +112,7 @@ namespace OSF::Seamless::OpenedDoors
         {
             static void* Modified(RE::BSFadeNode* model, RE::NiUpdateData* data)
             {
-                if (g_heldCount.load(std::memory_order_relaxed) != 0) {
+                if ((g_heldModels.load(std::memory_order_relaxed) & ModelBit(model)) != 0) {
                     PutBack(*model);
                 }
                 return Original(model, data);
@@ -115,10 +127,13 @@ namespace OSF::Seamless::OpenedDoors
             return door != g_doors.end() ? *door : g_doors.emplace_back(Door{ .formId = formId });
         }
 
-        void CountHeldLocked()
+        void NoteHeldModelsLocked()
         {
-            g_heldCount.store(static_cast<int>(std::ranges::count_if(g_doors, [](const Door& door) { return door.model != nullptr; })),
-                std::memory_order_relaxed);
+            std::uint64_t held = 0;
+            for (const auto& door : g_doors) {
+                held |= door.model ? ModelBit(door.model) : 0;
+            }
+            g_heldModels.store(held, std::memory_order_relaxed);
         }
 
         // Returns false when its open look is not known, or belongs to another model.
@@ -131,7 +146,7 @@ namespace OSF::Seamless::OpenedDoors
             auto&            door = GetDoorLocked(ref.GetFormID());
             door.model = pieceCount != 0 && pieceCount == door.openLook.size() ? model.get() : nullptr;
             door.heldFrames = door.updates = door.putBack = door.calmFrames = 0;
-            CountHeldLocked();
+            NoteHeldModelsLocked();
             return door.model != nullptr;
         }
 
@@ -161,7 +176,7 @@ namespace OSF::Seamless::OpenedDoors
                     if (model.get() != door->model || door->calmFrames == kCalmFrames || ++door->heldFrames == kMostHeldFrames) {
                         released = *door;
                         door->model = nullptr;
-                        CountHeldLocked();
+                        NoteHeldModelsLocked();
                     }
                 }
             }
@@ -238,7 +253,7 @@ namespace OSF::Seamless::OpenedDoors
             }
             hiddenParts = door->hiddenParts;
             g_doors.erase(door);
-            CountHeldLocked();
+            NoteHeldModelsLocked();
         }
         if (hiddenParts != 0) {
             (void)Engine::SetRefPartsHidden(RE::TESForm::LookupByID<RE::TESObjectREFR>(formId), false, hiddenParts);
@@ -249,7 +264,7 @@ namespace OSF::Seamless::OpenedDoors
     {
         std::scoped_lock lock{ g_mutex };
         g_doors.clear();
-        CountHeldLocked();
+        NoteHeldModelsLocked();
     }
 
     void OnFrame()

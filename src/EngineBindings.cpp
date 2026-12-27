@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include <utility>
 
 namespace OSF::Seamless::Engine
 {
@@ -78,11 +79,20 @@ namespace OSF::Seamless::Engine
         return static_cast<double>(now.QuadPart) * kScaleMs;
     }
 
+    bool IsMenuOpen(Menu menu)
+    {
+        // In the order of Menu. The game takes a string from its own pool, and a literal would be searched for in there every time.
+        static const std::array<RE::BSFixedString, 6> names{
+            "Console", "DialogueMenu", "FaderMenu", "LoadingMenu", "MainMenu", "SpaceshipEditorMenu"
+        };
+        const auto* const ui = RE::UI::GetSingleton();
+        return ui && ui->IsMenuOpen(names[std::to_underlying(menu)]);
+    }
+
     bool IsWorldGoingAway()
     {
         const auto* const main = RE::Main::GetSingleton();
-        const auto* const ui = RE::UI::GetSingleton();
-        return !main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen("MainMenu"));
+        return !main || main->quitGame || main->resetGame || IsMenuOpen(Menu::kMain);
     }
 
     // Fast SEH page probe for hot/per-frame paths (VirtualQuery stalls ~4-5 ms in Starfield's live address space).
@@ -385,7 +395,7 @@ namespace OSF::Seamless::Engine
 
     bool IsPlayerInDialogue() noexcept
     {
-        if (const auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen("DialogueMenu")) {
+        if (IsMenuOpen(Menu::kDialogue)) {
             return true;
         }
         const auto mtm = reinterpret_cast<std::uintptr_t>(RE::MenuTopicManager::GetSingleton());

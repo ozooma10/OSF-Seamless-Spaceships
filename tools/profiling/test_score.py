@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
@@ -70,6 +71,11 @@ class Scoring(unittest.TestCase):
         self.assertEqual(run["timing"]["board.totalMs"]["p50"], 10)
         self.assertEqual(run["problems"], [])
         self.assertEqual(score.summary(list(range(1, 101)))["p95"], 95)
+
+    def test_kinds(self):
+        header = Path(__file__).with_name("Trace.h").read_text(encoding="utf-8")
+        names = re.findall(r"\bk([A-Z]\w*)", header[header.index("enum class Kind"):header.index("struct Event")])
+        self.assertEqual([re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower() for name in names], score.KINDS)
 
     def test_thresholds(self):
         self.log.write_text(self.log.read_text().replace("15.00", "101.00").replace("30.00", "60.00"))
