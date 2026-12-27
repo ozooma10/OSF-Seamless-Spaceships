@@ -414,7 +414,7 @@ def audit_packaging(repo: Path) -> list[str]:
 def audit_models(repo: Path) -> list[str]:
     """Every model the source loads is there with its geometry, and nothing is there that no model uses."""
     sources = "".join(path.read_text(encoding="utf-8") for path in sorted((repo / "src").glob("*.[ch]*")))
-    wanted = set(re.findall(r'"(meshes/osfseamlessspaceships/[^"]+\.nif)"', sources))
+    wanted = set(re.findall(r'"(meshes/seamlessspaceships/[^"]+\.nif)"', sources))
     models = {path.relative_to(repo / "assets").as_posix().lower(): path for path in (repo / "assets" / "Meshes").rglob("*.nif")}
     geometry = {f"{path.parent.name}/{path.stem}" for path in (repo / "assets" / "Geometries").rglob("*.mesh")}
 
