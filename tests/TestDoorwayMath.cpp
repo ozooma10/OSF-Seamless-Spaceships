@@ -1,5 +1,6 @@
 #include "BayHullSearch.h"
 #include "DoorwayMath.h"
+#include "LandedApproach.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
@@ -174,15 +175,23 @@ void TestCrossingAtSeam()
         CHECK(bay.Align(boarding, true));
         CHECK(boarding.atSeam);
 
+        // Walk in along the measured floor of each bay with the ship rotated on the pad.
+        const auto door = bay.Outside();
+        const LandedApproach::Entrance entrance{ 1, 2, bay.bayDoorBase, door.pos, door.rot.z };
+        LandedApproach path;
+        CHECK(!path.WantsInterior(entrance, bay.ToWorld(seam(-10, 0.5f)), 0, false, false));
+        CHECK(!path.WantsInterior(entrance, bay.ToWorld(seam(-9, 0.5f)), 100, false, false));
+        CHECK(path.WantsInterior(entrance, bay.ToWorld(seam(-8, 0.5f)), 200, false, false));
+
         // Off-centre and just past the seam: the player stays at the same spot on the ship, looking the same way.
         const Vec3 inSeam = seam(0.08f, 0.55f);
         const Vec3 outside = bay.ToWorld(inSeam);
         const float headingOutside = 1.0f;
-        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true).action == WalkThroughAction::kCommit);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true, BaySide::kExterior).action == WalkThroughAction::kCommit);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true, BaySide::kExterior).action ==
               WalkThroughAction::kWait);
         // Between leaf and seam, too.
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true, BaySide::kExterior).action ==
               WalkThroughAction::kWait);
         const auto inside = ComputeContinuousArrival(boarding, outside, headingOutside);
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
@@ -431,6 +440,7 @@ void TestBayHullSearch()
 
 void TestWalkThroughStepAndContinuousArrival()
 {
+    using enum BaySide;
     DoorEndpoint      epA{};
     epA.pos = { 0.0f, 0.0f, 0.0f };
     epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
@@ -445,27 +455,31 @@ void TestWalkThroughStepAndContinuousArrival()
     CHECK(frame.valid);
 
     // Waiting while standing 1.2 m back from shifted leaf plane (y = 0.57 - 1.2 = -0.63)
-    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true);
+    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kWait);
 
     // Commit when crossing shifted leaf plane (y = 0.58) while open & ready
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kCommit);
 
     // Fail-closed cancel if destination is not ready (e.g. async ship mount failed/timed out)
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false, kExterior);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kDestinationNotReady);
 
-    // Cancel only if the player walks further away than the bay stays open
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -28.0f, 0.0f }, DoorOpenState::kOpen, true);
+    // Backing out before crossing closes the exterior door sooner than the interior one.
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -5.0f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kWait);
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -31.0f, 0.0f }, DoorOpenState::kOpen, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
+    CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -28.0f, 0.0f }, DoorOpenState::kOpen, true, kInterior);
+    CHECK(step.action == WalkThroughAction::kWait);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -31.0f, 0.0f }, DoorOpenState::kOpen, true, kInterior);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
 
     // External door closure cancels without re-closing
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true, kExterior);
     CHECK(step.action == WalkThroughAction::kCancelKeepDoorState);
     CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
 
@@ -491,11 +505,11 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
     const Vec3        doorB{ 10.0f, 20.0f, 0.0f };
 
     // Too early (below minOpenMs)
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 500.0));
-    // It stays open for as long as the player is within kBayKeepOpenRadiusMeters
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0));
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0));
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 51.0f, 0.0f }, 500.0, BaySide::kExterior));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 25.9f, 0.0f }, 15000.0, BaySide::kExterior));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 26.0f, 0.0f }, 2000.0, BaySide::kExterior));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 45.0f, 0.0f }, 60000.0, BaySide::kInterior));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 51.0f, 0.0f }, 2000.0, BaySide::kInterior));
 
     // Camera transform across doorway (zero-offset endpoints)
     DoorEndpoint epA{};

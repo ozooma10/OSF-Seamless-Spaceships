@@ -97,8 +97,8 @@ void TestOpenHatch()
     }
     CHECK(!ShouldShutHatch(shaft, At(shaft, true, 2.5f, 0.0f, 0.0f), true));
     CHECK(ShouldShutHatch(shaft, At(shaft, true, 3.1f, 0.0f, 0.0f), true));
-    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false));
-    CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false));
+    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 5.9f, 0.0f, 0.0f), false));
+    CHECK(ShouldShutHatch(shaft, At(shaft, false, 6.1f, 0.0f, 0.0f), false));
 
     // Who is in its way, and who would be left in the air by it. That is asked for a save, too.
     for (const bool isInside : { false, true }) {

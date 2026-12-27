@@ -10,6 +10,7 @@ int main()
     TestShipDoorGeometryAndWalkThroughPolicy();
     TestBayDoorCallbacks();
     TestApproachPreMountAndHysteresis();
+    TestLandedBoardingIntent();
     TestLandedApproachKinds();
     TestAutosaveNpcAndVisualSnapPolicies();
     TestLightingBlend();

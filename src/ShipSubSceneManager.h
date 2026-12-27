@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EngineBindings.h"
+#include "LandedApproach.h"
 #include "ShipPolicy.h"
 
 #include <atomic>
@@ -176,6 +177,7 @@ namespace OSF::Seamless
         bool          m_exitReturnRetainedLast{ false };
 
         // Approach checks run ten times a second and remember the doors they found (game thread only)
+        LandedApproach           m_landedApproach;
         double                   m_lastApproachEvalMs{ 0.0 };
         double                   m_lastPreSaveMs{ 0.0 };
         double                   m_lastWorldTeardownMs{ 0.0 };

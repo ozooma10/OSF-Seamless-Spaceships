@@ -29,6 +29,7 @@ void TestDockedShipEligibility();
 void TestShipDoorGeometryAndWalkThroughPolicy();
 void TestBayDoorCallbacks();
 void TestApproachPreMountAndHysteresis();
+void TestLandedBoardingIntent();
 void TestLandedApproachKinds();
 void TestAutosaveNpcAndVisualSnapPolicies();
 void TestLightingBlend();

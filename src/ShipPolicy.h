@@ -75,9 +75,11 @@ namespace OSF::Seamless
     // The physical memory that has to be free before a ship interior is loaded ahead.
     inline constexpr std::uint64_t kPreMountMinFreeMB = 1024u;
 
-    // The player's own ship loads when they are this near its door, and unloads when they are this far from it.
-    inline constexpr float kApproachPreMountRadiusMeters = 18.0f;
-    inline constexpr float kApproachCancelRadiusMeters = 28.0f;
+    // The landed radius only selects candidates. Movement toward the entrance decides when to load.
+    inline constexpr float kLandedPreMountRadiusMeters = 12.0f;
+    inline constexpr float kLandedCancelRadiusMeters = 34.0f;  // immediate cleanup after moving far away
+    inline constexpr float kDockedHomePreMountRadiusMeters = 18.0f;
+    inline constexpr float kDockedHomeCancelRadiusMeters = 28.0f;
 
     // The same for the starstation that the player's own ship is docked to.
     inline constexpr float kDockedPartnerPreMountRadiusMeters = 45.0f;
@@ -873,15 +875,20 @@ namespace OSF::Seamless
         return distMeters >= 0.0f && distMeters <= radiusMeters;
     }
 
+    [[nodiscard]] constexpr float ShipApproachRadius(ShipApproachPreMountKind kind) noexcept
+    {
+        if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
+            return kDockedPartnerPreMountRadiusMeters;
+        }
+        return IsLandedApproach(kind) ? kLandedPreMountRadiusMeters : kDockedHomePreMountRadiusMeters;
+    }
+
     [[nodiscard]] constexpr float EffectiveShipApproachCancelRadius(ShipApproachPreMountKind kind) noexcept
     {
         if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
             return kDockedPartnerCancelRadiusMeters;
         }
-        if (IsLandedApproach(kind)) {
-            return kBayKeepOpenRadiusMeters + 4.0f;  // further away than the bay door shuts
-        }
-        return kApproachCancelRadiusMeters;
+        return IsLandedApproach(kind) ? kLandedCancelRadiusMeters : kDockedHomeCancelRadiusMeters;
     }
 
     [[nodiscard]] constexpr ShipApproachPreMountResult EvaluateShipApproachPreMount(
@@ -907,10 +914,7 @@ namespace OSF::Seamless
             return { false, ShipApproachRejectReason::kAlreadyMounted };
         }
 
-        const float triggerRadius = (input.kind == ShipApproachPreMountKind::kDockedBoardPartner)
-                                        ? kDockedPartnerPreMountRadiusMeters
-                                        : kApproachPreMountRadiusMeters;
-        if (!IsWithinMeters(input.distMeters, triggerRadius)) {
+        if (!IsWithinMeters(input.distMeters, ShipApproachRadius(input.kind))) {
             return { false, ShipApproachRejectReason::kOutOfTriggerRadius };
         }
         if (input.destAlreadyMounted) {

@@ -1,4 +1,5 @@
 #include "BayHullSearch.h"
+#include "LandedApproach.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
@@ -442,12 +443,15 @@ void TestApproachPreMountAndHysteresis()
     ShipTransitionConfig      cfg{};
     ShipApproachPreMountInput in{};
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
-    in.distMeters = 14.0f;
+    in.distMeters = 12.0f;
     in.availPhysMB = 8192u;
 
     CHECK(EvaluateShipApproachPreMount(in).eligible);
     in.kind = ShipApproachPreMountKind::kLandedHorizontalBay;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
+    in.distMeters = 12.01f;
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
+    in.distMeters = 10.0f;
 
     // Not in combat or a conversation, and not for a door that is locked or that a quest has blocked
     in.playerBusy = true;
@@ -503,9 +507,14 @@ void TestApproachPreMountAndHysteresis()
     in.distMeters = 1.0f;
     CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kNotStarstation);
     in.kind = ShipApproachPreMountKind::kDockedReturnHome;
+    in.distMeters = 18.0f;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
+    in.distMeters = 18.01f;
+    CHECK(!EvaluateShipApproachPreMount(in).eligible);
+    CHECK(!ShouldCancelShipApproachPreMount(in.kind, true, true, false, false, 28.0f));
+    CHECK(ShouldCancelShipApproachPreMount(in.kind, true, true, false, false, 28.01f));
 
-    // Walk-away hysteresis: 4 m further than an open bay (34 m), so it holds at 30 m and cancels at 35 m
+    // Moving far away cancels even during the brief return window.
     CHECK(!ShouldCancelShipApproachPreMount(
         ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f));
     CHECK(ShouldCancelShipApproachPreMount(
@@ -521,6 +530,63 @@ void TestApproachPreMountAndHysteresis()
     CHECK(ShouldCancelShipApproachPreMount(kind, true, false, false, false, 5.0f));
     CHECK(ShouldCancelShipApproachPreMount(kind, true, true, true, false, 5.0f));
     CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f));
+}
+
+void TestLandedBoardingIntent()
+{
+    using Entrance = LandedApproach::Entrance;
+    constexpr Entrance taiyo{ kSourceShip, 1, 0x001721E1u, {}, 0.0f };
+    constexpr Entrance stroud{ kSourceShip, 2, 0x0016C025u, {}, 0.0f };
+    constexpr Entrance hatch{ kSourceShip, 3, 0x00144F86u, {}, 0.0f };
+    const auto onCourse = [](const Entrance& door, Vec3 start, Vec3 step) {
+        LandedApproach path;
+        CHECK(!path.WantsInterior(door, start, 0, false, false));
+        const Vec3 next{ start.x + step.x, start.y + step.y, start.z + step.z };
+        CHECK(!path.WantsInterior(door, next, 100, false, false));
+        return path.WantsInterior(door, { next.x + step.x, next.y + step.y, next.z + step.z }, 200, false, false);
+    };
+    constexpr Vec3 toward{ 0, -1, 0 };
+    CHECK(onCourse(taiyo, { 0, 13, 0 }, toward));
+    CHECK(onCourse(taiyo, { 1, 9, -3 }, { 0, -0.5f, 0.25f }));
+    CHECK(onCourse(stroud, { 8, 0, 0 }, { -0.5f, 0, 0 }));
+    CHECK(onCourse(hatch, { 0, -8, 0 }, { 0, 0.5f, 0 }));
+    CHECK(!onCourse(taiyo, { 0, -8, 0 }, { 0, 0.5f, 0 }));  // behind the bay
+    CHECK(!onCourse(taiyo, { 0, 8, 0 }, { 0, 0.5f, 0 }));
+    CHECK(!onCourse(taiyo, { 0, 2, 0 }, {}));
+    CHECK(!onCourse(taiyo, { 0, 2, 0 }, { 0, -0.01f, 0 }));
+    CHECK(!onCourse(taiyo, { -2, 0.5f, 0 }, { 1, 0, 0 }));  // running across the opening
+    CHECK(!onCourse(taiyo, { 3, 10, 0 }, toward));          // misses by three metres
+    CHECK(!onCourse(taiyo, { 0, 8, 3 }, toward));           // on the roof
+    CHECK(!onCourse(taiyo, { 0, 9, 0 }, { 0, -3, 0 }));     // position jump
+    CHECK(!onCourse(taiyo, { 0, 15, 0 }, toward));
+
+    LandedApproach path;
+    CHECK(!path.WantsInterior(taiyo, { 0, 9, 0 }, 0, false, false));
+    CHECK(!path.WantsInterior(taiyo, { 0, 8, 0 }, 100, false, false));
+    CHECK(!path.WantsInterior(taiyo, { 0, 7, 0 }, 600, false, false));  // stale sample
+    CHECK(!path.WantsInterior(taiyo, { 0, 6, 0 }, 700, false, false));
+    CHECK(!path.WantsInterior(hatch, { 0, 5, 0 }, 800, false, false));  // different entrance
+    CHECK(!path.WantsInterior(hatch, { 0, 4, 0 }, 900, false, false));
+    CHECK(!path.WantsInterior(hatch, { 0, 3, 0 }, 1000, false, true));  // combat or blocked
+    CHECK(!path.WantsInterior(hatch, { 0, 2, 0 }, 1100, false, false));
+    CHECK(path.WantsInterior(hatch, { 0, 1, 0 }, 1200, false, false));
+    CHECK(!path.WantsInterior(hatch, {}, 1300, false, true));
+    CHECK(path.WantsInterior(hatch, {}, 1400, false, false));  // at the hatch
+
+    // After the doors close, a quick return keeps the existing scene. Loitering cannot reload it.
+    LandedApproach leaving;
+    CHECK(leaving.WantsInterior(taiyo, { 0, 8, 0 }, 1000, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 8, 0 }, 3400, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 7, 0 }, 3500, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 6, 0 }, 3600, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6099, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6100, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6200, false, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 6, 0 }, 6300, false, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 5, 0 }, 6400, false, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 5, 0 }, 8800, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 4, 0 }, 8900, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 5, 0 }, 9000, true, false));  // a single step back
 }
 
 void TestLandedApproachKinds()

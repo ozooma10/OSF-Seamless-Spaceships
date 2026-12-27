@@ -659,7 +659,8 @@ namespace OSF::Seamless
         bool walkThroughBusy = LadderHatch::IsOpen();
         {
             std::scoped_lock lock{ m_stateMutex };
-            walkThroughBusy = walkThroughBusy || m_walkThrough.active || m_arrivalDoor.active;
+            // Keep the ship behind the swinging door until the closing animation has finished.
+            walkThroughBusy = walkThroughBusy || m_walkThrough.active || m_arrivalDoor.active || m_bayIsShutAtMs != 0.0;
         }
         ShipSubSceneManager::GetSingleton().OnFrame(nowMs, walkThroughBusy);
     }
@@ -834,7 +835,8 @@ namespace OSF::Seamless
                 snap.frame,
                 Vec3{ pPos.x, pPos.y, pPos.z },
                 openState,
-                destReady);
+                destReady,
+                snap.isBoard ? BaySide::kExterior : BaySide::kInterior);
 
             if (step.action == WalkThroughAction::kCommit) {
                 if (openState == DoorOpenState::kOpen) {  // the player can also slip through while it still opens
@@ -1095,7 +1097,8 @@ namespace OSF::Seamless
                 if (ShouldAutoCloseArrivalDoor(
                         snap.doorPos,
                         Vec3{ pPos.x, pPos.y, pPos.z },
-                        nextElapsedMs)) {
+                        nextElapsedMs,
+                        snap.isExterior ? BaySide::kExterior : BaySide::kInterior)) {
                     std::scoped_lock lock{ m_stateMutex };
                     if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                         doorToClose = doorBRef;

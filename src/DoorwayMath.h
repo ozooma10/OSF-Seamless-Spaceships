@@ -82,8 +82,12 @@ namespace OSF::Seamless
         float dist3D{ 0.0f };
     };
 
-    // An open bay door or hatch stays open while the player is within this distance of it.
-    inline constexpr float kBayKeepOpenRadiusMeters = 30.0f;
+    // Outside, close once the player has cleared the entrance. Inside, keep the existing walk-back range.
+    enum class BaySide { kExterior, kInterior };
+    [[nodiscard]] constexpr float BayCloseDistance(BaySide side) noexcept
+    {
+        return side == BaySide::kExterior ? 6.0f : 30.0f;
+    }
 
     enum class WalkThroughAction : std::uint8_t
     {
@@ -140,6 +144,7 @@ namespace OSF::Seamless
     [[nodiscard]] float         WrapAnglePi(float radians) noexcept;
     [[nodiscard]] float         WrapAngle2Pi(float radians) noexcept;
     [[nodiscard]] Vec2          YawToForward2D(float yawRad) noexcept;
+    [[nodiscard]] Vec2          DoorThinAxis2D(DoorThinAxis axis, float yawRad) noexcept;
     [[nodiscard]] float         Forward2DToYaw(Vec2 forward) noexcept;
     [[nodiscard]] DoorwayFrame  BuildDoorwayFrame(const DoorEndpoint& doorA, const DoorEndpoint& doorB) noexcept;
     // Checks whether a landing bay hull at hullPos (whose snap seam lies halfExtentMeters from its origin along
@@ -179,7 +184,8 @@ namespace OSF::Seamless
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
         DoorOpenState            openState,
-        bool                     destinationReady) noexcept;
+        bool                     destinationReady,
+        BaySide                  side) noexcept;
 
     [[nodiscard]] ContinuousArrival ComputeContinuousArrival(
         const DoorwayFrame& frame,
@@ -215,7 +221,8 @@ namespace OSF::Seamless
     [[nodiscard]] bool ShouldAutoCloseArrivalDoor(
         Vec3                     doorBPos,
         Vec3                     playerPos,
-        double                   elapsedMs) noexcept;
+        double                   elapsedMs,
+        BaySide                  side) noexcept;
 
     [[nodiscard]] DoorwayCameraTransform TransformPointAcrossDoorway(
         const DoorwayFrame& frame,

@@ -2,6 +2,12 @@
 
 lets you board and leave ships without a loading screen.
 
+## When a landed ship loads
+
+Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
+
+Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. The ramp and docked ships keep their usual behavior.
+
 ## Building
 
 You need Visual Studio 2022 with C++ and [xmake](https://xmake.io).
@@ -39,7 +45,7 @@ python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/me
 
 Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedOnly'` to the argument array. Its inner door takes the player straight aboard, so it only supports the two closed-door measurements.
 
-The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build suspends landed approach loading for the detached state. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
+The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
 
 ## Checking the camera after takeoff
 

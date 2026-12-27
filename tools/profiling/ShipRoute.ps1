@@ -184,6 +184,8 @@ function Wait-BayState([int]$Code) {
 }
 
 function Invoke-BayResidency {
+    # Hold the loaded window independently of the normal walking prediction.
+    $maps.ShipProfile.Write(4,[int]2)
     # Positive thin axis faces the landing bay on these two exterior doors.
     $angle = switch ($ship.doorBase) {
         '0016C025' { $ship.yaw + [Math]::PI/2 }
@@ -213,7 +215,7 @@ function Invoke-BayResidency {
             if ($current -ne $code) {
                 # Change one variable at a time, always through closed + loaded.
                 if ($current -eq 1) { Send-ShipCommand "$($ship.outside).activate player" }
-                if ($current -eq 3) { $maps.ShipProfile.Write(4,[int]0) }
+                if ($current -eq 3) { $maps.ShipProfile.Write(4,[int]2) }
                 Wait-BayState 2
                 if ($code -eq 1) { Send-ShipCommand "$($ship.outside).activate player" }
                 if ($code -eq 3) { $maps.ShipProfile.Write(4,[int]1) }

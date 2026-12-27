@@ -392,16 +392,24 @@ namespace OSF::Seamless
             return false;
         }
 
-        const std::uint32_t cellId = shipInteriorCell->GetFormID();
+        const std::uint32_t      cellId = shipInteriorCell->GetFormID();
+        std::uint32_t            existingHandle = 0u;
+        ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
+        ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
+        bool                     approachPending = false;
         {
-            std::uint32_t existingHandle = 0u;
-            {
-                std::scoped_lock lock{ m_managedMutex };
-                existingHandle = m_managedShipHandle;
-            }
-            if (existingHandle != 0u && existingHandle != shipHandle) {
-                (void)DetachManagedSubSceneIfNeeded("superseded by another ship bay");
-            }
+            std::scoped_lock lock{ m_managedMutex };
+            existingHandle = m_managedShipHandle;
+            prevMode = m_managedMode;
+            prevKind = m_managedApproachKind;
+            // A fast approach can reach the door while the original attach is still streaming.
+            approachPending = prevMode == ManagedSubSceneMode::kApproach && IsLandedApproach(prevKind) &&
+                              existingHandle == shipHandle && m_managedShipCellFormId == cellId &&
+                              Engine::NowMs() - m_managedMountedMs < kMaxMountWaitMs;
+        }
+        if (existingHandle != 0u && existingHandle != shipHandle) {
+            (void)DetachManagedSubSceneIfNeeded("superseded by another ship bay");
+            prevMode = ManagedSubSceneMode::kNone;
         }
 
         const auto manageForBoard = [&] {
@@ -415,14 +423,7 @@ namespace OSF::Seamless
             m_managedMountedMs = Engine::NowMs();
         };
 
-        if (Engine::CellHasMountedSubScene(shipInteriorCell)) {
-            ManagedSubSceneMode      prevMode = ManagedSubSceneMode::kNone;
-            ShipApproachPreMountKind prevKind = ShipApproachPreMountKind::kNone;
-            {
-                std::scoped_lock lock{ m_managedMutex };
-                prevMode = m_managedMode;
-                prevKind = m_managedApproachKind;
-            }
+        if (approachPending || Engine::CellHasMountedSubScene(shipInteriorCell)) {
             // The game does not mount a landed ship while the player is outside, so one without an owner is taken over.
             (void)TakeBackPendingUnload(cellId);
             manageForBoard();
@@ -502,9 +503,9 @@ namespace OSF::Seamless
                 Engine::IsMenuOpen(Engine::Menu::kDialogue) ||
                 Engine::IsMenuOpen(Engine::Menu::kMain);
 
+            // Ground combat blocks a new preload, but the swinging door still needs its existing interior.
             const bool combatOrBusy =
                 !player || player->IsDead() || !player->parentCell ||
-                Engine::IsPlayerInCombat(player) ||
                 Engine::IsPlayerInDialogue() ||
                 Engine::IsPlayerInSpaceCombatSafe();
 
@@ -533,7 +534,7 @@ namespace OSF::Seamless
 
                 if (shipAndDoorOk) {
                     const float distMeters = player->GetPosition().GetDistance(doorRef->GetPosition());
-                    if (IsWithinMeters(distMeters, kApproachPreMountRadiusMeters)) {
+                    if (IsWithinMeters(distMeters, kLandedCancelRadiusMeters)) {
                         bool demoted = false;
                         {
                             std::scoped_lock lock{ m_managedMutex };
@@ -885,19 +886,15 @@ namespace OSF::Seamless
             return;
         }
         m_lastApproachEvalMs = nowMs;
-        auto cfg = ConfigManager::GetSingleton().Get();
 #ifdef OSF_SHIP_PROFILE
         const Bench::Scope evalTime{ Bench::Kind::kApproach };
-        // Exercise the normal approach cancellation without moving the benchmark camera.
-        if (Bench::g_capture && InterlockedCompareExchange(&Bench::g_capture->request, 0, 0) == 1) {
-            cfg.ship.landedEnabled = false;
-        }
 #endif
-
+        const auto  cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const main = RE::Main::GetSingleton();
 
         if (Engine::IsWorldGoingAway()) {
+            m_landedApproach = {};
             std::scoped_lock lock{ m_managedMutex };
             ClearManagedTrackingLocked();
             ClearDeferExitTrackingLocked();
@@ -935,8 +932,22 @@ namespace OSF::Seamless
         }
         // A held bay neither cancels its approach nor starts a new one.
         if (walkThroughBusy) {
+            m_landedApproach = {};
             return;
         }
+
+        const auto wantsInterior = [&](const LandedApproach::Entrance& entrance, Vec3 pos, bool loaded, bool busy) {
+#ifdef OSF_SHIP_PROFILE
+            // The stationary comparison holds each requested state without moving the player.
+            if (Bench::g_capture) {
+                const auto request = InterlockedCompareExchange(&Bench::g_capture->request, 0, 0);
+                if (request == 1 || request == 2) {
+                    return request == 2;
+                }
+            }
+#endif
+            return m_landedApproach.WantsInterior(entrance, pos, nowMs, loaded, busy);
+        };
 
         const bool blockingUi = loading || Engine::ReadGlobalLoadingScreenActive() != 0u ||
                                 Engine::IsMenuOpen(Engine::Menu::kSpaceshipEditor) || Engine::IsMenuOpen(Engine::Menu::kFader) ||
@@ -946,6 +957,7 @@ namespace OSF::Seamless
             const bool featureEnabled = cfg.enabled && IsApproachEnabled(curKind, cfg.ship);
 
             bool  stillValidState = false;
+            bool  keepLoaded = true;
             float distMeters = 9999.0f;
             if (player && player->parentCell) {
                 const auto playerPos = player->GetPosition();
@@ -963,8 +975,15 @@ namespace OSF::Seamless
                         homeShip->GetParentWorldSpace() == curWs) {
                         if (auto* doorRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(curDoorId);
                             doorRef && !doorRef->IsDisabled() && !doorRef->IsDeleted()) {
-                            stillValidState = true;
-                            distMeters = playerPos.GetDistance(doorRef->GetPosition());
+                            const auto base = doorRef->GetBaseObject();
+                            const auto pos = doorRef->GetPosition();
+                            stillValidState = base && !Engine::IsDoorBarred(*doorRef);
+                            distMeters = playerPos.GetDistance(pos);
+                            if (stillValidState) {
+                                keepLoaded = wantsInterior(
+                                    { curShipId, curDoorId, base->GetFormID(), ToVec3(pos), doorRef->GetAngleZ() },
+                                    ToVec3(playerPos), true, player->IsDead() || Engine::IsPlayerInCombat(player) || Engine::IsPlayerInDialogue());
+                            }
                         }
                     }
                 } else if (homeShip && !homeShip->IsDisabled() && !homeShip->IsDeleted() &&
@@ -988,7 +1007,7 @@ namespace OSF::Seamless
                 }
             }
 
-            if (ShouldCancelShipApproachPreMount(
+            if (!keepLoaded || ShouldCancelShipApproachPreMount(
                     curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, distMeters)) {
                 (void)DetachManagedSubSceneIfNeeded(
                     !stillValidState ? "approach ship state changed"
@@ -1033,6 +1052,12 @@ namespace OSF::Seamless
             in.doorBarred = doorInfo.isBarred;
             in.destIsStarstation = Engine::IsStarstation(*targetShip);
             in.destCellFormId = doorInfo.destCellFormId;
+            if (IsLandedApproach(kind) &&
+                !wantsInterior({ targetShip->GetFormID(), doorInfo.doorFormId, doorInfo.baseFormId,
+                                   ToVec3(doorInfo.doorPos), doorInfo.doorRot.z },
+                    ToVec3(playerPos), false, in.playerBusy || in.doorBarred)) {
+                return;
+            }
             in.destAlreadyMounted = Engine::CellHasMountedSubScene(doorInfo.destCell);
             in.distMeters = distMeters;
             in.availPhysMB = Engine::QueryAvailablePhysicalMemoryMB();
@@ -1091,7 +1116,7 @@ namespace OSF::Seamless
             if (!playerWs || hs->GetParentWorldSpace() != playerWs) {
                 return;
             }
-            if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), kApproachPreMountRadiusMeters + 60.0f)) {
+            if (!IsWithinMeters(playerPos.GetDistance(hs->GetPosition()), kLandedPreMountRadiusMeters + 60.0f)) {
                 return;
             }
 
@@ -1137,6 +1162,7 @@ namespace OSF::Seamless
                 m_landedEntrancesShipId = shipId;
                 m_landedEntrancesCellId = shipCellId;
                 m_landedEntrancesScanMs = nowMs;
+                m_landedApproach = {};
 #ifdef OSF_SHIP_PROFILE
                 const Bench::Scope landedScan{ Bench::Kind::kLandedScan };
 #endif
