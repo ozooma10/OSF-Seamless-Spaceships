@@ -230,7 +230,7 @@ def audit_targets(repo: Path, id_to_rva: dict[int, int], exe_path: Path) -> list
 
 
 def read_editor_ids(esm_path: Path, wanted: set[int]) -> dict[int, str]:
-    """The editor IDs of those records of a master file that are no placed objects."""
+    """The editor IDs of those records of a master file that are no worlds and nothing placed in one or in a cell."""
     found: dict[int, str] = {}
     with esm_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
         pos = 24 + struct.unpack_from("<I", data, 4)[0]
@@ -238,10 +238,11 @@ def read_editor_ids(esm_path: Path, wanted: set[int]) -> dict[int, str]:
             _, group_size, label = struct.unpack_from("<4sI4s", data, pos)
             end = pos + group_size
             record = pos + 24
-            while record < end and label not in (b"CELL", b"WRLD"):
+            while record < end and label != b"WRLD":
                 kind, size, flags, form_id = struct.unpack_from("<4sIII", data, record)
-                if kind == b"GRUP":  # what belongs to the record before it
-                    record += size
+                if kind == b"GRUP":  # a group has its type in place of the ID
+                    is_block_of_cells = form_id in (2, 3)
+                    record += 24 if is_block_of_cells else size  # the others hold what belongs to the record before them
                     continue
                 if form_id in wanted:
                     body = data[record + 24:record + 24 + size]
