@@ -38,7 +38,6 @@ void TestWalkThroughStepAndContinuousArrival();
 void TestArrivalDoorAutoCloseAndCameraTransform();
 void TestCompanionEntrance();
 void TestShipDoorAnimGraphRedirect();
-void TestLandingRampUse();
 
 void TestHatchShaft();
 void TestOpenHatch();

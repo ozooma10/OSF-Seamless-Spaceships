@@ -249,12 +249,6 @@ namespace OSF::Seamless::Engine
         return setting && setting->Is<bool>() ? setting : nullptr;
     }
 
-    RE::Setting* FindCrosshairReachSetting() noexcept
-    {
-        auto* const setting = RE::GetINISetting("fActivatePickLength:Interface");
-        return setting && setting->Is<float>() ? setting : nullptr;
-    }
-
     RE::Setting* FindPapyrusPostLoadUpdateSetting() noexcept
     {
         auto* setting = RE::GetINISetting("fPostLoadUpdateTimeMS:Papyrus");

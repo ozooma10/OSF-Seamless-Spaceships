@@ -9,7 +9,6 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - **Ladder bays** (Nova Galactic NG-6, Deimos 120LD and Hopetech Hope 4): the hatch opens and you climb the ladder with the game's own animations, up or down. You can also boost up or drop through the open hatch.
 - **No time to climb?** Look at the hatch and press your Jump key (Space, or Y on a controller) instead of E, and the hatch takes you to the other side without the climb.
 - **Docked ships and starstations:** go through an airlock, or a docking hatch in the ceiling or floor, without a loading screen.
-- **Your ship's landing ramp:** look at it and press E to close or open it, from outside or from inside the bay. It still comes down by itself when you land.
 - Your own ship and starstations load as you come near. Other ships load when you use their door, so expect a short pause at the hatch of a ladder bay and at airlocks. Loading them earlier would start their boarding encounter before you are aboard. The Key, the Crimson Fleet's station, waits for you in the same way, because a scene plays in its hall when you first come in.
 - Travel autosaves still happen. They wait until you are out of the doorway.
 
@@ -23,7 +22,7 @@ A Starfield SFSE plugin that lets you board and leave ships without a loading sc
 - **Space battles and conversations bring the loading screen back** for all ship doors.
 - **Doors inside a starstation keep their loading screen.** So do the airlocks of some quest ships and stations, such as the UC Vigilance, the Siren of the Stars and SY-920. The game unloads space when you enter those and loads it again when you leave.
 - **Walking or climbing in needs 1 GB of free memory** while the ship is not loaded yet. With less, the bay takes you aboard at once, still without a loading screen.
-- **Only your own ship's ramp has a prompt**, and only while the ship is on the ground. If you closed it, open it again before you remove the mod, because the game itself has no prompt for it.
+- **The landing ramp has no prompt any more.** Only version 0.6.0 had one. If you closed your ship's ramp with it, open it before you update, or land again, which brings it down.
 - **One version of the game.** The mod only runs on Starfield 1.16.244. On any other version SFSE says at the start that it is incompatible and leaves it out.
 
 ## Requirements
@@ -51,9 +50,8 @@ With [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) installed, t
 - walking through bay doors
 - climbing ladders
 - the "Jump through" prompt at ladder hatches
-- opening and closing the landing ramp
 
-An open bay or hatch shuts when you turn the mod, the walk or the climb on or off. If you closed your ship's landing ramp, open it before you turn off the ramp or the mod. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
+An open bay or hatch shuts when you turn the mod, the walk or the climb on or off. A ship that loaded while the mod was off takes you through its bay door at once until it loads again.
 
 All settings are in `SFSE/Plugins/OSF Seamless Spaceships.ini`, which is read when the game starts. The ones above only count there without OSF Settings.
 

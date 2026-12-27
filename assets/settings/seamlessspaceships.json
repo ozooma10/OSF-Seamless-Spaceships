@@ -9,7 +9,7 @@
         "key": "enabled",
         "type": "bool",
         "label": "Enable Seamless Spaceships",
-        "hint": "Turn the mod on or off. Open your landing ramp before turning it off.",
+        "hint": "Turn the mod on or off.",
         "default": true
       }
     ],
@@ -40,15 +40,6 @@
         "default": true,
         "enabledWhen": { "enabled": true, "ladderClimb": true },
         "disabledHint": "Turn on the mod and Climb ladders first."
-      },
-      {
-        "key": "landingRamp",
-        "type": "bool",
-        "label": "Open and close the landing ramp",
-        "hint": "Use your ship's ramp like a door. Open it before turning this off.",
-        "default": true,
-        "enabledWhen": { "enabled": true },
-        "disabledHint": "Turn on the mod first."
       }
     ]
   }

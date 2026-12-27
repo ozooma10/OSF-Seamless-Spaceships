@@ -64,16 +64,6 @@ namespace OSF::Seamless::Engine
         return ResolveLinkedDoor(LookupSpaceshipHandleByCellPtr(cell));
     }
 
-    RE::TESObjectREFR* GetShipOfOutsidePart(const RE::TESObjectREFR& part) noexcept
-    {
-        if (!part.extraDataList) {
-            return nullptr;
-        }
-        using fn_t = RE::TESObjectREFR* (*)(const RE::TESObjectREFR*);
-        static REL::Relocation<fn_t> fn{ REL::ID(IDs::Spaceship_GetExteriorRefOwner) };
-        return fn(&part);
-    }
-
     RE::NiPointer<RE::TESObjectREFR> GetPlayerHomeShipSafe(RE::PlayerCharacter* player) noexcept
     {
         RE::NiPointer<RE::TESObjectREFR> homeShip;

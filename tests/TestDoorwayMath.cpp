@@ -470,13 +470,3 @@ void TestShipDoorAnimGraphRedirect()
     CHECK(ResolveRedirectedShipDoorGraphPath("AnimTextData\\Tables\\Graphs\\DockingDoor01_Load.agx") == nullptr);
     CHECK(ResolveRedirectedShipDoorGraphPath(nullptr) == nullptr);
 }
-
-void TestLandingRampUse()
-{
-    // What the game's own switch does: a ramp on its way turns back.
-    CHECK(OpensWhenUsed(DoorOpenState::kClosed));
-    CHECK(OpensWhenUsed(DoorOpenState::kClosing));
-    CHECK(!OpensWhenUsed(DoorOpenState::kOpen));
-    CHECK(!OpensWhenUsed(DoorOpenState::kOpening));
-    CHECK(!OpensWhenUsed(DoorOpenState::kNone));
-}

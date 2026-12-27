@@ -15,7 +15,7 @@ KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull op
          "menu hatch use_hatch clear_way clear_bay save_idle position_hook position_engine "
          "switch_interior finalize docked_probe exit_ready attach_loads exit_sleep game_wait "
          "move_to_switch move_to_paths move_to_loads move_to_camera move_to_end cell_queue "
-         "pick distant_pick held_door visual_boost").split()
+         "pick held_door visual_boost").split()
 STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked"}
 MOD = "OSF Seamless Spaceships"
 EVENT = struct.Struct("<qII")

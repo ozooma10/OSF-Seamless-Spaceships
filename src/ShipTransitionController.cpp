@@ -7,7 +7,6 @@
 #include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "LadderHatch.h"
-#include "LandingRamp.h"
 #include "LightingBlend.h"
 #include "OSF/LocomotionAPI.h"
 #include "OpenedDoors.h"
@@ -323,7 +322,7 @@ namespace OSF::Seamless
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
             !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
-            !LandingRamp::AreHooksInstalled() || !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
+            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;
@@ -336,7 +335,6 @@ namespace OSF::Seamless
     {
         SettingsMenu::Connect();
         ApplyChosenSettings();
-        LandingRamp::OnDataLoaded();
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
         }
@@ -676,7 +674,6 @@ namespace OSF::Seamless
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
         OpenedDoors::OnFrame();
-        LandingRamp::OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
             CompanionArrival::OnFrame(nowMs);
@@ -722,9 +719,9 @@ namespace OSF::Seamless
         }
 
         config.Set(chosen);
-        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} jumpPrompt={} rampPrompt={}",
+        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} jumpPrompt={}",
             chosen.enabled, chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb,
-            chosen.ship.ladderHatchJumpPrompt, chosen.ship.landingRampPrompt);
+            chosen.ship.ladderHatchJumpPrompt);
     }
 
     ShipTransitionController::BayCrossing ShipTransitionController::StartCrossing(

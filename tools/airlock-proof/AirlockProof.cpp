@@ -465,6 +465,17 @@ namespace OSF::Seamless::AirlockProof
             return reply + std::format("drawn within {:.2f} m of the middle of the doorway, objects={}\n", meters, seen);
         }
 
+        // The ship that an engine or other part outside belongs to. Null for anything else.
+        [[nodiscard]] RE::TESObjectREFR* GetShipOfOutsidePart(const RE::TESObjectREFR& part)
+        {
+            if (!part.extraDataList) {
+                return nullptr;
+            }
+            using fn_t = RE::TESObjectREFR* (*)(const RE::TESObjectREFR*);
+            static REL::Relocation<fn_t> fn{ REL::ID(57351) };  // Spaceship_GetExteriorRefOwner, RVA 0x92F200
+            return fn(&part);
+        }
+
         // Hides the parts of the ship's outer hull with that in their names. The game draws the hull from inside the ship too.
         [[nodiscard]] std::string HideHull(RE::TESObjectREFR& inside, std::string_view name)
         {
@@ -476,7 +487,7 @@ namespace OSF::Seamless::AirlockProof
             std::size_t parts = 0;
             for (const auto* const cell : Engine::CollectLandedShipCells(ship.get(), ship->parentCell->cellWorldspace)) {
                 cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& part) {
-                    const auto root = part && Engine::GetShipOfOutsidePart(*part) == ship.get() ? part->Get3D(false) : nullptr;
+                    const auto root = part && GetShipOfOutsidePart(*part) == ship.get() ? part->Get3D(false) : nullptr;
                     if (root) {
                         const std::string_view model = root->name.c_str();
                         if (model.contains(name)) {
