@@ -1,1 +1,0 @@
-Board and leave ships without a loading screen. Walk through an open bay door, climb a ladder or use an airlock to board a docked ship or starstation. No ESM.
