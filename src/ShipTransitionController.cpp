@@ -677,6 +677,7 @@ namespace OSF::Seamless
         GiveUpStaleCrossing(nowMs);
         LadderHatch::OnFrame(nowMs);
         OpenedDoors::OnFrame();
+        LandingRamp::OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
             CompanionArrival::OnFrame(nowMs);
