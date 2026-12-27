@@ -1,5 +1,6 @@
 # Builds the release archive and checks it:
-#   build/release/OSF-Seamless-Spaceships-v<version>.zip  to publish, with SHA256SUMS.txt next to it
+#   build/release/OSF-Seamless-Spaceships-v<version>.zip  to publish, with SHA256SUMS.txt next to it. It only has the files
+#                                                         the game needs, so link to the license where it is published.
 #   build/symbols/v<version>/                             the matching PDB. Keep it, it is needed to read crash logs.
 param(
     [switch]$SkipBuild,
@@ -46,7 +47,6 @@ try {
     Copy-Item "$built\$name.dll", "assets\$name.ini" "$stage\SFSE\Plugins"
     Copy-Item 'assets\settings\seamlessspaceships.json' $schemas
     Copy-Item -Recurse 'assets\Meshes', 'assets\Geometries' $stage
-    Copy-Item 'README.md', 'LICENSE', 'EXCEPTIONS' $stage
     Copy-Item "$built\$name.pdb" $symbols
 
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
@@ -54,7 +54,7 @@ try {
 
     # git keeps the ladder pieces, so anything else in those folders is not part of the release.
     $pieces = git ls-files assets/Meshes assets/Geometries | ForEach-Object { $_ -replace '^assets/', '' }
-    $expected = @('EXCEPTIONS', 'LICENSE', 'README.md', "SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini",
+    $expected = @("SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini",
         'SFSE/Plugins/OSF/Settings/schemas/seamlessspaceships.json') + $pieces
     $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
     try { $entries = $archive.Entries.FullName -replace '\\', '/' | Where-Object { $_ -notlike '*/' } } finally { $archive.Dispose() }
