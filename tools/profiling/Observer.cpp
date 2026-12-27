@@ -169,7 +169,7 @@ namespace
             return inside ? 7u : 0u;
         }
         const auto pos = player->GetPosition();
-        const auto out = YawToForward2D(capture.yaw);
+        const auto out = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
         const float x = pos.x - capture.x;
         const float y = pos.y - capture.y;
         const auto cm = [](float meters) {

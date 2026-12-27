@@ -39,8 +39,13 @@ $manifest = Join-Path $bin 'benchmark.json'
 $targets = @('ShipObserver','ShipProfile',$modName)
 $takeoff = $Route -eq 'Takeoff'
 $course = $Route -eq 'Marathon'
-if ($course -and ($ShipList -ne '00055FBF' -or $Mode -ne 'Release' -or !$FrameProbe -or $Rounds -ne 1)) {
+if ($course -and ($Mode -ne 'Release' -or !$FrameProbe -or $Rounds -ne 1)) {
     throw 'Marathon uses -Mode Release -Rounds 1 -FrameProbe <private OSFRFrameProbe.dll>.'
+}
+if ($course) {
+    $courses = Get-Content -Raw -LiteralPath "$PSScriptRoot\profiling\BayCourses.json" | ConvertFrom-Json -AsHashtable
+    $bayCourse = $courses[$ShipList.ToUpperInvariant()]
+    if (!$bayCourse) { throw "No walk-in course for ship list $ShipList." }
 }
 if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff') { throw 'Only Hatch and Takeoff have a mod-absent control.' }
 if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
@@ -273,6 +278,7 @@ try {
         ram=[long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     }
     if ($Route -eq 'Residency') { $Run.bench.closedOnly = $ClosedOnly.IsPresent }
+    if ($course) { $Run.bench.course = $bayCourse }
     if ($course -and $Interactive) {
         $driver = "$PSScriptRoot\profiling\MarathonInput.cs"
         $Run.bench.keyboard = Get-Digest $driver

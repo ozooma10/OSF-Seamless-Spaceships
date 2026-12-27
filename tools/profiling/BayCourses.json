@@ -1,0 +1,6 @@
+{
+  "00055FBF": { "name": "Marathon", "bay": "Taiyo Ship Bed 200 Fore", "door": "001721E1", "bases": ["000F2C63"], "back": 41, "left": 22, "right": 22 },
+  "00055FBC": { "name": "Narwhal", "bay": "Taiyo Ship Bed 200 Aft", "door": "001721E1", "bases": ["000F3076"], "back": 44, "left": 22, "right": 22 },
+  "00055FBA": { "name": "Warwolf", "bay": "Stroud Stability Pro Port", "door": "0016C025", "bases": ["000F31CB"], "back": 32, "left": 30, "right": 30 },
+  "001EAA02": { "name": "Vanquisher", "bay": "Stroud Stability Pro Starboard", "door": "0016C025", "bases": ["00001E9F", "00001EA1", "00001EA6"], "back": 42, "left": 32, "right": 39 }
+}

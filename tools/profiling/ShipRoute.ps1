@@ -183,15 +183,19 @@ function Wait-BayState([int]$Code) {
     } 20
 }
 
+function Get-BayOutwardYaw {
+    # Positive thin axis faces the landing bay on these two exterior doors.
+    switch ($ship.doorBase) {
+        '0016C025' { $ship.yaw + [Math]::PI/2 }
+        '001721E1' { $ship.yaw }
+        default { throw 'Expected a Stroud or Taiyo walk-in bay.' }
+    }
+}
+
 function Invoke-BayResidency {
     # Hold the loaded window independently of the normal walking prediction.
     $maps.ShipProfile.Write(4,[int]2)
-    # Positive thin axis faces the landing bay on these two exterior doors.
-    $angle = switch ($ship.doorBase) {
-        '0016C025' { $ship.yaw + [Math]::PI/2 }
-        '001721E1' { $ship.yaw }
-        default { throw 'Residency requires a Stroud or Taiyo walk-in bay.' }
-    }
+    $angle = Get-BayOutwardYaw
     Set-ShipPosition ($ship.x+2*[Math]::Sin($angle)) ($ship.y+2*[Math]::Cos($angle)) ($ship.z+0.2)
     Start-Sleep -Seconds 4
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
@@ -255,14 +259,14 @@ function Get-CoursePoint {
 }
 
 function Set-CourseHeading([double]$Turn) {
-    $yaw = ($ship.yaw*180/[Math]::PI + $Turn + 360) % 360
+    $yaw = ($outwardYaw*180/[Math]::PI + $Turn + 360) % 360
     Send-ShipCommand ('player.setangle z ' + $yaw.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
     Start-Sleep -Milliseconds 350
 }
 
 function Set-CourseStart([double]$Forward,[double]$Side) {
-    $sn = [Math]::Sin($ship.yaw)
-    $cs = [Math]::Cos($ship.yaw)
+    $sn = [Math]::Sin($outwardYaw)
+    $cs = [Math]::Cos($outwardYaw)
     Set-ShipPosition ($ship.x+$Forward*$sn+$Side*$cs) ($ship.y+$Forward*$cs-$Side*$sn) ($pad.z+0.3)
     Start-Sleep -Seconds 4
     $point = Get-CoursePoint
@@ -322,7 +326,7 @@ function Invoke-CourseLeg([string]$Name,[double]$Turn,[string]$Axis,[double]$Goa
         if ($Name -eq 'board' -and $used -and $point.state -eq 9) {
             # Keep the failed straight approach. Separately measure crossing once the leaf is clear.
             $null = Save-Capture 'caught'
-            Set-ShipPosition ($ship.x+4*[Math]::Sin($ship.yaw)) ($ship.y+4*[Math]::Cos($ship.yaw)) ($ship.z+0.25)
+            Set-ShipPosition ($ship.x+4*[Math]::Sin($outwardYaw)) ($ship.y+4*[Math]::Cos($outwardYaw)) ($ship.z+0.25)
             Start-Sleep -Seconds 2
             Invoke-CourseLeg recovery 180 forward 0
             return
@@ -335,16 +339,24 @@ function Invoke-CourseLeg([string]$Name,[double]$Turn,[string]$Axis,[double]$Goa
 }
 
 function Invoke-MarathonCourse {
-    if ($ship.base -ne '000F2C63' -or $ship.doorBase -ne '001721E1') { throw 'Wrong ship or bay.' }
+    if ($ship.base -notin $bayCourse.bases -or $ship.doorBase -ne $bayCourse.door) { throw 'Wrong ship or bay.' }
+    $outwardYaw = Get-BayOutwardYaw
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
     Send-ShipCommand 'player.setangle x 0'
     $maps.ShipObserver.Write(4,[int]11)
     $lapError = $null
     try {
-        Set-CourseStart 10 -22
-        Invoke-CourseLeg front 90 side 22
-        Invoke-CourseLeg starboard 180 forward -41
-        Invoke-CourseLeg stern -90 side -22
+        Set-CourseStart 10 (-$bayCourse.left)
+        # Ship setup can outlast the foreground granted at load. Focus only before the first key.
+        if ($Interactive -and !(Get-GameState).foreground) {
+            $null = Invoke-Input 'focus'
+            $null = Wait-Observed 'foreground before lap' { Get-GameState } {
+                param($s) $s.loaded -and !$s.snapshotStale -and $s.foreground
+            } 10
+        }
+        Invoke-CourseLeg front 90 side $bayCourse.right
+        Invoke-CourseLeg starboard 180 forward (-$bayCourse.back)
+        Invoke-CourseLeg stern -90 side (-$bayCourse.left)
         Invoke-CourseLeg port 0 forward 10
     } catch {
         $lapError = $_.Exception.Message

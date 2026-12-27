@@ -255,9 +255,20 @@ def verify_course_input(path, bench, events, starts, ends):
             require(not keys["use"], "Unexpected door press")
 
 
+def boarding_course(bench):
+    courses = json.loads(Path(__file__).with_name("BayCourses.json").read_text(encoding="utf-8"))
+    ship_list = bench["shipList"].upper()
+    course = courses.get(ship_list)
+    # The original Marathon captures predate the per-ship course record.
+    require(course and bench.get("course", course if ship_list == "00055FBF" else None) == course,
+            "Unknown or changed walk-in course")
+    require(bench["mode"] == "Release" and bench["ship"]["base"] in course["bases"] and
+            bench["ship"]["doorBase"] == course["door"], "Wrong ship or bay for course")
+    return course
+
+
 def score_course(path, bench, events):
-    require(bench["mode"] == "Release" and bench["ship"]["base"] == "000F2C63" and
-            bench["ship"]["doorBase"] == "001721E1", "Expected the Marathon walk-in bay")
+    course = boarding_course(bench)
     presents = read_presents(path, bench)
     trace = read_trace(path / "ShipObserver.bin", True)["tick"]
     ticks = [stamp for stamp, _ in trace]
@@ -276,9 +287,13 @@ def score_course(path, bench, events):
     require(board[0][3] == 3 and board[0][1] > 14, "Missing detached start")
     if recovery:
         require(board[-1][3] == recovery[0][3] == 9 and recovery[0][1] > 3, "Missing open-door retry")
-    require(min(x for _, x, _, _ in lap) < -38 and max(y for _, _, y, _ in lap) > 20 and
-            min(y for _, _, y, _ in lap) < -20 and min(math.hypot(x, y) for _, x, y, _ in lap) < 12,
-            "Lap missed hull or entrance")
+    # Coordinates are relative to the outward normal of the door, including side-mounted bays.
+    corners = [(10, course["right"]), (-course["back"], course["right"]),
+               (-course["back"], -course["left"]), (10, -course["left"])]
+    for leg, (x, y) in zip(route[:4], corners):
+        _, end_x, end_y, _ = course_samples(trace, starts[leg], ends[leg])[-1]
+        require(abs(end_x-x) <= 2 and abs(end_y-y) <= 2, f"Missed {leg} corner")
+    require(min(math.hypot(x, y) for _, x, y, _ in lap) < 12, "Lap missed entrance")
     problems, review = [], []
     if any(state != 3 for _, _, _, state in lap):
         problems.append("Door or interior changed during lap")
@@ -301,7 +316,8 @@ def score_course(path, bench, events):
     log = (path / "logs" / (MOD+".log")).read_text(encoding="utf-8-sig")
     moves = transitions(log)
     if (recovery or board)[-1][3] == 7:
-        require(len(moves) == 1 and not moves[0]["exit"] and "Bay CROSSED dir=BoardDoor" in log, "Missing crossing")
+        require(len(moves) == 1 and not moves[0]["exit"] and "Bay CROSSED dir=BoardDoor atSeam=true" in log,
+                "Missing walk-in crossing at seam")
         if moves[0]["loading"]:
             problems.append("Loading screen or fade during transfer")
     else:
@@ -605,7 +621,8 @@ def bay_report(run):
 
 
 def course_report(run):
-    lines = ["# Marathon boarding", "", f"{run['id']} · {run['bench']['build']['revision']}", "",
+    course = boarding_course(run["bench"])
+    lines = [f"# {course['name']} boarding · {course['bay']}", "", f"{run['id']} · {run['bench']['build']['revision']}", "",
              f"The interior was mounted on {run['lapMounted']} of {run['lapTicks']} updates over a {run['lapMeters']} m lap.",
              f"The player covered the approach from 12 m to 4 m at {run['speed']} m/s. "
              f"The interior mounted at {run['mountedMeters']} m, {run['leadMs']} ms before the door began opening. "

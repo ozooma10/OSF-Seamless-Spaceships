@@ -119,9 +119,9 @@ class Scoring(unittest.TestCase):
             verify()
 
     def marathon_run(self, *, retry=False, drift_cm=0, pushback_cm=0):
-        self.bench.update(route="Marathon", ship=dict(base="000F2C63", doorBase="001721E1"))
+        self.bench.update(route="Marathon", shipList="00055FBF", ship=dict(base="000F2C63", doorBase="001721E1"))
         self.log.write_text("Approach PREMOUNT_OK kind=LandedHorizontalBay\nBay PROMOTE_PREMOUNT\n"
-                            "Bay CROSSED dir=BoardDoor\n"
+                            "Bay CROSSED dir=BoardDoor atSeam=true\n"
                             "Transition #1 COMPLETE landedExit=false totalMs=12 moveIntMs=10 moveExtMs=0 loadMenu=false fader=false\n"
                             "Transition #1 SETTLED longestFrameMs=15\n")
         events, rows = [], []
@@ -136,7 +136,7 @@ class Scoring(unittest.TestCase):
             x, y, state = 1000, 0, 3
             if t < 3000:
                 x = -4100 if 1200 <= t <= 1800 else 1000
-                y = -2200 if t <= 200 else 2200 if t >= 500 else 0
+                y = -2200 if t <= 200 or t >= 1800 else 2200 if t >= 500 else 0
             elif t < 7000:
                 x = max(60, 1600 - (t-3000)*8//10)
                 state = 3 if t < 3800 else 11 if t < 4600 else 9
@@ -158,6 +158,18 @@ class Scoring(unittest.TestCase):
         result = self.marathon_run(retry=True)
         self.assertIn("Open-door retry", result["windows"])
         self.assertEqual(result["problems"], ["Straight run ended outside the ship"])
+
+    def test_walk_in_course_matches_ship_and_door(self):
+        courses = json.loads(Path(__file__).with_name("BayCourses.json").read_text())
+        self.bench.update(shipList="00055FBA", course=courses["00055FBA"],
+                          ship=dict(base="000F31CB", doorBase="0016C025"))
+        self.assertEqual(score.boarding_course(self.bench)["name"], "Warwolf")
+        self.bench["ship"]["doorBase"] = "001721E1"
+        with self.assertRaisesRegex(ValueError, "Wrong ship or bay"):
+            score.boarding_course(self.bench)
+        self.bench["shipList"] = "00055FBC"
+        with self.assertRaisesRegex(ValueError, "changed walk-in course"):
+            score.boarding_course(self.bench)
 
     def test_marathon_sideways_shove_fails_even_when_player_boards(self):
         self.assertEqual(self.marathon_run(drift_cm=10)["problems"], [])

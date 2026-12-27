@@ -49,9 +49,18 @@ Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedO
 
 The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
 
-## Checking a lap and fast boarding on the Marathon
+## Checking a lap and fast boarding on walk-in bays
 
 The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. The first run must cross into the ship without moving more than 10 cm backward or off the doorway centerline. A successful retry from 4 m still counts as a failed first run.
+
+Choose one ship per run with `-ShipList`. The driver and observer measure the path relative to the exterior door. The [course definitions](tools/profiling/BayCourses.json) set the lap corners and expected ship and door forms.
+
+Ship | Bay | Ship list
+---|---|---
+Marathon (default) | Taiyo Ship Bed 200 Fore | `00055FBF`
+Narwhal | Taiyo Ship Bed 200 Aft | `00055FBC`
+Warwolf | Stroud Stability Pro Port | `00055FBA`
+Vanquisher | Stroud Stability Pro Starboard | `001EAA02`
 
 With permission for desktop input, add `'-Interactive'` to the script arguments and `(Resolve-Path 'tools\profiling\MarathonInput.cs').Path` to the payload. The driver holds W, sprints with Shift and presses E when the crosshair targets the door. It releases its keys on focus loss. The background command below uses the game's auto-move at 165% speed for the approach and activates the door by script.
 
@@ -61,7 +70,9 @@ Use the standalone `OSFRFrameProbe.dll` and adjacent build receipt from [OSF Ren
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
 $probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<frame-probe-run>\OSFRFrameProbe.dll').Path
 $bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
-& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $probe,"$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -Purpose 'Check the Marathon lap and fast boarding' -Wait
+$list = '00055FBF'
+$courses = (Resolve-Path 'tools\profiling\BayCourses.json').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-ShipList',$list,'-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $courses,$probe,"$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -Purpose "Check lap and fast boarding on $list" -Wait
 python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
 ```
 
