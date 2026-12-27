@@ -101,12 +101,10 @@ namespace OSF::Seamless
         LandedShipProbe probe{};
         probe.direction = direction;
 
-        if (const auto* ui = RE::UI::GetSingleton(); ui) {
-            probe.spaceshipEditorOpen = ui->IsMenuOpen("SpaceshipEditorMenu");
-            probe.loadingMenuOpen = ui->IsMenuOpen("LoadingMenu");
-            probe.faderMenuOpen = ui->IsMenuOpen("FaderMenu");
-            probe.dialogueMenuOpen = ui->IsMenuOpen("DialogueMenu");
-        }
+        probe.spaceshipEditorOpen = Engine::IsMenuOpen(Engine::Menu::kSpaceshipEditor);
+        probe.loadingMenuOpen = Engine::IsMenuOpen(Engine::Menu::kLoading);
+        probe.faderMenuOpen = Engine::IsMenuOpen(Engine::Menu::kFader);
+        probe.dialogueMenuOpen = Engine::IsMenuOpen(Engine::Menu::kDialogue);
         probe.loadingScreenActive = (Engine::ReadGlobalLoadingScreenActive() != 0u);
 
         probe.playerInSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
@@ -229,12 +227,10 @@ namespace OSF::Seamless
 
         DockedShipProbe probe{};
 
-        if (const auto* ui = RE::UI::GetSingleton(); ui) {
-            probe.spaceshipEditorOpen = ui->IsMenuOpen("SpaceshipEditorMenu");
-            probe.loadingMenuOpen = ui->IsMenuOpen("LoadingMenu");
-            probe.faderMenuOpen = ui->IsMenuOpen("FaderMenu");
-            probe.dialogueMenuOpen = ui->IsMenuOpen("DialogueMenu");
-        }
+        probe.spaceshipEditorOpen = Engine::IsMenuOpen(Engine::Menu::kSpaceshipEditor);
+        probe.loadingMenuOpen = Engine::IsMenuOpen(Engine::Menu::kLoading);
+        probe.faderMenuOpen = Engine::IsMenuOpen(Engine::Menu::kFader);
+        probe.dialogueMenuOpen = Engine::IsMenuOpen(Engine::Menu::kDialogue);
         probe.loadingScreenActive = (Engine::ReadGlobalLoadingScreenActive() != 0u);
 
         probe.playerInSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
@@ -498,16 +494,15 @@ namespace OSF::Seamless
             const auto  cfg = ConfigManager::GetSingleton().Get();
             auto* const main = RE::Main::GetSingleton();
             auto* const player = RE::PlayerCharacter::GetSingleton();
-            const auto* ui = RE::UI::GetSingleton();
 
             const bool blockingUi =
                 !main || main->quitGame || main->resetGame || main->isGameMenuPaused ||
                 Engine::ReadGlobalLoadingScreenActive() != 0u ||
-                (ui && (ui->IsMenuOpen("SpaceshipEditorMenu") ||
-                        ui->IsMenuOpen("LoadingMenu") ||
-                        ui->IsMenuOpen("FaderMenu") ||
-                        ui->IsMenuOpen("DialogueMenu") ||
-                        ui->IsMenuOpen("MainMenu")));
+                Engine::IsMenuOpen(Engine::Menu::kSpaceshipEditor) ||
+                Engine::IsMenuOpen(Engine::Menu::kLoading) ||
+                Engine::IsMenuOpen(Engine::Menu::kFader) ||
+                Engine::IsMenuOpen(Engine::Menu::kDialogue) ||
+                Engine::IsMenuOpen(Engine::Menu::kMain);
 
             const bool combatOrBusy =
                 !player || player->IsDead() || !player->parentCell ||
@@ -902,7 +897,6 @@ namespace OSF::Seamless
         const auto  cfg = ConfigManager::GetSingleton().Get();
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const main = RE::Main::GetSingleton();
-        const auto* ui = RE::UI::GetSingleton();
 
         if (Engine::IsWorldGoingAway()) {
             std::scoped_lock lock{ m_managedMutex };
@@ -915,7 +909,7 @@ namespace OSF::Seamless
         if (main->isGameMenuPaused) {
             return;
         }
-        const bool loading = ui && ui->IsMenuOpen("LoadingMenu");
+        const bool loading = Engine::IsMenuOpen(Engine::Menu::kLoading);
         if (loading && ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
             return;
         }
@@ -946,8 +940,8 @@ namespace OSF::Seamless
         }
 
         const bool blockingUi = loading || Engine::ReadGlobalLoadingScreenActive() != 0u ||
-                                (ui && (ui->IsMenuOpen("SpaceshipEditorMenu") ||
-                                        ui->IsMenuOpen("FaderMenu") || ui->IsMenuOpen("DialogueMenu")));
+                                Engine::IsMenuOpen(Engine::Menu::kSpaceshipEditor) || Engine::IsMenuOpen(Engine::Menu::kFader) ||
+                                Engine::IsMenuOpen(Engine::Menu::kDialogue);
         const bool inSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
         if (curMode == ManagedSubSceneMode::kApproach) {
             const bool featureEnabled = cfg.enabled && IsApproachEnabled(curKind, cfg.ship);

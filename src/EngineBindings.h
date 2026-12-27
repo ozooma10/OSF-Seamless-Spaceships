@@ -383,6 +383,18 @@ namespace OSF::Seamless::Engine
     // Memory & time
     [[nodiscard]] bool   ProbeReadable(std::uintptr_t addr, std::size_t size) noexcept;  // fast hot-path SEH probe
     [[nodiscard]] double NowMs() noexcept;
+
+    enum class Menu : std::uint8_t
+    {
+        kConsole = 0,
+        kDialogue,
+        kFader,
+        kLoading,
+        kMain,
+        kSpaceshipEditor
+    };
+
+    [[nodiscard]] bool IsMenuOpen(Menu menu);
     // The game cleans up by itself then, and touching its objects on top of that is not safe.
     [[nodiscard]] bool   IsWorldGoingAway();
 

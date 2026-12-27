@@ -1230,11 +1230,11 @@ namespace OSF::Seamless
         const Bench::Scope menuTime{ Bench::Kind::kMenu };
 #endif
         const auto* const main = RE::Main::GetSingleton();
-        const auto* const ui = RE::UI::GetSingleton();
         return !main || main->quitGame || main->resetGame || main->isGameMenuPaused ||
                Engine::ReadGlobalLoadingScreenActive() != 0u ||
                m_positionPlayerInFlight.load(std::memory_order_acquire) ||
-               (ui && (ui->IsMenuOpen("LoadingMenu") || ui->IsMenuOpen("FaderMenu") || ui->IsMenuOpen("MainMenu")));
+               Engine::IsMenuOpen(Engine::Menu::kLoading) || Engine::IsMenuOpen(Engine::Menu::kFader) ||
+               Engine::IsMenuOpen(Engine::Menu::kMain);
     }
 
     void ShipTransitionController::ServiceDeferredTravelAutosave(double nowMs)
