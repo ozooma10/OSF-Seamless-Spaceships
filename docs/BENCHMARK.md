@@ -84,7 +84,7 @@ finalize | Conditional loading-screen finalization after the original call
 docked_probe | Live checks for a docked door or cockpit request
 exit_ready | Exterior readiness evaluations, including the attached grid
 attach_loads | Processing completed loads between readiness evaluations
-exit_sleep | Actual elapsed time in requested one-millisecond sleeps, including scheduler delay
+exit_sleep | Actual elapsed time in requested sleeps, including scheduler delay. Each asks for half a millisecond and takes about one. Older captures asked for one and took about two.
 game_wait | The original game wait when the shortcut cannot be used
 move_to_switch, move_to_paths, move_to_loads, move_to_camera, move_to_end | The move into an interior in order, each part from the end of the one before: up to the cell switch, the wait for path searches, the wait for loads, the camera update, and the end. move_to_paths includes switch_interior.
 cell_queue | Attaching and detaching outdoor cells, in every update where it is not left out
