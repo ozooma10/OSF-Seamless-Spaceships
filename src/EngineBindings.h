@@ -470,6 +470,8 @@ namespace OSF::Seamless::Engine
     void                       WriteGlobalLoadingMenuSpinnerOnly(std::uint8_t value) noexcept;
     [[nodiscard]] std::uint8_t ReadGlobalAllowDeferredHavokAdd() noexcept;
     void                       WriteGlobalAllowDeferredHavokAdd(std::uint8_t value) noexcept;
+    // The game sets this wait when the player uses a door that leads elsewhere, and does not save until it is over.
+    void                       EndDoorUseWait(RE::TESObjectREFR& player) noexcept;
     [[nodiscard]] bool         ClearPlayerPendingTravelAutosaveBit(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool         IsSaveLoadManagerAutosavePending() noexcept;
     [[nodiscard]] bool         ClearSaveLoadManagerPendingAutosave() noexcept;

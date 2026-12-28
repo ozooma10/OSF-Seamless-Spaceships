@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -316,6 +317,14 @@ namespace OSF::Seamless::Engine
         if (flag) {
             *flag = value;
         }
+    }
+
+    void EndDoorUseWait(RE::TESObjectREFR& player) noexcept
+    {
+        // The time at which it ends, inside CommonLibSF's PlayerCharacter::unk0BD0. The game puts the lowest float here itself
+        // once it has moved the player (ID 102632 + 0x710), and reads it before every save (ID 98657 + 0x1FC).
+        constexpr std::size_t kWaitEnd = 0xBD4;
+        *reinterpret_cast<float*>(reinterpret_cast<std::uintptr_t>(&player) + kWaitEnd) = std::numeric_limits<float>::lowest();
     }
 
     bool ClearPlayerPendingTravelAutosaveBit(RE::PlayerCharacter* player) noexcept
