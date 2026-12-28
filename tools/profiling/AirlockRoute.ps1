@@ -282,7 +282,7 @@ function Test-AirlockSecondThoughts([string]$Name) {
 
 function Restore-AirlockSave {
     $maps.ShipObserver.Write(4,[int]0)
-    Send-ShipCommand 'load airlock_test11'
+    Send-ShipCommand "load $airlockSave"
     $null = Wait-Observed 'the load to start' { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
     $null = Wait-Observed 'the world after the load' { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
     Start-Sleep -Seconds 6
@@ -294,13 +294,17 @@ function Restore-AirlockSave {
     $null = Wait-AirlockAtRest 'At rest after the load'
 }
 
-function Save-InAirlock([string]$Save,[int]$AfterMs) {
+# Saves from the game's main update, as quicksaves and autosaves do. The console's save command saves from a background worker
+# while actors still update, because the console menu is not there to pause the game. That can hang or crash it.
+function Save-InAirlock([string]$What,[int]$AfterMs) {
     $null = Open-AirlockFromOutside
     Start-Sleep -Milliseconds $AfterMs
-    $before = @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count
-    Send-ShipCommand "save $Save"
-    $null = Wait-Observed 'the save file' { @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count } { param($n) $n -gt $before } 5
-    $null = Wait-AirlockAtRest "At rest after $Save"
+    $before = @((Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName)
+    Send-ShipCommand 'cgf "Game.RequestSave"'
+    $script:airlockSave = Wait-Observed 'the save file' {
+        (Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName | Where-Object { $_ -notin $before } | Select-Object -First 1
+    } { param($new) [bool]$new } 5
+    $null = Wait-AirlockAtRest "At rest after $What"
 }
 
 function Test-AirlockSaves([string]$Name) {
@@ -309,10 +313,10 @@ function Test-AirlockSaves([string]$Name) {
     # Each move of the ramp within 5 s of the last one once doubled the game's notes on it, until it stood still at the tenth.
     # The game has also ended at one of the first saves, always less than 0.8 s after the inside door began to open.
     $delays = 0,250,500,750,0,250,500,750,1000,1500,2000,2500
-    foreach ($i in 0..11) { Save-InAirlock "airlock_test$i" $delays[$i] }
+    foreach ($i in 0..11) { Save-InAirlock "save $i" $delays[$i] }
     Restore-AirlockSave
     for ($round=2; $round -le $Rounds; $round++) {
-        foreach ($i in 0,1) { Save-InAirlock "airlock_round${round}_$i" (200*$i) }
+        foreach ($i in 0,1) { Save-InAirlock "save $i of round $round" (200*$i) }
         Restore-AirlockSave
     }
     $null = Open-AirlockFromOutside
