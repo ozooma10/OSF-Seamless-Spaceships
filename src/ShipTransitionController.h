@@ -130,6 +130,7 @@ namespace OSF::Seamless
         // that is still so after the player has walked out.
         void OpenUncutBayHull(std::uint32_t hullFormId, bool viewedFromInside, const char* reason);
         void SetUncutBayHullHidden(bool hidden);
+        void KeepUncutBayHullHidden();
         void RestoreUncutBayHull(const char* reason);
 
         // The far door of a bay shuts the way the near one does. While they swing, the player still sees through both, so the
@@ -231,5 +232,6 @@ namespace OSF::Seamless
         double                     m_lastRenderPumpMs{ 0.0 };
 
         std::atomic<std::uint32_t> m_openUncutBayHullFormId{ 0 };
+        std::atomic<bool>          m_isUncutBayHullHidden{ false };
     };
 }

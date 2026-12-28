@@ -456,6 +456,7 @@ namespace OSF::Seamless
         }
         m_swappedDoorFormId = 0u;
         m_openUncutBayHullFormId.store(0u, std::memory_order_release);
+        m_isUncutBayHullHidden = false;
         OpenedDoors::Forget();
         g_passableRefs.Forget();
         VisualSnap::GetSingleton().RestoreNow(reason ? reason : "reset");
@@ -498,6 +499,15 @@ namespace OSF::Seamless
         if (auto* hullRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(
                 m_openUncutBayHullFormId.load(std::memory_order_acquire))) {
             (void)Engine::SetRefVisualHidden(hullRef, hidden);
+            m_isUncutBayHullHidden = hidden;
+        }
+    }
+
+    // The game sometimes shows a hidden model again by itself, and this one is a black wall across the open doorway.
+    void ShipTransitionController::KeepUncutBayHullHidden()
+    {
+        if (m_isUncutBayHullHidden) {
+            SetUncutBayHullHidden(true);
         }
     }
 
@@ -507,6 +517,7 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_stateMutex };
             m_bayIsShutAtMs = 0.0;
         }
+        m_isUncutBayHullHidden = false;
         const std::uint32_t id = m_openUncutBayHullFormId.exchange(0u, std::memory_order_acq_rel);
         if (id == 0u) {
             return;
@@ -667,6 +678,7 @@ namespace OSF::Seamless
         ServiceWalkThrough(nowMs);
         ServiceArrivalDoor(nowMs);
         ServiceShuttingBay(nowMs);
+        KeepUncutBayHullHidden();
         GiveUpStaleCrossing(nowMs);
         ServiceAirlock(nowMs);
         LadderHatch::OnFrame(nowMs);
