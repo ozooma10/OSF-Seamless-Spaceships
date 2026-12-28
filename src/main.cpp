@@ -74,7 +74,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     }
 #endif
 
-    REX::INFO("=== Seamless Spaceships v{} loading ===", OSF_SEAMLESS_VERSION_STR);
+    REX::INFO("=== OSF Seamless Spaceships v{} loading ===", OSF_SEAMLESS_VERSION_STR);
 
     if (!OSF::Seamless::ShipTransitionController::GetSingleton().OnPluginLoad()) {
         return true;

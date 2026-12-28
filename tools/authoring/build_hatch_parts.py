@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
-FOLDER = "SeamlessSpaceships"
+FOLDER = "OSFSeamlessSpaceships"
 
 PLASTIC = rb"Materials\Ships\Interior\Nova\ShipPlasticShinyGray01.mat"
 CLOTH = rb"Materials\Ships\Discovery\ShipClothPanel01.mat"
@@ -333,7 +333,7 @@ def build_nif(name, pieces):
         return struct.pack("<B", len(value) + 1) + value + b"\0"
 
     data = b"Gamebryo File Format, Version 20.2.0.7\n" + struct.pack("<IBIII", 0x14020007, 1, 12, len(blocks), 173)
-    data += short(b"") + struct.pack("<I", 3) + short(b"Seamless Spaceships") + short(b"")
+    data += short(b"") + struct.pack("<I", 3) + short(b"OSF Seamless Spaceships") + short(b"")
     data += struct.pack("<H", len(types)) + b"".join(struct.pack("<I", len(t)) + t for t in types)
     data += b"".join(struct.pack("<H", kind) for kind in kinds) + b"".join(struct.pack("<I", len(b)) for b in blocks)
     data += struct.pack("<II", len(strings), max(map(len, strings))) + b"".join(struct.pack("<I", len(s)) + s for s in strings)

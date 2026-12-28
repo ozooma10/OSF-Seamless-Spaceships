@@ -183,9 +183,9 @@ namespace OSF::Seamless
             const char* path;
         };
         constexpr std::array kModels{
-            ShaftModel{ 3.50f, "meshes/seamlessspaceships/hatchshaft350.nif" },  // Nova NG-6
-            ShaftModel{ 3.55f, "meshes/seamlessspaceships/hatchshaft355.nif" },  // both Deimos 120LD
-            ShaftModel{ 4.05f, "meshes/seamlessspaceships/hatchshaft405.nif" }   // Hope 4
+            ShaftModel{ 3.50f, "meshes/osfseamlessspaceships/hatchshaft350.nif" },  // Nova NG-6
+            ShaftModel{ 3.55f, "meshes/osfseamlessspaceships/hatchshaft355.nif" },  // both Deimos 120LD
+            ShaftModel{ 4.05f, "meshes/osfseamlessspaceships/hatchshaft405.nif" }   // Hope 4
         };
         constexpr float kToleranceMeters = 0.02f;
         for (const auto& [meters, path] : kModels) {

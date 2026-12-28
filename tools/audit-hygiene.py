@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Checks the source and the release files of Seamless Spaceships:
+Checks the source and the release files of OSF Seamless Spaceships:
   1. Every Address Library ID in src/ exists in the Address Library for 1.16.244.0, and the address in its comment is right.
   2. The calls and table slots that src/EngineBindings.h names lead where their comments say, in Starfield.exe itself.
   3. Every form ID in src/ is the record of Starfield.esm that its comment names.
@@ -275,7 +275,7 @@ def audit_forms(repo: Path, esm_path: Path) -> list[str]:
 
 def audit_ini_parity(repo: Path) -> list[str]:
     errors: list[str] = []
-    ini_path = repo / "assets" / "Seamless Spaceships.ini"
+    ini_path = repo / "assets" / "OSF Seamless Spaceships.ini"
     cfg_cpp = repo / "src" / "Config.cpp"
 
     ini_keys: dict[str, tuple[str, str, int]] = {}
@@ -405,7 +405,7 @@ def audit_menu_parity(repo: Path) -> list[str]:
 
 
 def audit_packaging(repo: Path) -> list[str]:
-    needed = ("assets/Seamless Spaceships.ini", "assets/settings/seamlessspaceships.json", "README.md", "LICENSE", "EXCEPTIONS")
+    needed = ("assets/OSF Seamless Spaceships.ini", "assets/settings/seamlessspaceships.json", "README.md", "LICENSE", "EXCEPTIONS")
     missing = [rel for rel in needed if not (repo / rel).is_file()]
     print(f"[Package] Release files: {len(needed) - len(missing)}/{len(needed)}")
     return [f"Required release file missing: {rel}" for rel in missing]
@@ -414,7 +414,7 @@ def audit_packaging(repo: Path) -> list[str]:
 def audit_models(repo: Path) -> list[str]:
     """Every model the source loads is there with its geometry, and nothing is there that no model uses."""
     sources = "".join(path.read_text(encoding="utf-8") for path in sorted((repo / "src").glob("*.[ch]*")))
-    wanted = set(re.findall(r'"(meshes/seamlessspaceships/[^"]+\.nif)"', sources))
+    wanted = set(re.findall(r'"(meshes/osfseamlessspaceships/[^"]+\.nif)"', sources))
     models = {path.relative_to(repo / "assets").as_posix().lower(): path for path in (repo / "assets" / "Meshes").rglob("*.nif")}
     geometry = {f"{path.parent.name}/{path.stem}" for path in (repo / "assets" / "Geometries").rglob("*.mesh")}
 
@@ -432,7 +432,7 @@ def audit_models(repo: Path) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Seamless Spaceships hygiene & AddrLib audit")
+    parser = argparse.ArgumentParser(description="OSF Seamless Spaceships hygiene & AddrLib audit")
     parser.add_argument("--vlib", type=Path, default=None, help=f"Path to {VLIB_NAME}")
     parser.add_argument("--exe", type=Path, default=GAME_ROOT / "Starfield.exe", help="Path to Starfield.exe 1.16.244.0")
     parser.add_argument("--esm", type=Path, default=GAME_ROOT / "Data" / "Starfield.esm", help="Path to Starfield.esm")

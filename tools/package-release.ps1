@@ -1,5 +1,5 @@
 # Builds the release archive from the release target, which logs less than the normal build, and checks it:
-#   build/release/Seamless-Spaceships-v<version>.zip      to publish, with SHA256SUMS.txt next to it. It only has the files
+#   build/release/OSF-Seamless-Spaceships-v<version>.zip  to publish, with SHA256SUMS.txt next to it. It only has the files
 #                                                         the game needs, so link to the license where it is published.
 #   build/symbols/v<version>/                             the matching PDB. Keep it, it is needed to read crash logs.
 param(
@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$name = 'Seamless Spaceships'
+$name = 'OSF Seamless Spaceships'
 
 function Invoke-Checked([scriptblock]$Command, [string]$What) {
     & $Command
@@ -39,7 +39,7 @@ try {
     $releaseDir = 'build\release'
     $stage = Join-Path $releaseDir 'stage'
     $symbols = "build\symbols\v$version"
-    $zip = Join-Path $releaseDir "Seamless-Spaceships-v$version.zip"
+    $zip = Join-Path $releaseDir "OSF-Seamless-Spaceships-v$version.zip"
 
     Remove-Item -Recurse -Force $stage, $zip -ErrorAction Ignore
     $schemas = "$stage\SFSE\Plugins\OSF\Settings\schemas"

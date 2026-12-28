@@ -73,8 +73,8 @@ namespace OSF::Seamless::Engine
         if (!hatchNode || FindChild(hatchNode, kPartsName)) {
             return hatchNode != nullptr;
         }
-        const auto ladder = LoadModel("meshes/seamlessspaceships/hatchladder.nif");
-        const auto top = LoadModel("meshes/seamlessspaceships/hatchladdertop.nif");
+        const auto ladder = LoadModel("meshes/osfseamlessspaceships/hatchladder.nif");
+        const auto top = LoadModel("meshes/osfseamlessspaceships/hatchladdertop.nif");
         const auto parts = NewFadeNode();
         if (!ladder || !top || !parts) {
             return false;

@@ -1,4 +1,4 @@
-# Seamless Spaceships
+# OSF Seamless Spaceships
 
 lets you board and leave ships without a loading screen.
 
@@ -88,7 +88,7 @@ $probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<frame-probe-run>\OSFRFr
 $bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
 $list = '00055FBF'
 $courses = (Resolve-Path 'tools\profiling\BayCourses.json').Path
-& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-ShipList',$list,'-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $courses,$probe,"$bin\ShipObserver.dll","$bin\Seamless Spaceships.dll","$bin\benchmark.json" -Purpose "Check lap and fast boarding on $list" -Wait
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-ShipList',$list,'-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $courses,$probe,"$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -Purpose "Check lap and fast boarding on $list" -Wait
 python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
 ```
 
