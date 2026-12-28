@@ -66,6 +66,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t MainUpdate = 99406;                          // RVA 0x1888410
         inline constexpr std::uint64_t MovePlayerToInteriorCell = 102642;           // RVA 0x1A25420
         inline constexpr std::uint64_t PlaceFollowersBehind = 100875;               // RVA 0x191C960
+        inline constexpr std::uint64_t NavObstacles_Update = 39699;                 // RVA 0x3BF2F0
         inline constexpr std::uint64_t TES_UpdateCellQueue = 46021;                 // RVA 0x5774B0
         inline constexpr std::uint64_t SwitchExteriorGrid = 46038;                  // RVA 0x57B7F0
         inline constexpr std::uint64_t AttachFinishedLoads = 127113;                // RVA 0x24259F0 (within the time one frame has for it)
@@ -179,6 +180,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kPosPlayerEndLoadingCall = 0x2ED5;          // ID 102632 + 0x2ED5 -> ID 46056 (EndLoadingScreen)
         inline constexpr std::ptrdiff_t kMoveIntSetAimPitchCall = 0x0676;           // ID 102642 + 0x0676 -> ID 101069 (Actor_SetAimPitch)
         inline constexpr std::ptrdiff_t kMoveIntSwitchCellCall = 0x124C;            // ID 102642 + 0x124C -> ID 46037 (SwitchInteriorCell)
+        inline constexpr std::ptrdiff_t kNavObstaclesAddCall = 0x01D9;              // ID 39699 + 0x01D9 -> ID 39708 (NavObstacles_Add)
         inline constexpr std::ptrdiff_t kCellQueueFinishAllCall = 0x01E2;           // ID 46021 + 0x01E2 -> ID 48998 (CellAttachDetachQueue_Step)
         inline constexpr std::ptrdiff_t kSwitchExtLoadingWaitCall1 = 0x060D;        // ID 46038 + 0x060D -> ID 127112 (SyncStreamingFlush)
         inline constexpr std::ptrdiff_t kSwitchExtLoadingWaitCall2 = 0x064F;        // ID 46038 + 0x064F -> ID 127112 (SyncStreamingFlush)

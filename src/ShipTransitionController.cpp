@@ -9,6 +9,7 @@
 #include "LadderClimb.h"
 #include "LadderHatch.h"
 #include "LightingBlend.h"
+#include "NavObstacles.h"
 #include "OSF/LocomotionAPI.h"
 #include "OpenedDoors.h"
 #include "SettingsMenu.h"
@@ -328,7 +329,7 @@ namespace OSF::Seamless
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
             !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
-            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
+            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled() || !NavObstacles::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;
