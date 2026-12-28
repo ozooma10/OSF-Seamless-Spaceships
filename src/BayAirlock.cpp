@@ -359,7 +359,8 @@ namespace OSF::Seamless::BayAirlock
                 return isInBay;
             });
         }
-        if (isRaising || (before->cycle.GetPhase() == Phase::kLowering && !isRampDown)) {
+        const bool isLowering = before->cycle.GetPhase() == Phase::kLowering;
+        if ((isRaising && rampState != DoorOpenState::kClosed) || (isLowering && !isRampDown)) {
             BringCompanionsIn(before->ramp, *player, isRaising, visitors);
             HoldStill(visitors.inBay);
         } else {
