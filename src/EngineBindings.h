@@ -129,6 +129,9 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
+        inline constexpr std::uint64_t Ref_DisableUserEvents = 63646;               // RVA 0xB6E030
+        inline constexpr std::uint64_t Ref_ReleaseUserEvents = 63647;               // RVA 0xB6E400
+        inline constexpr std::uint64_t HUD_ShowClimbingLadder = 91179;              // RVA 0x15CA320
         inline constexpr std::uint64_t ThirdPersonPlaceCamera = 113493;             // RVA 0x1E964B0
 
         // Landed & docked spaceship helpers and sub-scene attach/detach
