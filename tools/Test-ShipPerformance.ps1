@@ -22,7 +22,6 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $project 'build\windows\x64\releasedbg'
 $modName = 'Seamless Spaceships'
-$airlockShips = if ($ShipList) { @($ShipList) } else { '00055FBF','00055FBC','00055FBA','001EAA02' }
 if (!$ShipList) {
     $ShipList = switch ($Route) {
         Bay { '00055FBF' }

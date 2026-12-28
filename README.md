@@ -100,9 +100,9 @@ To check for drift on the ramp itself, use the same keyboard setup with `-Mode C
 
 ## Checking landing bays as airlocks
 
-The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so it starts rain and turns on the game's own `ENV_Debug_Weather_Corrosive`.
+The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so the observer makes the game's own rule `ENV_CND_InBreathableAtmosphere_Any` fail while it runs.
 
-It boards, leaves and changes its mind at the door on all four ships in the table above, or on one with `-ShipList`. On the first ship it also checks that nothing changes in safe air, and saves and loads while the ramp is up. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
+It boards, leaves and changes its mind at the door, saves and loads while the ramp is up, and checks that nothing changes in safe air. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
 
 ```powershell
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
@@ -111,7 +111,7 @@ $route = (Resolve-Path 'tools\profiling\AirlockRoute.ps1','tools\profiling\BayCo
 & '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Airlock','-SkipBuild' -Payload ($route + "$bin\ShipObserver.dll","$bin\Seamless Spaceships.dll","$bin\benchmark.json") -Purpose 'Check the landing bay airlock' -Wait
 ```
 
-Add `'-With','Suit Protocol,OSF Animation'` to load other MO2 mods as well. Look at the `ramp-up` and `in-bay` screenshots for how much room is left in the bay.
+Add `'-With','Suit Protocol,OSF Animation,OSF Settings 1.4.0'` to load other MO2 mods as well. With Suit Protocol the player wears a suit, and the run also checks that the helmet comes off only once the ramp is up and goes on before the ramp comes down. Look at the `ramp-up` and `in-bay` screenshots for how much room is left in the bay.
 
 ## Checking the camera after takeoff
 

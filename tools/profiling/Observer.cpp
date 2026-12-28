@@ -181,26 +181,40 @@ namespace
                static_cast<std::uint32_t>(Engine::GetDoorOpenState(door));
     }
 
+    // The test ships land in good air. This gives the game's own rule for breathable air the terms of one that does not hold
+    // there, so to everything that asks, the air is unsafe.
+    void SetGoodAir(bool isGood)
+    {
+        auto* const breathable = RE::TESForm::LookupByID<RE::BGSConditionForm>(0x23C7B8);  // ENV_CND_InBreathableAtmosphere_Any
+        const auto* const never = RE::TESForm::LookupByID<RE::BGSConditionForm>(0x4787B);  // ENV_CND_OnExtremePlanet_Corrosive
+        if (breathable && never) {
+            static auto* const own = breathable->conditions.head;
+            breathable->conditions.head = isGood ? own : never->conditions.head;
+        }
+    }
+
     // For a bay that is used as an airlock. Three bits each for the ramp, the outside and the inside door. Then whether the
     // player counts as inside an airlock, is aboard, whether the air at the door is unsafe and whether all this could be
     // read. Outdoors 11 bits for how far they are out from the door in 2 cm, and 8 bits for how high in 4 cm.
-    std::uint32_t ReadAirlock(Bench::Capture& capture)
+    std::uint32_t ReadAirlock(Bench::Capture& capture, bool isAirGood)
     {
+        SetGoodAir(isAirGood);
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const outside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
         auto* const inside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.inside);
         if (!player || !player->parentCell || !outside || !inside || Engine::IsWorldGoingAway()) {
             return 0u;
         }
-        if (capture.seat == 0u) {
-            const auto ship = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship);
-            const auto ramp = Engine::FindBayRamp(*outside, ship);
-            capture.seat = ramp ? ramp->refFormId : 0u;
+        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship))) {
+            capture.seat = found->refFormId;
+            std::atomic_ref(capture.stackTop).store(found->inTheWayFormId);
         }
         auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
         if (!ramp) {
             return 0u;
         }
+        // The mod asks about the air at the door. This is to compare it with the air around the player.
+        std::atomic_ref(capture.stackDepth).store(Engine::IsAirUnsafeAt(*player) ? 1u : 0u);
         std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
                                static_cast<std::uint32_t>(Engine::GetDoorOpenState(outside)) << 3 |
                                static_cast<std::uint32_t>(Engine::GetDoorOpenState(inside)) << 6 |
@@ -242,9 +256,9 @@ namespace
                     std::atomic_ref(capture.camera).store(sample);
                     return;
                 }
-                const auto state = request == 10 ? ReadBayState(capture) : request == 13 ? ReadAirlock(capture) : 0u;
+                const auto state = request == 10 ? ReadBayState(capture) : request == 13 || request == 14 ? ReadAirlock(capture, request == 13) : 0u;
                 Bench::Record({ now, state, Bench::Kind::kTick });
-                if (request == 10 || request == 13) {
+                if (request == 10 || request == 13 || request == 14) {
                     std::atomic_ref(capture.camera).store(state);
                     return;
                 }
