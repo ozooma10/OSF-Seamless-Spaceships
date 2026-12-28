@@ -12,7 +12,7 @@ param(
     [ValidateRange(4,60)][int]$Seconds = 10,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
-    [string]$With,  # other MO2 mods to load for Airlock, or the ship packs for PackBays, comma separated. A pack can be a folder.
+    [string]$With,  # other MO2 mods to load for Airlock and Ladder, or the ship packs for PackBays, comma separated. Can be a folder except for Airlock.
     [string]$Bays,  # names from PackBays.json or of ladder bays, comma separated. All of them if left out.
     [switch]$ClosedOnly,
     [switch]$Interactive,
@@ -54,13 +54,13 @@ if ($course) {
 $packBays = $Route -eq 'PackBays'
 $airlock = $Route -in 'Airlock','LadderAirlock'
 if (($packBays -or $airlock) -and $Mode -notin 'Build','Release') { throw 'The airlock routes and PackBays use -Mode Release.' }
-if ($With -and !$packBays -and $Route -ne 'Airlock') { throw '-With is only for Airlock and PackBays.' }
+if ($With -and !$packBays -and $Route -notin 'Airlock','Ladder') { throw '-With is only for Airlock, Ladder and PackBays.' }
 if ($packBays -and $Mode -eq 'Release' -and !$With) { throw 'PackBays needs the ship packs in -With.' }
 if ($Bays -and !$packBays -and $Route -ne 'LadderAirlock') { throw '-Bays is only for PackBays and LadderAirlock.' }
 $others = @($With -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $packFolders = @($others | Where-Object { [IO.Path]::IsPathRooted($_) })
 $others = @($others | Where-Object { $_ -notin $packFolders })
-if ($packFolders -and !$packBays) { throw 'Only PackBays takes a folder in -With.' }
+if ($packFolders -and !$packBays -and $Route -ne 'Ladder') { throw 'Only Ladder and PackBays take a folder in -With.' }
 if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff','Marathon') { throw 'No mod-absent control for this route.' }
 if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
     throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
@@ -197,6 +197,7 @@ function Initialize-ShipBenchmark {
     }
     if ($takeoff) { Install-FlightPlugins $plugins }
     if ($packBays) { Install-PackShips }
+    elseif ($packFolders) { foreach ($folder in $packFolders) { Copy-Tree $folder "$ModRoot\$HarnessModName" } }
     if ($course) {
         $receipt = Get-Content -Raw -LiteralPath (Join-Path (Split-Path $FrameProbe) 'result.json') | ConvertFrom-Json
         if ($receipt.outcome -ne 'pass' -or $receipt.hash -ne (Get-Digest $FrameProbe) -or
@@ -227,6 +228,8 @@ function Initialize-ShipBenchmark {
                 Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchClimb 0
             }
             if ($airlock) { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
+            # One press opens the hatch and climbs, as in 0.1.0.
+            if ($Route -eq 'Ladder') { Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchAutoClimb 1 }
         }
         $Run.bench.effectiveIni = Get-Digest "$plugins\$modName.ini"
         Copy-Item -LiteralPath "$plugins\$modName.ini" -Destination $Run.path
@@ -245,7 +248,8 @@ function Connect-ShipBenchmark {
     if (!$game -or $game.SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Unexpected game session.' }
     $Run.bench.runtime = $game.MainModule.FileVersionInfo.FileVersion
     $Run.bench.loaded = @{}
-    foreach ($name in ($targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions','MaxQ','SoftLanding','OSFRFrameProbe'))) {
+    $names = $targets + @('OSFTestHarness','AutoStartSFSE','OSF Seamless Transitions','MaxQ','SoftLanding','OSFRFrameProbe') + @($Run.bench.staged.Keys)
+    foreach ($name in $names | Select-Object -Unique) {
         $module = @($game.Modules | Where-Object ModuleName -EQ "$name.dll")
         if (!$Run.bench.staged.ContainsKey($name)) {
             if ($module.Count) { throw "Unexpected module $name" }
@@ -340,7 +344,7 @@ try {
         elseif ($packBays) { 'All bay checks passed. Look for walls and gaps in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
-    if (($takeoff -and $message.StartsWith('[camera]')) -or (($packBays -or $airlock) -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
+    if (($takeoff -and $message.StartsWith('[camera]')) -or (($packBays -or $airlock -or $Route -eq 'Ladder') -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
     Write-Warning $message
     if ($Session) {
         try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }

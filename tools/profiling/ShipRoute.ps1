@@ -152,7 +152,8 @@ function Invoke-DockedCrossings {
     }
 }
 
-function Invoke-ShipClimb([bool]$Up,[int]$Round) {
+# HangSeconds is how long the player stays still on the ladder before the first key.
+function Invoke-ShipClimb([bool]$Up,[int]$Round,[int]$HangSeconds = 0) {
     if (!$Interactive -or $Route -ne 'Ladder') { throw 'Ladder input was not selected.' }
     $door = if ($Up) { $ship.outside } else { $ship.inside }
     $direction = if ($Up) { 'up' } else { 'down' }
@@ -160,19 +161,44 @@ function Invoke-ShipClimb([bool]$Up,[int]$Round) {
     $side = if ($Up) { 'inside' } else { 'outside' }
     $log = Join-Path $Run.logs "$(if ($Mode -eq 'Profile') { 'ShipProfile' } else { $modLog }).log"
     $number = 2*$Round - [int]$Up
-    Send-ShipCommand "$door.activate player 1"
-    $null = Wait-ShipLog "\[Ladder\] Climbing $direction at hatch" $Round
-    for ($hold=0; $hold -lt 16; $hold++) {
-        if (@(Select-String -LiteralPath $log -SimpleMatch '[Ladder] Climb ended').Count -ge $number) { break }
+    $path = [Collections.Generic.List[object]]::new()
+    $timer = [Diagnostics.Stopwatch]::new()
+    # Where the player is from the foot of the ladder. False once the climb has ended.
+    $follow = {
         $state = Get-GameState
         if (!$state.loaded -or $state.snapshotStale -or !$state.foreground -or
             $state.foregroundPid -ne $Run.bench.session -or $state.pid -ne $Run.bench.session -or
             'PauseMenu' -in $state.menus -or 'MessageBoxMenu' -in $state.menus) {
             throw 'Ladder input stopped. The owned gameplay window is no longer ready.'
         }
-        Send-Key $key 700
+        $path.Add(@{ s=[Math]::Round($timer.Elapsed.TotalSeconds,2); up=[Math]::Round($state.position.z-$ship.z,2)
+            aside=[Math]::Round([Math]::Sqrt([Math]::Pow($state.position.x-$ship.x,2)+[Math]::Pow($state.position.y-$ship.y,2)),2) })
+        @(Select-String -LiteralPath $log -SimpleMatch '[Ladder] Climb ended').Count -lt $number
     }
-    $null = Wait-ShipLog '\[Ladder\] Climb ended' $number
+    Send-ShipCommand "$door.activate player 1"
+    $null = Wait-ShipLog "\[Ladder\] Climbing $direction at hatch" $Round
+    $timer.Start()
+    $isClimbing = & $follow
+    while ($isClimbing -and $timer.Elapsed.TotalSeconds -lt $HangSeconds) {
+        Start-Sleep -Milliseconds 250
+        $isClimbing = & $follow
+    }
+    $null = Save-Capture "climb-$direction-$Round"
+    for ($hold=0; $isClimbing -and $hold -lt 16; $hold++) {
+        Send-Key $key 700
+        $isClimbing = & $follow
+    }
+    Add-Evidence 'climb' $direction @{ round=$Round; hang=$HangSeconds; keys=$hold; ended=!$isClimbing; path=$path }
+    if ($isClimbing) {
+        $null = Save-Capture "stuck-$direction-$Round"
+        throw "[failed] Stuck on the ladder going $direction in round $Round, $($path[-1].up) m up"
+    }
+    $ended = Wait-ShipLog '\[Ladder\] Climb ended after ([\d.]+) s, steppedOff=\w+ up=([-\d.]+)' $number
+    Write-Host "Round $Round $direction took $($ended.Groups[1].Value) s with $hold keys"
+    if ($Up -and [double]$ended.Groups[2].Value -lt 3) {
+        $null = Save-Capture "left-behind-$Round"
+        throw "[failed] The climb of round $Round ended $($ended.Groups[2].Value) m up, outside the ship"
+    }
     $null = Wait-ShipLog "\[Ladder\] Hatch CROSSED to=$side" $Round
     $null = Wait-ShipCell $ship.cell -Outside:(!$Up)
 }
@@ -442,7 +468,12 @@ function Invoke-ShipRoute {
     }
     if ($Route -eq 'Ladder') {
         for ($i=1; $i -le $Rounds; $i++) {
-            Measure-ShipWindow 'board' $i { Invoke-ShipClimb $true $i }
+            if ($With) {
+                # Third and first person take turns. After one round of each, the player hangs on the ladder for a while first.
+                Send-ShipCommand "cgf `"Game.Force$(if ($i % 2) { 'Third' } else { 'First' })Person`""
+                Start-Sleep -Seconds 1
+            }
+            Measure-ShipWindow 'board' $i { Invoke-ShipClimb $true $i $(if ($With -and $i -gt 2) { 12 } else { 0 }) }
             if ($i -eq 1) { Measure-ShipWindow 'interior' 0 }
             Measure-ShipWindow 'exit' $i { Invoke-ShipClimb $false $i }
         }
