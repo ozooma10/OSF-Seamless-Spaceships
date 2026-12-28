@@ -3,6 +3,7 @@
 
 #include "CrashNotes.h"
 
+#include <algorithm>
 #include <unordered_map>
 
 namespace
@@ -277,7 +278,9 @@ namespace
         }
         if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship))) {
             capture.seat = found->refFormId;
-            const auto onRamp = Engine::FindBayVisitors(*found).onRamp;
+            // Sarah only if nobody else is there
+            auto onRamp = Engine::FindBayVisitors(*found).onRamp;
+            std::ranges::partition(onRamp, [](const auto& visitor) { return visitor.formId != 0x5986u; });
             std::atomic_ref(capture.stackTop).store(onRamp.empty() ? 0u : onRamp.front().formId);
         }
         auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
