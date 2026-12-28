@@ -176,12 +176,25 @@ void TestAirlockCycle()
 
 void TestAirlockWarning()
 {
-    // For somebody in the bay, whenever the ramp is about to move or on its way
-    CHECK(IsAirlockWarning(Phase::kRaising, false, true));
-    CHECK(!IsAirlockWarning(Phase::kDoorInUse, false, true));
-    CHECK(IsAirlockWarning(Phase::kDoorInUse, true, true));
-    CHECK(IsAirlockWarning(Phase::kLowering, false, true));
-    CHECK(!IsAirlockWarning(Phase::kIdle, false, true));
+    // For somebody in the bay who changes their mind: once as the ramp comes up, and once as the door shuts. A walk-in door is
+    // shut a moment before the ramp starts to come down.
+    struct Moment
+    {
+        Phase phase;
+        bool  isDoorShutting;
+    };
+    constexpr Moment moments[]{ { Phase::kRaising, false }, { Phase::kDoorInUse, false }, { Phase::kDoorInUse, true },
+        { Phase::kDoorInUse, false }, { Phase::kLowering, false }, { Phase::kIdle, false } };
+    bool wasWarning = false;
+    int  timesRung = 0;
+    for (const auto& moment : moments) {
+        const bool isWarning = IsAirlockWarning(moment.phase, moment.isDoorShutting, true);
+        timesRung += isWarning && !wasWarning ? 1 : 0;
+        wasWarning = isWarning;
+    }
+    CHECK(timesRung == 2);
+
+    // Nobody hears them from inside the ship.
     for (const auto phase : { Phase::kRaising, Phase::kDoorInUse, Phase::kLowering }) {
         CHECK(!IsAirlockWarning(phase, true, false));
     }

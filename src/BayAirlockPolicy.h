@@ -305,10 +305,11 @@ namespace OSF::Seamless
         double m_waitedMs{ 0.0 };
     };
 
-    // Bells warn whoever is in the bay that the ramp moves. Before it comes down they already ring as the door shuts.
+    // Bells warn whoever is in the bay that the ramp moves. They begin to ring when this turns true. Before the ramp comes down
+    // that is as the door shuts, and not again once it starts to move.
     [[nodiscard]] constexpr bool IsAirlockWarning(AirlockCycle::Phase phase, bool isDoorShutting, bool isPlayerInBay) noexcept
     {
         using enum AirlockCycle::Phase;
-        return isPlayerInBay && (phase == kRaising || phase == kLowering || (phase == kDoorInUse && isDoorShutting));
+        return isPlayerInBay && (phase == kRaising || (phase == kDoorInUse && isDoorShutting));
     }
 }
