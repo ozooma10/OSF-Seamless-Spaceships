@@ -18,6 +18,24 @@ function Wait-ShipCell([long]$Cell, [switch]$Outside) {
     } 60
 }
 
+# Saves from the game's main update, as quicksaves and autosaves do. The console's save command saves from a background worker
+# while actors still update, because the console menu is not there to pause the game. That can hang or crash it.
+function Save-ShipGame {
+    $before = @((Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName)
+    Send-ShipCommand 'cgf "Game.RequestSave"'
+    Wait-Observed 'the save file' {
+        (Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName | Where-Object { $_ -notin $before } | Select-Object -First 1
+    } { param($new) [bool]$new } 5
+}
+
+function Restore-ShipGame([string]$Save) {
+    $maps.ShipObserver.Write(4,[int]0)
+    Send-ShipCommand "load $Save"
+    $null = Wait-Observed 'the load to start' { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
+    $null = Wait-Observed 'the world after the load' { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
+    Start-Sleep -Seconds 6
+}
+
 function Get-ShipBay {
     $view = $maps.ShipObserver
     $null = Wait-Observed 'Active home ship and paired bay doors' {

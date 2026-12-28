@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon','Airlock')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon','Airlock','PackBays')][string]$Route = 'Hatch',
     [string]$FrameProbe,
     [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
@@ -12,7 +12,8 @@ param(
     [ValidateRange(4,60)][int]$Seconds = 10,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
-    [string]$With,  # other MO2 mods to load for Airlock, comma separated
+    [string]$With,  # other MO2 mods to load for Airlock, or the ship packs for PackBays, comma separated. A pack can be a folder.
+    [string]$Bays,  # names from PackBays.json, or all of the packs, comma separated
     [switch]$ClosedOnly,
     [switch]$Interactive,
     [switch]$SkipBuild
@@ -50,10 +51,16 @@ if ($course) {
     $bayCourse = $courses[$ShipList.ToUpperInvariant()]
     if (!$bayCourse) { throw "No walk-in course for ship list $ShipList." }
 }
-if (($Route -eq 'Airlock' -and $Mode -notin 'Build','Release') -or ($With -and $Route -ne 'Airlock')) {
-    throw 'Airlock uses -Mode Release. -With is for Airlock only.'
+$packBays = $Route -eq 'PackBays'
+if ((($packBays -or $Route -eq 'Airlock') -and $Mode -notin 'Build','Release') -or ($With -and !$packBays -and $Route -ne 'Airlock')) {
+    throw 'Airlock and PackBays use -Mode Release. -With is only for them.'
 }
+if ($packBays -and $Mode -eq 'Release' -and !$With) { throw 'PackBays needs the ship packs in -With.' }
+if ($Bays -and !$packBays) { throw '-Bays is for PackBays only.' }
 $others = @($With -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$packFolders = @($others | Where-Object { [IO.Path]::IsPathRooted($_) })
+$others = @($others | Where-Object { $_ -notin $packFolders })
+if ($packFolders -and !$packBays) { throw 'Only PackBays takes a folder in -With.' }
 if ($Mode -eq 'Control' -and $Route -notin 'Hatch','Takeoff','Marathon') { throw 'No mod-absent control for this route.' }
 if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -or ($Interactive -and $Mode -eq 'Build')) {
     throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
@@ -131,6 +138,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$PSScriptRoot\profiling\ShipRoute.ps1"
 . "$PSScriptRoot\profiling\Takeoff.ps1"
 . "$PSScriptRoot\profiling\AirlockRoute.ps1"
+. "$PSScriptRoot\profiling\PackBayRoute.ps1"
 
 $script:Config.TestProfile = 'OSF Ship Benchmark'
 $script:HarnessModName = 'OSF Ship Benchmark - Payload'
@@ -187,6 +195,7 @@ function Initialize-ShipBenchmark {
         Copy-Item -LiteralPath "$from\$name.dll" $plugins
     }
     if ($takeoff) { Install-FlightPlugins $plugins }
+    if ($packBays) { Install-PackShips }
     if ($course) {
         $receipt = Get-Content -Raw -LiteralPath (Join-Path (Split-Path $FrameProbe) 'result.json') | ConvertFrom-Json
         if ($receipt.outcome -ne 'pass' -or $receipt.hash -ne (Get-Digest $FrameProbe) -or
@@ -307,7 +316,7 @@ try {
         $frameView = $frameMap.CreateViewAccessor()
         $frameView.Write(0,[uint32]0x31524650)
     }
-    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1" -Destination $dir
+    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1","$PSScriptRoot\profiling\PackBayRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
     if ($course -and ($frameView.ReadUInt32(4) -ne $Run.bench.session -or $frameView.ReadUInt32(8) -ne 1 -or
@@ -316,16 +325,19 @@ try {
         Invoke-Takeoff
     } elseif ($Route -eq 'Airlock') {
         Invoke-AirlockRoute
+    } elseif ($packBays) {
+        Invoke-PackBayRoute
     } else {
         Invoke-ShipRoute
     }
     Start-Sleep -Milliseconds 500
     $outcome = 'passed'
     $message = if ($takeoff) { 'Check the view in orbit and on foot in the screenshots.' }
-        elseif ($Route -eq 'Airlock') { 'All airlock checks passed. Look at the bay with the ramp up in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
+        elseif ($Route -eq 'Airlock') { 'All airlock checks passed. Look at the bay with the ramp up in the screenshots.' }
+        elseif ($packBays) { 'All bay checks passed. Look for walls and gaps in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
-    if (($takeoff -and $message.StartsWith('[camera]')) -or ($Route -eq 'Airlock' -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
+    if (($takeoff -and $message.StartsWith('[camera]')) -or (($packBays -or $Route -eq 'Airlock') -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
     Write-Warning $message
     if ($Session) {
         try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }

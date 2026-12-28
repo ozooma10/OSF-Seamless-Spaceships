@@ -63,6 +63,15 @@ For a live check, use a disposable save with Horizontal Bay Walk-Through enabled
 
 Check the development log for `UncutBayInteriorWall` or `UnknownBayHull` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
 
+The `PackBays` route does this live check for installed ship packs, without desktop input. `pack_ships.py` copies four vanilla ships into a private plugin and swaps only their landing bay, as listed in [PackBays.json](tools/profiling/PackBays.json). At a bay that should open, the player walks through both ways with the game's own auto-move and shuts the doors behind them. At a bay with a wall, they have to arrive at the first press and stay there. Look for walls and gaps in the screenshots.
+
+```powershell
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','PackBays','-SkipBuild','-With',"Matilija's Aerospace,Stroud Premium Edition" -Payload "$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -TimeoutMinutes 50 -Purpose 'Walk through the modded landing bays' -Wait
+```
+
+`-With` takes the names of MO2 mods, and full paths of folders with a pack that is not in MO2. `-Bays` limits the run to some names from the list. To add a bay, give its plugin, module, ship and how far to move it, so that its door meets the ship where the vanilla one did. The private plugin holds data of the game. Do not share it.
+
 ## Measuring the cost of a landed interior
 
 Build the private probes with `pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build`. For a requested local run, use the [game queue](../OSF%20Test%20Harness/GAME_QUEUE.md) with the game closed. This route uses the disposable fixture and sends no desktop input.

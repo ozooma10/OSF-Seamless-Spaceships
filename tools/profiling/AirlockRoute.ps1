@@ -281,11 +281,7 @@ function Test-AirlockSecondThoughts([string]$Name) {
 }
 
 function Restore-AirlockSave {
-    $maps.ShipObserver.Write(4,[int]0)
-    Send-ShipCommand "load $airlockSave"
-    $null = Wait-Observed 'the load to start' { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
-    $null = Wait-Observed 'the world after the load' { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
-    Start-Sleep -Seconds 6
+    Restore-ShipGame $airlockSave
     $script:ship = Get-ShipBay
     # What was read before the load does not count any more.
     $maps.ShipObserver.Write(48,[uint32]0)
@@ -294,16 +290,10 @@ function Restore-AirlockSave {
     $null = Wait-AirlockAtRest 'At rest after the load'
 }
 
-# Saves from the game's main update, as quicksaves and autosaves do. The console's save command saves from a background worker
-# while actors still update, because the console menu is not there to pause the game. That can hang or crash it.
 function Save-InAirlock([string]$What,[int]$AfterMs) {
     $null = Open-AirlockFromOutside
     Start-Sleep -Milliseconds $AfterMs
-    $before = @((Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName)
-    Send-ShipCommand 'cgf "Game.RequestSave"'
-    $script:airlockSave = Wait-Observed 'the save file' {
-        (Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).BaseName | Where-Object { $_ -notin $before } | Select-Object -First 1
-    } { param($new) [bool]$new } 5
+    $script:airlockSave = Save-ShipGame
     $null = Wait-AirlockAtRest "At rest after $What"
 }
 

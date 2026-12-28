@@ -146,7 +146,8 @@ namespace
 
     // For a moving player the tick stores the door state, mount bit and two signed
     // centimetre coordinates in the bay's frame. Keep the ordinary DLL unmodified.
-    std::uint32_t ReadCourse(Bench::Capture& capture, bool move)
+    // Request 11 only watches, 12 walks the player aboard and 15 back out.
+    std::uint32_t ReadCourse(Bench::Capture& capture, LONG request)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(capture.cell);
@@ -158,12 +159,13 @@ namespace
         // Background course uses the game's auto-move, just as on the approach to a ladder.
         static bool walking = false;
         static double deadline = 0.0;
+        const bool    move = request != 11;
         if (!move) {
             deadline = 0.0;
         } else if (deadline == 0.0) {
             deadline = Engine::NowMs() + 16000.0;
         }
-        const bool walk = move && outside && Engine::NowMs() < deadline;
+        const bool walk = move && (request == 15 ? inside : outside) && Engine::NowMs() < deadline;
         if (walking != walk) {
             Engine::SetPlayerAutoMove(walk);
             walking = walk;
@@ -292,8 +294,8 @@ namespace
                 const auto now = Bench::Now();
                 auto& capture = *Bench::g_capture;
                 const auto request = InterlockedCompareExchange(&capture.request, 2, 1);
-                if (request == 11 || request == 12) {
-                    const auto sample = ReadCourse(capture, request == 12);
+                if (request == 11 || request == 12 || request == 15) {
+                    const auto sample = ReadCourse(capture, request);
                     Bench::Record({ now, sample, Bench::Kind::kTick });
                     std::atomic_ref(capture.camera).store(sample);
                     return;

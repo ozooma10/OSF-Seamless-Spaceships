@@ -1,0 +1,25 @@
+{
+  "ships": {
+    "Marathon": { "ship": "0F2C63", "bay": "21CE53" },
+    "Narwhal": { "ship": "0F3076", "bay": "26FE64" },
+    "Warwolf": { "ship": "0F31CB", "bay": "26FE65" },
+    "Vanquisher": { "ship": "001E9F", "bay": "1A1D90" }
+  },
+  "bays": [
+    { "name": "LB500 Fore", "plugin": "MatilijasAerospace.esm", "module": "1C2B", "on": "Marathon", "opens": true },
+    { "name": "LB500 Aft", "plugin": "MatilijasAerospace.esm", "module": "1C2C", "on": "Narwhal", "opens": true },
+    { "name": "MT54 Aft", "plugin": "MatilijasAerospace.esm", "module": "4C37", "on": "Narwhal", "opens": true },
+    { "name": "RVB1000 lower door", "plugin": "MatilijasAerospace.esm", "module": "2A5D", "on": "Marathon", "move": [0, 8, -3.5], "opens": true },
+    { "name": "RVB1000 upper door", "plugin": "MatilijasAerospace.esm", "module": "2A5D", "on": "Narwhal", "move": [0, -8, -7], "opens": true },
+    { "name": "LVB1000 lower door", "plugin": "MatilijasAerospace.esm", "module": "33B8", "on": "Marathon", "move": [0, 8, -3.5], "opens": true },
+    { "name": "LVB1000 upper door", "plugin": "MatilijasAerospace.esm", "module": "33B8", "on": "Narwhal", "move": [0, -8, -7], "opens": true },
+    { "name": "LB750 Fore", "plugin": "MatilijasAerospace.esm", "module": "20EE", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "LB750 Aft", "plugin": "MatilijasAerospace.esm", "module": "20EF", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "CLB30 Fore", "plugin": "MatilijasAerospace.esm", "module": "2217", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "CLB30 Aft", "plugin": "MatilijasAerospace.esm", "module": "220E", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "134LSE A Fore", "plugin": "stroudpremiumedition.esm", "module": "3BC7", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "134LSE A Aft", "plugin": "stroudpremiumedition.esm", "module": "0B4F", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "VTI Stability Pro Port", "plugin": "VaruunTechnicalInstituteShipHabs.esm", "module": "A177", "on": "Warwolf", "opens": true },
+    { "name": "VTI Stability Pro Stbd", "plugin": "VaruunTechnicalInstituteShipHabs.esm", "module": "A7EA", "on": "Vanquisher", "opens": true }
+  ]
+}
