@@ -1487,6 +1487,15 @@ namespace OSF::Seamless
                 return true;
             }
 
+            // Only this mod loads both sides of a bay at once. Then companions in the bay also use its inside door, as if it
+            // were in their way, and would leave it open behind the outside door.
+            [[nodiscard]] static bool IsOnOtherSide(const RE::TESObjectREFR& door, const RE::TESObjectREFR& activator)
+            {
+                const auto base = door.GetBaseObject();
+                return base && IsOpenableHorizontalShipDoor(base->GetFormID()) && activator.Is(RE::FormType::kACHR) && door.parentCell &&
+                       activator.parentCell && door.parentCell->IsInterior() != activator.parentCell->IsInterior();
+            }
+
             static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
             {
                 auto& ctrl = GetSingleton();
@@ -1497,6 +1506,10 @@ namespace OSF::Seamless
                 // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
+                    if (IsOnOtherSide(*doorRef, *activator)) {
+                        REX::DEBUG("[Ship] 0x{:08X} cannot use bay door 0x{:08X} from the other side", activator->GetFormID(), doorId);
+                        return false;
+                    }
                     if (const auto doors = GetOpenBayDoors(); doors.HeldForOthers(doorId)) {
                         const auto* const actor = activator->As<RE::Actor>();
                         const bool        isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
