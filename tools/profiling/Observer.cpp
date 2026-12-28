@@ -1,6 +1,8 @@
 #include "EngineBindings.h"
 #include "Trace.h"
 
+#include "CrashNotes.h"
+
 namespace
 {
     using namespace OSF::Seamless;
@@ -193,9 +195,29 @@ namespace
         }
     }
 
+    [[nodiscard]] std::uint32_t Pack(float meters, float unit, long half)
+    {
+        return static_cast<std::uint32_t>(std::clamp(std::lround(meters / unit) + half, 0L, 2 * half - 1));
+    }
+
+    // Where Sarah is while she follows the player outdoors. 11 bits for how far out from the door in 2 cm, then 8 for how far
+    // to the side in 4 cm. Small numbers say why she cannot be seen.
+    [[nodiscard]] std::uint32_t ReadCompanion(const Bench::Capture& capture, Vec2 axis)
+    {
+        const auto* const sarah = RE::TESForm::LookupByID<RE::Actor>(0x5986);
+        if (!sarah || sarah->IsDisabled() || !sarah->parentCell || sarah->parentCell->IsInterior()) {
+            return !sarah ? 1u : sarah->IsDisabled() ? 2u : !sarah->parentCell ? 3u : 4u;
+        }
+        const auto  pos = sarah->GetPosition();
+        const float x = pos.x - capture.x;
+        const float y = pos.y - capture.y;
+        return Pack(x * axis.x + y * axis.y, 0.02f, 1024L) | Pack(x * axis.y - y * axis.x, 0.04f, 128L) << 11;
+    }
+
     // For a bay that is used as an airlock. Three bits each for the ramp, the outside and the inside door. Then whether the
     // player counts as inside an airlock, is aboard, whether the air at the door is unsafe and whether all this could be
-    // read. Outdoors 11 bits for how far they are out from the door in 2 cm, and 8 bits for how high in 4 cm.
+    // read. Aboard one bit for whether Sarah is still outside. Outdoors 11 bits for how far the player is out from the door
+    // in 2 cm, and 8 bits for how high in 4 cm.
     std::uint32_t ReadAirlock(Bench::Capture& capture, bool isAirGood)
     {
         SetGoodAir(isAirGood);
@@ -205,31 +227,51 @@ namespace
         if (!player || !player->parentCell || !outside || !inside || Engine::IsWorldGoingAway()) {
             return 0u;
         }
-        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship))) {
+        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship), *player)) {
             capture.seat = found->refFormId;
-            std::atomic_ref(capture.stackTop).store(found->inTheWayFormId);
+            std::atomic_ref(capture.stackTop).store(found->visitors.empty() ? 0u : found->visitors.front().formId);
         }
         auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
         if (!ramp) {
             return 0u;
         }
+        const auto axis = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
         // The mod asks about the air at the door. This is to compare it with the air around the player.
-        std::atomic_ref(capture.stackDepth).store(Engine::IsAirUnsafeAt(*player) ? 1u : 0u);
+        const std::uint32_t        companion = ReadCompanion(capture, axis);
+        static std::uint32_t       lastPlace = 0u;
+        if (const std::uint32_t place = (std::min)(companion, 5u); std::exchange(lastPlace, place) != place) {
+            REX::INFO("Sarah is now {}", place == 5u ? "outside" : place == 4u ? "indoors" : "gone");
+        }
+        std::atomic_ref(capture.stackDepth).store((Engine::IsAirUnsafeAt(*player) ? 1u : 0u) | companion << 1);
         std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
                                static_cast<std::uint32_t>(Engine::GetDoorOpenState(outside)) << 3 |
                                static_cast<std::uint32_t>(Engine::GetDoorOpenState(inside)) << 6 |
                                (Engine::IsInsideAirlock(*player) ? 0x200u : 0u) | (Engine::IsAirUnsafeAt(*outside) ? 0x800u : 0u) | 0x1000u;
         if (player->parentCell->IsInterior()) {
-            return sample | 0x400u;
+            return sample | 0x400u | (companion > 4u ? 0x2000u : 0u);
         }
         const auto pos = player->GetPosition();
-        const auto axis = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
-        const auto pack = [](float meters, float unit, long half) {
-            return static_cast<std::uint32_t>(std::clamp(std::lround(meters / unit) + half, 0L, 2 * half - 1));
-        };
-        sample |= pack((pos.x - capture.x) * axis.x + (pos.y - capture.y) * axis.y, 0.02f, 1024L) << 13;
-        return sample | pack(pos.z - capture.z, 0.04f, 128L) << 24;
+        sample |= Pack((pos.x - capture.x) * axis.x + (pos.y - capture.y) * axis.y, 0.02f, 1024L) << 13;
+        return sample | Pack(pos.z - capture.z, 0.04f, 128L) << 24;
     }
+
+    // Everyone else who uses a door of the bay, and when Sarah goes in or out. For the log only.
+    struct WatchDoors
+    {
+        static bool Modified(void* door, Engine::DoorActivateParamsView* params)
+        {
+            const auto* const ref = params ? params->doorRef : nullptr;
+            const auto* const who = params ? params->activator : nullptr;
+            if (ref && who && who != RE::PlayerCharacter::GetSingleton() &&
+                (ref->GetFormID() == Bench::g_capture->outside || ref->GetFormID() == Bench::g_capture->inside)) {
+                REX::INFO("0x{:08X} uses bay door 0x{:08X} from {}", who->GetFormID(), ref->GetFormID(),
+                    who->parentCell && who->parentCell->IsInterior() ? "indoors" : "outside");
+            }
+            return Original(door, params);
+        }
+
+        static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[11], Engine::Offsets::kDoorActivateVtableSlot, Modified };
+    };
 
     void Observe() noexcept
     {
@@ -298,6 +340,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     if (!Bench::Start(L"ShipObserver")) {
         return false;
     }
+    Bench::CrashNotes::Start();
     const auto* messaging = SFSE::GetMessagingInterface();
     return messaging && messaging->RegisterListener([](SFSE::MessagingInterface::Message* message) {
         if (message && message->type == SFSE::MessagingInterface::kPostPostDataLoad) {

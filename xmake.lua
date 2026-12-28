@@ -137,6 +137,7 @@ for _, name in ipairs({"ShipObserver", "ShipProfile"}) do
         if name == "ShipObserver" then
             add_files("tools/profiling/Observer.cpp", "src/EngineAirlockHelpers.cpp", "src/EngineBindings.cpp", "src/EngineShipHelpers.cpp",
                 "src/EngineDoorHelpers.cpp", "src/EnginePlayerHelpers.cpp", "src/DoorwayMath.cpp", "src/HatchMath.cpp")
+            add_syslinks("dbghelp")
         else
             add_files("src/**.cpp")
             add_defines("OSF_SHIP_PROFILE")

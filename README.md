@@ -102,7 +102,7 @@ To check for drift on the ramp itself, use the same keyboard setup with `-Mode C
 
 The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so the observer makes the game's own rule `ENV_CND_InBreathableAtmosphere_Any` fail while it runs.
 
-It boards, leaves and changes its mind at the door, saves and loads while the ramp is up, and checks that nothing changes in safe air. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
+It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, checks that they come off it, that the ramp stays up until they are aboard, and leaves with them. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
 
 ```powershell
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
@@ -112,6 +112,8 @@ $route = (Resolve-Path 'tools\profiling\AirlockRoute.ps1','tools\profiling\BayCo
 ```
 
 Add `'-With','Suit Protocol,OSF Animation,OSF Settings 1.4.0'` to load other MO2 mods as well. With Suit Protocol the player wears a suit, and the run also checks that the helmet comes off only once the ramp is up and goes on before the ramp comes down. Look at the `ramp-up` and `in-bay` screenshots for how much room is left in the bay.
+
+If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
 
 ## Checking the camera after takeoff
 

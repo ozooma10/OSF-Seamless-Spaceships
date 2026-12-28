@@ -2,12 +2,14 @@
 # by what the mod says about itself. Only the point to cross at comes from its log. Needs no keyboard.
 
 $bayOpen,$bayOpening,$bayClosed,$bayClosing = 1,2,3,4
+$sarah = 0x5986
 
 function ConvertFrom-AirlockSample([uint32]$Bits) {
     if (!($Bits -band 0x1000)) { return }
     @{
         ramp=$Bits -band 7; outside=($Bits -shr 3) -band 7; inside=($Bits -shr 6) -band 7
         marked=[bool]($Bits -band 0x200); aboard=[bool]($Bits -band 0x400); unsafe=[bool]($Bits -band 0x800)
+        alone=($Bits -band 0x2400) -eq 0x2400
         out=((($Bits -shr 13) -band 0x7FF)-1024)/50; up=(($Bits -shr 24)-128)/25
     }
 }
@@ -24,7 +26,7 @@ function Wait-Airlock([string]$What,[scriptblock]$Until,[int]$Seconds = 15) {
         }
         Start-Sleep -Milliseconds 15
     } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
-    $playerAir = $maps.ShipObserver.ReadUInt32(52)
+    $playerAir = $maps.ShipObserver.ReadUInt32(52) -band 1
     Add-Evidence 'airlock-timeout' $What @{ state=$last; unsafeAroundPlayer=$playerAir }
     throw "[failed] $What. Last seen: $($last | ConvertTo-Json -Compress), unsafe around the player: $playerAir"
 }
@@ -80,7 +82,7 @@ function Test-AirlockFrames([string]$What,[int]$First,[switch]$Marked) {
     $bytes = [byte[]]::new(16*$count)
     $null = $view.ReadArray(64+16L*$First,$bytes,0,$bytes.Length)
     $outsideMoved = $insideMoved = $false
-    $breaches = 0; $marks = 0; $read = 0; $lowest = 99.0; $highest = -99.0; $farthest = -99.0
+    $breaches = 0; $marks = 0; $left = 0; $read = 0; $lowest = 99.0; $highest = -99.0; $farthest = -99.0
     for ($i=0; $i -lt $count; $i++) {
         $s = ConvertFrom-AirlockSample ([BitConverter]::ToUInt32($bytes,16*$i+8))
         if (!$s) { continue }
@@ -90,15 +92,17 @@ function Test-AirlockFrames([string]$What,[int]$First,[switch]$Marked) {
         $insideMoved = $s.inside -in $bayOpen,$bayOpening -or ($insideMoved -and $s.inside -ne $bayClosed)
         if ($s.ramp -ne $bayClosed -and ($outsideMoved -or $insideMoved)) { $breaches++ }
         if ($s.marked) { $marks++ }
+        if ($s.alone -and $s.ramp -ne $bayClosed) { $left++ }
         if (!$s.aboard) {
             $lowest = [Math]::Min($lowest,$s.up); $highest = [Math]::Max($highest,$s.up); $farthest = [Math]::Max($farthest,$s.out)
         }
     }
-    $seen = @{ frames=$count; read=$read; breaches=$breaches; marked=$marks; lowest=$lowest; highest=$highest; farthest=$farthest }
+    $seen = @{ frames=$count; read=$read; breaches=$breaches; marked=$marks; left=$left; lowest=$lowest; highest=$highest; farthest=$farthest }
     Write-Host "  $What $($seen | ConvertTo-Json -Compress)"
     $script:airlockChecks += @{ what=$What; seen=$seen }
     Assert-Test ($read -gt 0.9*$count) "$What was observed" $seen
     Assert-Test ($breaches -eq 0) "${What}: the ramp and a door were never open together" $seen
+    Assert-Test ($left -eq 0) "${What}: the ramp never moved while Sarah was still in the bay" $seen
     if (!$Marked) { Assert-Test ($marks -eq 0) "${What}: the player never counted as inside an airlock" $seen }
 }
 
@@ -138,6 +142,21 @@ function Set-Air([bool]$Good) {
 }
 
 # Keeps a failed check and goes on from the landing pad, so that one run shows as much as it can.
+# What every thread of a game that stands still is waiting for. Needs WinDbg, and only looks.
+function Save-FrozenThreads {
+    if ($airlockGame.HasExited) {
+        Write-Warning ('The game ended at {0:HH:mm:ss.fff} with code 0x{1:X8}. See logs\ShipCrash.txt' -f $airlockGame.ExitTime,$airlockGame.ExitCode)
+        return
+    }
+    $state = Get-GameState
+    if (!$state.snapshotStale) { return }
+    $cdb = Get-Command cdbX64.exe -ErrorAction SilentlyContinue
+    if (!$cdb) { Write-Warning 'The game stands still, and WinDbg is not installed to see why'; return }
+    $path = Join-Path $Run.path 'frozen'
+    & $cdb.Source -pv -p $state.pid -y $Run.path -c ".dump /mdit `"$path.dmp`"; .echo obstacle lock; dd Starfield+82d6e30 L2; ~*k 60; q" *> "$path.txt"
+    Write-Host "  The game stands still. Its threads are in $path.txt"
+}
+
 function Invoke-AirlockCase([string]$Case,[scriptblock]$Do) {
     try {
         & $Do
@@ -147,6 +166,7 @@ function Invoke-AirlockCase([string]$Case,[scriptblock]$Do) {
         Write-Warning "$Case $message"
         $script:airlockChecks += @{ what=$Case; passed=$false; message=$message }
         $script:airlockFailures += "$Case $message"
+        Save-FrozenThreads
         $null = Save-Capture (($Case -replace '[^a-zA-Z0-9]+','-') + '-failed')
         Send-ShipCommand 'player.moveto 00023604'
         Start-Sleep -Seconds 8
@@ -155,13 +175,21 @@ function Invoke-AirlockCase([string]$Case,[scriptblock]$Do) {
     }
 }
 
-# The airlock leaves the ramp alone while somebody walks there.
+# The airlock leaves the ramp alone while a stranger walks there, and the pad has many of them.
 function Wait-RampIsFree {
-    $null = Wait-Observed 'nobody on the ramp' { $maps.ShipObserver.ReadUInt32(56) } {
+    $null = Wait-Observed 'no stranger on the ramp' { $maps.ShipObserver.ReadUInt32(56) } {
         param($who)
-        if ($who) { Write-Host ('  0x{0:X8} is on the ramp' -f $who) }
-        !$who
+        if ($who -in 0,$sarah) { return $true }
+        Write-Host ('  0x{0:X8} is on the ramp and has to go' -f $who)
+        Send-ShipCommand ('{0:X8}.disable' -f $who)
+        $false
     } 60
+}
+
+function Get-SarahPlace {
+    $bits = $maps.ShipObserver.ReadUInt32(52) -shr 1
+    if ($bits -le 4) { return @{ at=@('not read','missing','disabled','not loaded','indoors')[$bits] } }
+    @{ at='outside'; out=(($bits -band 0x7FF)-1024)/50; side=(($bits -shr 11)-128)/25; onRamp=$maps.ShipObserver.ReadUInt32(56) -eq $sarah }
 }
 
 function Open-AirlockFromOutside {
@@ -193,6 +221,8 @@ function Test-AirlockBoarding([string]$Name) {
     Set-AirlockHeading ($outward*180/[Math]::PI+180)
     Start-Sleep -Milliseconds 700
     $null = Save-Capture "$Name-door-open"
+    # Again, in case somebody has touched the mouse. Beyond the door the way on is the way the player looks.
+    Set-AirlockHeading ($outward*180/[Math]::PI+180)
     Step-ThroughBay $seam 0.15
     $null = Wait-Airlock 'Aboard' { param($s) $s.aboard } 8
     $script:aboardHeading = [double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value
@@ -233,16 +263,26 @@ function Test-AirlockSecondThoughts([string]$Name) {
     Write-Host "$Name second thoughts"
     Stand-InBay
     $first = $maps.ShipObserver.ReadInt32(0)
+    $mark = Get-AirlockLogMark
     $null = Open-AirlockFromOutside
     Start-Sleep -Seconds 3
+    if ($hasSuit) { $suitMark = Get-AirlockLogMark $suitLog }
     Send-ShipCommand "$($ship.outside).activate player"
     $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+    if ($hasSuit) {
+        $on = Wait-AirlockLog $suitMark "$logTime.*helmet presentation -> SEALED" $suitLog
+        $down = Wait-AirlockLog $mark "$logTime.*\[Airlock\] STEP action=4 "
+        # The ramp needs a moment before it lets any air in.
+        $late = ([TimeSpan]$on.Groups[1].Value-[TimeSpan]$down.Groups[1].Value).TotalSeconds
+        Write-Host "  Helmet on $late s after the ramp starts to come down"
+        Assert-Test ($late -le 0.5) "${Name}: the helmet is on again when the ramp comes down" @{ helmet=$on.Value; ramp=$down.Value }
+    }
     Test-AirlockFrames "$Name second thoughts" $first -Marked
 }
 
 function Restore-AirlockSave {
     $maps.ShipObserver.Write(4,[int]0)
-    Send-ShipCommand 'load airlock_test'
+    Send-ShipCommand 'load airlock_test11'
     $null = Wait-Observed 'the load to start' { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
     $null = Wait-Observed 'the world after the load' { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
     Start-Sleep -Seconds 6
@@ -254,20 +294,73 @@ function Restore-AirlockSave {
     $null = Wait-AirlockAtRest 'At rest after the load'
 }
 
+function Save-InAirlock([string]$Save,[int]$AfterMs) {
+    $null = Open-AirlockFromOutside
+    Start-Sleep -Milliseconds $AfterMs
+    $before = @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count
+    Send-ShipCommand "save $Save"
+    $null = Wait-Observed 'the save file' { @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count } { param($n) $n -gt $before } 5
+    $null = Wait-AirlockAtRest "At rest after $Save"
+}
+
 function Test-AirlockSaves([string]$Name) {
     Write-Host "$Name saving and loading"
     Stand-InBay
-    $null = Open-AirlockFromOutside
-    $before = @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count
-    Send-ShipCommand 'save airlock_test'
-    $null = Wait-Observed 'the save file' { @(Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File).Count } { param($n) $n -gt $before } 20
-    $null = Wait-AirlockAtRest 'At rest after the save'
+    # Each move of the ramp within 5 s of the last one once doubled the game's notes on it, until it stood still at the tenth.
+    # The game has also ended at one of the first saves, always less than 0.8 s after the inside door began to open.
+    $delays = 0,250,500,750,0,250,500,750,1000,1500,2000,2500
+    foreach ($i in 0..11) { Save-InAirlock "airlock_test$i" $delays[$i] }
     Restore-AirlockSave
+    for ($round=2; $round -le $Rounds; $round++) {
+        foreach ($i in 0,1) { Save-InAirlock "airlock_round${round}_$i" (200*$i) }
+        Restore-AirlockSave
+    }
     $null = Open-AirlockFromOutside
     Restore-AirlockSave
     # It still works
     Test-AirlockBoarding "$Name-reloaded"
     Test-AirlockLeaving "$Name-reloaded"
+}
+
+# Somebody who follows the player stands on the ramp while the player is at the door.
+function Test-AirlockCompanion([string]$Name) {
+    Write-Host "$Name with Sarah"
+    Send-ShipCommand 'cqf 002A567C SetRoleActive 00005986 0'
+    Start-Sleep -Seconds 2
+
+    $foot = 12.5
+    Set-ShipPosition ($ship.x+$foot*[Math]::Sin($outward)) ($ship.y+$foot*[Math]::Cos($outward)) ($ship.z-2.0)
+    Send-ShipCommand '00005986.moveto player'
+    Start-Sleep -Seconds 6
+    Stand-InBay
+    Start-Sleep -Seconds 8
+    $places = @(Get-SarahPlace)
+    $first = $maps.ShipObserver.ReadInt32(0)
+    Assert-Test ($places[0].at -eq 'outside') "${Name}: Sarah is at the bay" $places[0]
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $answer = Wait-AirlockLog $mark '\[Airlock\] (START|Not at door)[^\r\n]*'
+    Write-Host "  $answer"
+    # Until the ramp is up and the door open
+    $places += @(for ($i=0; $i -lt 24; $i++) { Get-SarahPlace; Start-Sleep -Milliseconds 250 })
+    $places | Where-Object { $places.IndexOf($_) % 4 -lt 1 } | ForEach-Object { Write-Host "  Sarah $($_ | ConvertTo-Json -Compress)" }
+    $script:airlockChecks += @{ what="$Name with Sarah"; places=$places; answer=$answer.Value }
+    Assert-Test ($answer.Groups[1].Value -eq 'START') "${Name}: the airlock works with a companion" $answer.Value
+    # The ramp turns at this distance from the door.
+    $hinge = if ($course.door -eq '0016C025') { 4.64 } else { 4.34 }
+    Assert-Test (!@($places[1..24] | Where-Object { $_.at -ne 'outside' -or $_.out -ge $hinge })) "${Name}: Sarah is off the ramp while it rises" $places
+    Set-AirlockHeading ($outward*180/[Math]::PI+90)
+    Start-Sleep -Milliseconds 700
+    $null = Save-Capture "$Name-companion"
+    Set-AirlockHeading ($outward*180/[Math]::PI+180)
+    Step-ThroughBay (Wait-AirlockLog $mark 'Bay OPEN_HOLD dir=BoardDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),') 0.15
+    $null = Wait-Airlock 'Aboard' { param($s) $s.aboard } 8
+    $script:aboardHeading = [double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value
+    Step-Onward $aboardHeading 2.0
+    $null = Wait-Observed 'Sarah aboard' { Get-SarahPlace } { param($p) $p.at -eq 'indoors' } 20
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+    Test-AirlockFrames "$Name-with-Sarah boarding" $first -Marked
+    Test-AirlockLeaving "$Name-with-Sarah"
 }
 
 function Test-SafeAir([string]$Name) {
@@ -290,6 +383,8 @@ function Invoke-AirlockRoute {
     $name = $course.name
     $script:airlockChecks = @()
     $script:airlockFailures = @()
+    $script:airlockGame = Get-OwnedGame
+    $null = $airlockGame.Handle  # without it there is no exit code later
     $suitLog = 'Suit Protocol'
     $hasSuit = $suitLog -in $others
     $logTime = '\[(\d\d:\d\d:\d\d\.\d+)\]'
@@ -310,6 +405,7 @@ function Invoke-AirlockRoute {
             Test-AirlockLeaving $name
         }
         Invoke-AirlockCase "$name second thoughts" { Test-AirlockSecondThoughts $name }
+        Invoke-AirlockCase "$name companion" { Test-AirlockCompanion $name }
         Invoke-AirlockCase "$name saves" { Test-AirlockSaves $name }
         Invoke-AirlockCase "$name safe air" { Test-SafeAir $name }
     } finally {
