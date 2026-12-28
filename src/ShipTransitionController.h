@@ -34,6 +34,10 @@ namespace OSF::Seamless
         void ShutOpenBaysAtOnce(const char* reason);
         void ShutOpenDoorsAtOnce(const char* reason);  // without the ramp of an airlock
 
+        // What the use key does at a door while a walk-in bay stands open.
+        [[nodiscard]] bool         IsWalkInBayOpen() const;
+        [[nodiscard]] BayDoorPress GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const;
+
         // Raises the ramp of a bay before its door opens, if the player wants that and the air outside is unsafe. True when
         // the press has been dealt with: the door opens once the ramp is up.
         [[nodiscard]] bool UseAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player);

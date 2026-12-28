@@ -8,6 +8,8 @@ Within 12 m of your home ship's entrance, the mod checks your movement about ten
 
 If you reach a walk-in bay while the door is swinging toward you, the mod hides the moving door and turns off its collision once the cabin is ready. You still cross at the threshold. Stand back and the door swings open normally.
 
+While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
+
 Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
 
 Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.

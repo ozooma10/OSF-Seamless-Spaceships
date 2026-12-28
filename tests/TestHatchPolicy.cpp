@@ -78,6 +78,12 @@ void TestHatchPartsAndHulls()
         }
     }
 
+    // An open walk-in door offers to shut it, and nothing where the key does nothing.
+    const auto shut = EvaluateOpenBayPrompt(BayDoorPress::kClose);
+    CHECK(sameLabel(shut.activateLabel, "Close") && !shut.hideActivate && !shut.showJumpPrompt && !shut.showLowerRamp);
+    CHECK(EvaluateOpenBayPrompt(BayDoorPress::kKeepOpen) == HatchPromptState{ .hideActivate = true });
+    CHECK(EvaluateOpenBayPrompt(BayDoorPress::kOtherDoor) == HatchPromptState{});
+
     // The plug above the opening, but not the bay's own one, which the game takes away itself
     for (const std::uint32_t plugId : { 0x0004FBC0u, 0x00231E9Du, 0x00231E18u, 0x00237E5Cu, 0x00223F5Bu, 0x0002C701u, 0x0002C731u,
              0x0002C733u, 0x0018A8A7u, 0x00231AC7u, 0x0031608Fu, 0x0014ACB9u, 0x001DE454u, 0x002A084Du }) {

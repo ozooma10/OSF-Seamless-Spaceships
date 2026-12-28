@@ -2157,6 +2157,18 @@ namespace OSF::Seamless
             Hooks::RefMoveTo<RefMoveToCallerTask1, kRefMoveToCallTask1>, Hooks::RefMoveTo<RefMoveToCallerTask2, kRefMoveToCallTask2>>();
     }
 
+    bool ShipTransitionController::IsWalkInBayOpen() const
+    {
+        std::scoped_lock lock{ m_stateMutex };
+        return Hooks::GetOpenBayDoorsLocked(*this).nearDoor != 0u;
+    }
+
+    BayDoorPress ShipTransitionController::GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const
+    {
+        std::scoped_lock lock{ m_stateMutex };
+        return Hooks::GetOpenBayDoorsLocked(*this).PlayerPress(doorId, GetOpenBayFrameLocked(), playerPos);
+    }
+
     bool ShipTransitionController::HoldOpeningDoor(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
     {
         if (Hooks::GetOpenBayDoors().Contains(door.GetFormID())) {

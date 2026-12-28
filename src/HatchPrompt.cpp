@@ -5,6 +5,7 @@
 #include "EngineBindings.h"
 #include "HatchPolicy.h"
 #include "LadderHatch.h"
+#include "ShipTransitionController.h"
 
 #include <mutex>
 #include <utility>
@@ -19,7 +20,7 @@ namespace OSF::Seamless::HatchPrompt
 
         // Only touched on the game thread. 0 except while the second button is being dealt with.
         std::uint32_t g_skippedDoorId{ 0u };
-        bool          g_wasAirlockActive{ false };
+        bool          g_wasBayInUse{ false };
 
         // What the HUD has at the door that the player last looked at. It asks for the buttons when they look at a door and
         // after they have pressed one, but not when something changes in between.
@@ -41,6 +42,12 @@ namespace OSF::Seamless::HatchPrompt
             // On the way out the ramp is up at once.
             if (cell && !cell->IsInterior() && BayAirlock::IsRampRising(doorId)) {
                 return { .activateLabel = kRampRisesText };
+            }
+            if (player) {
+                const auto press = ShipTransitionController::GetSingleton().GetBayDoorPress(doorId, ToVec3(player->GetPosition()));
+                if (press != BayDoorPress::kOtherDoor) {
+                    return EvaluateOpenBayPrompt(press);
+                }
             }
             const auto base = door.GetBaseObject();
             const auto cfg = ConfigManager::GetSingleton().Get();
@@ -67,6 +74,13 @@ namespace OSF::Seamless::HatchPrompt
             button.canPress.value = true;
         }
 
+        // Its place among the others stays taken.
+        void Hide(Engine::PromptButtonView& button)
+        {
+            button.isEnabled.value = false;
+            button.isVisible.value = false;
+        }
+
         // The game asks for one button after the other until there is none. Which key a button is on has to match its place
         // among them, or the HUD hides it again.
         struct FillButton
@@ -85,6 +99,9 @@ namespace OSF::Seamless::HatchPrompt
                     if (isFilled && prompt.activateLabel) {
                         button->text.value = prompt.activateLabel;
                     }
+                    if (isFilled && prompt.hideActivate) {
+                        Hide(*button);
+                    }
                     std::scoped_lock lock{ g_shownMutex };
                     g_shown = { listener, door.GetFormID(), prompt };
                     return isFilled;
@@ -99,8 +116,7 @@ namespace OSF::Seamless::HatchPrompt
                 if (key == Engine::PromptKey::kReload) {
                     // Only the player's own ship has something here, which is the way to the cockpit.
                     button->key.value = place;
-                    button->isEnabled.value = false;
-                    button->isVisible.value = false;
+                    Hide(*button);
                 } else {
                     SetButton(*button, place, kSkipText);
                 }
@@ -149,9 +165,9 @@ namespace OSF::Seamless::HatchPrompt
 
     void OnFrame()
     {
-        // Once more after the airlock is done
-        const bool isActive = BayAirlock::IsActive();
-        if (!std::exchange(g_wasAirlockActive, isActive) && !isActive) {
+        // Once more after the bay is shut or the airlock is done
+        const bool isInUse = BayAirlock::IsActive() || ShipTransitionController::GetSingleton().IsWalkInBayOpen();
+        if (!std::exchange(g_wasBayInUse, isInUse) && !isInUse) {
             return;
         }
         ShownPrompt shown{};

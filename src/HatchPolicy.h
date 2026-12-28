@@ -54,6 +54,7 @@ namespace OSF::Seamless
     struct HatchPromptState
     {
         const char* activateLabel{ nullptr };  // null leaves the game's own Board/Exit text
+        bool        hideActivate{ false };
         bool        showJumpPrompt{ false };
         bool        showLowerRamp{ false };
 
@@ -82,6 +83,20 @@ namespace OSF::Seamless
                 .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",
                 .showJumpPrompt = false
             };
+        }
+        return {};
+    }
+
+    // What a walk-in bay door shows while it stands open. The way through needs no key then.
+    [[nodiscard]] constexpr HatchPromptState EvaluateOpenBayPrompt(BayDoorPress press) noexcept
+    {
+        switch (press) {
+        case BayDoorPress::kClose:
+            return { .activateLabel = "Close" };
+        case BayDoorPress::kKeepOpen:
+            return { .hideActivate = true };
+        case BayDoorPress::kOtherDoor:
+            break;
         }
         return {};
     }
