@@ -8,12 +8,17 @@
     F8 puts a stranger on the ramp. F11 starts over at the foot of the ramp. F10 repeats the saves, loads and moves by console command after which the
     player could not be moved any more in some runs, and then hands over again, to see whether they can still walk.
     It ends when Starfield is closed.
+    With -Film nobody has to play. The player goes in and out by console command, sometimes while the door still swings and
+    sometimes once it stands open, and looks back at it. The harness films each door as it shuts, and then the game closes.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Build)  # folder with both DLLs and the assets. ShipObserver finds the bay and makes the air unsafe.
+param(
+    [Parameter(Mandatory)][string]$Build,  # folder with both DLLs and the assets. ShipObserver finds the bay and makes the air unsafe.
+    [switch]$Film
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (!$env:OSF_GAME_RUN_ID) { throw 'Submit this to the game queue with -Play.' }
+if (!$env:OSF_GAME_RUN_ID) { throw 'Submit this to the game queue, with -Play unless it films.' }
 
 $modName = 'OSF Seamless Spaceships'
 $modLog = 'Seamless Spaceships'
@@ -85,6 +90,7 @@ function Enter-Bay {
     Add-AirlockSuit
     Stand-InBay
     Set-Air $false
+    if ($Film) { return }
     Send-ShipCommand 'cqf 002A567C SetRoleActive 00005986 0'
     $foot = 12.5
     Set-ShipPosition ($ship.x+$foot*[Math]::Sin($outward)) ($ship.y+$foot*[Math]::Cos($outward)) ($ship.z-2.0)
@@ -119,6 +125,45 @@ function Add-Stranger {
     Set-ActorInBay $stranger 6.5 0.3
 }
 
+# Only the game's window, 640 pixels wide. The pictures carry the time since Windows started, the log the time of day.
+function Start-DoorFilm([string]$Name) {
+    $folder = Join-Path $Run.path $Name
+    $null = Start-Process "$harness\build\bin\OSFTestInput.exe" -WindowStyle Hidden -RedirectStandardError "$folder.err.txt" -ArgumentList `
+        'record','--pid',$game.Id,'--start-filetime',$game.StartTime.ToFileTimeUtc(),'--duration-ms',9000,'--background','--path',"`"$folder`""
+    $null = Wait-Observed "film $Name" { Test-Path "$folder\ready.json" } { param($isReady) $isReady } 10
+    Write-JsonFile "$folder\clock.json" @{
+        ticks100ns=[long]([Diagnostics.Stopwatch]::GetTimestamp()*(1e7/[Diagnostics.Stopwatch]::Frequency))
+        secondsOfDay=[DateTime]::Now.TimeOfDay.TotalSeconds
+    }
+}
+
+function Step-ThroughFilmed([string]$Name,[string]$Door,[string]$Direction,[double]$SecondsOpen) {
+    $mark = Get-AirlockLogMark
+    # Aboard, the way on is the way the player looked in the bay.
+    if ($Direction -eq 'BoardDoor') { Set-AirlockHeading ($outward*180/[Math]::PI+180) }
+    Send-ShipCommand "$Door.activate player"
+    $seam = Wait-AirlockLog $mark "Bay OPEN_HOLD dir=$Direction .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),"
+    Start-DoorFilm $Name
+    Start-Sleep -Milliseconds (1000*$SecondsOpen)
+    Step-ThroughBay $seam 0.15
+    $crossed = [double](Wait-AirlockLog $mark "Bay CROSSED dir=$Direction .*heading=([-\d.]+)").Groups[1].Value
+    $heading, $meters = $Direction -eq 'BoardDoor' ? ($crossed, 2.0) : ($outward, 1.8)
+    Set-AirlockHeading ($heading*180/[Math]::PI+180)
+    Step-Onward $heading $meters
+    $null = Wait-AirlockAtRest "Doors shut after $Name"
+}
+
+function Invoke-FilmedCrossings {
+    Stand-InBay
+    $round = 0
+    foreach ($secondsOpen in 0,3.5,0,3.5,0.5,0) {
+        $round++
+        Step-ThroughFilmed "$round-in-after-$secondsOpen" $ship.outside 'BoardDoor' $secondsOpen
+        Step-ThroughFilmed "$round-out-after-$secondsOpen" $ship.inside 'ExitDoor' $secondsOpen
+        Stand-InBay
+    }
+}
+
 function Invoke-StuckTry {
     Show-Text 'Hands off for about four minutes, please. The game now saves, loads and moves you by itself.'
     Start-Sleep -Seconds 4
@@ -130,6 +175,33 @@ function Invoke-StuckTry {
         if ($game.HasExited) { return }
         Write-Warning "$_ $($_.ScriptStackTrace)"
         Show-Text 'Now please try to walk, jump and look around. Then F10 to try again, or close the game.'
+    }
+}
+
+function Invoke-PlaySession {
+    # From here on the queue's time limit no longer counts.
+    $null = Edit-ActiveRun $queue $env:OSF_GAME_RUN_ID { param($record) $record['handoffAtMs'] = Get-NowMs }
+    $script:isPlaying = $true
+    Publish-TestProgress 'Playing' $Session
+    $hello = 'Walk up the ramp with Sarah close behind you and press E at the bay door. F8 stranger on the ramp, F11 start over.'
+    Show-Text $hello
+    while ($key = Read-PlayKey) {
+        try {
+            switch ($key) {
+                'stranger' { Add-Stranger }
+                'next' { Invoke-StuckTry }
+                'again' { Restore-AirlockSave; Show-Text $hello }
+            }
+        } catch {
+            if ($game.HasExited) { break }
+            Write-Warning "$_ $($_.ScriptStackTrace)"
+            Show-Text 'That did not work. F11 to start over, or close the game.'
+        }
+    }
+    $game.WaitForExit()
+    if ($game.ExitCode) {
+        $script:outcome = 'failed'
+        throw ('Starfield ended with code 0x{0:X8}.' -f $game.ExitCode)
     }
 }
 
@@ -150,32 +222,14 @@ try {
     $airlockGame = $game
     Connect-Observer
     Enter-Bay
-    # From here on the queue's time limit no longer counts.
-    $null = Edit-ActiveRun $queue $env:OSF_GAME_RUN_ID { param($record) $record['handoffAtMs'] = Get-NowMs }
-    $isPlaying = $true
-    Publish-TestProgress 'Playing' $Session
-    $hello = 'Walk up the ramp with Sarah close behind you and press E at the bay door. F8 stranger on the ramp, F11 start over.'
-    Show-Text $hello
-    while ($key = Read-PlayKey) {
-        try {
-            switch ($key) {
-                'stranger' { Add-Stranger }
-                'next' { Invoke-StuckTry }
-                'again' { Restore-AirlockSave; Show-Text $hello }
-            }
-        } catch {
-            if ($game.HasExited) { break }
-            Write-Warning "$_ $($_.ScriptStackTrace)"
-            Show-Text 'That did not work. F11 to start over, or close the game.'
-        }
-    }
-    $game.WaitForExit()
-    if ($game.ExitCode) {
-        $outcome = 'failed'
-        throw ('Starfield ended with code 0x{0:X8}.' -f $game.ExitCode)
+    if ($Film) {
+        Invoke-FilmedCrossings
+        $message = 'Filmed. Somebody has to look at the pictures.'
+    } else {
+        Invoke-PlaySession
+        $message = 'Play session ended. Awaiting feedback.'
     }
     $outcome = 'unverified'
-    $message = 'Play session ended. Awaiting feedback.'
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
     Write-Warning $message
