@@ -73,6 +73,7 @@ function Test-OpenBay([string]$Name) {
     $in = Invoke-BayWalk 12
     $boarded = Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+) pushedMeters=([-\d.]+) offTargetMeters=([-\d.]+)[^\r\n]*'
     $heading = [double]$boarded.Groups[1].Value
+    $null = Wait-ShipCell $ship.cell
     Close-Bay $ship.inside $heading "$Name-aboard"
 
     $mark = Get-AirlockLogMark
@@ -84,6 +85,7 @@ function Test-OpenBay([string]$Name) {
     Set-AirlockHeading ($heading*180/[Math]::PI+180)
     $out = Invoke-BayWalk 15
     $left = Wait-AirlockLog $mark 'Bay CROSSED dir=ExitDoor .*pushedMeters=([-\d.]+) offTargetMeters=([-\d.]+)[^\r\n]*'
+    $null = Wait-ShipCell $ship.cell -Outside
     Close-Bay $ship.outside $outward "$Name-outside"
     @{ in=$in; out=$out; boarded=$boarded.Value; left=$left.Value }
 }
@@ -111,6 +113,21 @@ function Test-WalledBay([string]$Name) {
     $seen
 }
 
+function Test-PackBay($Bay) {
+    $name = $Bay.name -replace '[^a-zA-Z0-9]+','-'
+    $result = @{ name=$Bay.name; opens=$Bay.opens; passed=$false; message='' }
+    try {
+        Add-PackShip $Bay
+        $result.seen = if ($Bay.opens) { Test-OpenBay $name } else { Test-WalledBay $name }
+        $result.passed = $true
+    } catch {
+        $result.message = $_.Exception.Message
+        Write-Warning "$($Bay.name) $($result.message)"
+        if (Get-OwnedGame) { try { $null = Save-Capture "$name-failed" } catch { Write-Warning $_ } }
+    }
+    $result
+}
+
 function Invoke-PackBayRoute {
     Start-Sleep -Seconds 5
     $start = (Get-GameState).cellFormId
@@ -124,22 +141,18 @@ function Invoke-PackBayRoute {
     $results = @()
     $Run.bench.packBays = @{ results=@(); missing=$Run.bench.packShips.missing }
     foreach ($bay in $Run.bench.packShips.bays) {
-        $name = $bay.name -replace '[^a-zA-Z0-9]+','-'
         Write-Host "$($bay.name), expected $(if ($bay.opens) { 'open' } else { 'shut' })"
-        $result = @{ name=$bay.name; opens=$bay.opens; passed=$false }
-        try {
-            if ($results) { Restore-ShipGame $save }
-            Add-PackShip $bay
-            $result.seen = if ($bay.opens) { Test-OpenBay $name } else { Test-WalledBay $name }
-            $result.passed = $true
-        } catch {
-            $result.message = $_.Exception.Message
-            Write-Warning "$($bay.name) $($result.message)"
-            if (!(Get-OwnedGame)) { $results += $result; $Run.bench.packBays.results = $results; throw }
-            try { $null = Save-Capture "$name-failed" } catch { Write-Warning $_ }
+        if ($results) { Restore-ShipGame $save }
+        $result = Test-PackBay $bay
+        if ($result.message.StartsWith('[blocked]') -and (Get-OwnedGame)) {
+            # The game hung for a moment, and the harness then sends no commands. That says nothing about the bay.
+            Start-Sleep -Seconds 5
+            Restore-ShipGame $save
+            $result = Test-PackBay $bay
         }
         $results += $result
         $Run.bench.packBays.results = $results
+        if (!(Get-OwnedGame)) { throw "[failed] The game ended at $($bay.name): $($result.message)" }
         $maps.ShipObserver.Write(4,[int]0)
     }
     $bad = @($results | Where-Object { !$_.passed })

@@ -112,8 +112,13 @@ def main() -> None:
     for kind, form_id, version, items in read_records(options.data / "Starfield.esm", {b"GBFM", b"LVLB"}):
         if kind == b"GBFM" and form_id in ships:
             blueprints[form_id] = version, items
-        elif kind == b"LVLB" and items[0][1].startswith(b"LShip_Vendor_") and sum(name == b"LVLO" for name, _ in items) == 1:
-            lists.append((form_id, version, items))
+        elif kind == b"LVLB" and items[0][1].startswith(b"LShip_Vendor_"):
+            names = [name for name, _ in items]
+            if names.count(b"LVLO") == 1 and b"CTDA" not in names:  # a list with conditions may give no ship
+                lists.append((form_id, version, items))
+
+    if len(bays) > len(lists):
+        raise SystemExit(f"The game has only {len(lists)} ship lists for {len(bays)} bays.")
 
     ship_records, list_records, result = [], [], []
     for number, bay in enumerate(bays):
