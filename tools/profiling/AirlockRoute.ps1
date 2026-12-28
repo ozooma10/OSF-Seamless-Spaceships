@@ -422,7 +422,7 @@ function Test-AirlockRampTaken([string]$Name) {
 
     # And while they are there from the start, on both ways
     Set-ActorInBay $stranger $onRamp 0.3
-    Start-Sleep -Seconds 1
+    $null = Wait-Observed 'the stranger is on the ramp' { $maps.ShipObserver.ReadUInt32(56) } { param($who) $who -eq [uint32]"0x$stranger" } 10
     $mark = Get-AirlockLogMark
     Send-ShipCommand "$($ship.outside).activate player"
     $null = Wait-AirlockLog $mark "Not at door .*somebody is on the ramp \(0x$stranger\)"
