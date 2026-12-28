@@ -27,10 +27,10 @@
         "key": "bayAirlock",
         "type": "bool",
         "label": "Use landing bays as airlocks",
-        "hint": "Where the air is unsafe, the ramp rises before the bay door opens. Taiyo and Stroud walk-in bays only.",
+        "hint": "Where the air is unsafe, the ramp rises before the bay door or ladder hatch opens. Does nothing where you go straight through.",
         "default": false,
-        "enabledWhen": { "enabled": true, "walkThrough": true },
-        "disabledHint": "Turn on the mod and Walk through bay doors first."
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on the mod first."
       },
       {
         "key": "ladderClimb",

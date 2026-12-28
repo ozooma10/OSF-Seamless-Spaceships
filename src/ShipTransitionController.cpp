@@ -1316,8 +1316,9 @@ namespace OSF::Seamless
             return true;  // the ramp is still on its way
         }
         Engine::DoorInfo info{};
+        // LadderHatch has had its turn with a hatch, so the game takes the player straight through this one.
         if (!ConfigManager::GetSingleton().Get().ship.bayAirlock || state != DoorOpenState::kClosed ||
-            !Engine::InspectDoor(&door, info) || info.isBarred) {
+            !Engine::InspectDoor(&door, info) || info.isBarred || IsLandingHatch(info.baseFormId)) {
             return false;
         }
         auto&      ships = ShipSubSceneManager::GetSingleton();
@@ -1353,10 +1354,17 @@ namespace OSF::Seamless
         auto* const player = RE::PlayerCharacter::GetSingleton();
         auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(passage.doorId);
         if (action == AirlockCycle::Action::kOpenDoor && player && door && !Engine::IsDoorBarred(*door)) {
-            // The rest of what the game does when the player uses the door.
-            Engine::SetOpenState(*door, true, player);
-            if (HoldOpeningDoor(*door, *player)) {
-                return;
+            const auto base = door->GetBaseObject();
+            if (base && IsLandingHatch(base->GetFormID())) {
+                if (LadderHatch::OpenInAirlock(*door, *player)) {
+                    return;
+                }
+            } else {
+                // The rest of what the game does when the player uses the door.
+                Engine::SetOpenState(*door, true, player);
+                if (HoldOpeningDoor(*door, *player)) {
+                    return;
+                }
             }
         }
         if (passage.isBoarding) {

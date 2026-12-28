@@ -1,24 +1,28 @@
 #pragma once
 
 #include "DoorwayMath.h"
+#include "ShipPolicy.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
-// A walk-in landing bay as an airlock, as far as that needs no game. The ramp is the outer door and the bay door is the
-// inner one, and only one of them is open at a time. BayAirlock does the rest.
+// A landing bay as an airlock, as far as that needs no game. The ramp is the outer door and the bay door or ladder hatch is
+// the inner one, and only one of them is open at a time. BayAirlock does the rest.
 namespace OSF::Seamless
 {
-    // The ramp of a bay and where it is, as seen from the bay's outside door. Mods build bays of their own around the same
-    // doors, so a ramp in any other place is not the one that shuts this bay.
+    // The ramp of a bay and where it is, as seen from the bay's outside door. A ladder hatch is seen from its foot. Mods
+    // build bays of their own around the same doors, so a ramp in any other place is not the one that shuts this bay.
     struct BayRampSpec
     {
         std::uint32_t outsideDoorBaseFormId;
         std::uint32_t rampBaseFormId;
         float         metersToRamp;   // to where the ramp has its origin
         float         metersToHinge;  // the floor of the bay up to there does not move
+        float         metersToEnd;    // along the ground, with the ramp down
+        float         halfWidthMeters;
     };
 
     inline constexpr auto kBayRamps = std::to_array<BayRampSpec>({
@@ -26,18 +30,32 @@ namespace OSF::Seamless
         {
             0x001721E1u,  // ShpGenIntPerSmWallMid_ExLg_LandingBayDoor01_LoadExterior
             0x0013FA3Au,  // SMOD_Bay_Taiyo_ShipBed-200_Ramp
-            3.61f, 4.34f },
+            3.61f, 4.34f, 10.15f, 1.50f },
         // Stroud Stability Pro, port and starboard
         {
             0x0016C025u,  // ShpGenIntPerSmWallMid_ExSm_LandingBayDoor01_LoadExterior
             0x0013FA49u,  // SMOD_Bay_Stroud_StabilityPro_Ramp
-            4.00f, 4.64f },
+            4.00f, 4.64f, 9.92f, 1.81f },
+        // Nova NG-6. Finished ships have the ramp up to 8 cm further away than the bay itself
+        {
+            kFormIdOutsideHatch,
+            0x00064DFFu,  // SMOD_Bay_Nova_NG-6_Ramp
+            3.95f, 3.35f, 10.70f, 1.54f },
+        // Deimos 120LD, fore and aft
+        {
+            kFormIdOutsideHatch,
+            0x001437C5u,  // SMOD_Bay_Deimos_120LD_Ramp
+            4.21f, 3.81f, 12.30f, 1.76f },
+        // Hope 4
+        {
+            kFormIdOutsideHatch,
+            0x00064ECEu,  // SMOD_Bay_Hope_Ramp_Activator
+            4.39f, 6.64f, 11.65f, 3.30f },
     });
 
-    [[nodiscard]] constexpr const BayRampSpec* FindBayRampSpec(std::uint32_t outsideDoorBaseFormId) noexcept
+    [[nodiscard]] constexpr bool HasBayRamp(std::uint32_t outsideDoorBaseFormId) noexcept
     {
-        const auto found = std::ranges::find(kBayRamps, outsideDoorBaseFormId, &BayRampSpec::outsideDoorBaseFormId);
-        return found != kBayRamps.end() ? &*found : nullptr;
+        return std::ranges::contains(kBayRamps, outsideDoorBaseFormId, &BayRampSpec::outsideDoorBaseFormId);
     }
 
     [[nodiscard]] constexpr bool IsBayRamp(std::uint32_t baseFormId) noexcept
@@ -45,12 +63,17 @@ namespace OSF::Seamless
         return std::ranges::contains(kBayRamps, baseFormId, &BayRampSpec::rampBaseFormId);
     }
 
-    [[nodiscard]] inline bool IsRampOfBay(
-        const BayRampSpec& spec, std::uint32_t baseFormId, const Vec3& doorPos, const Vec3& rampPos) noexcept
+    // Null when that is not the ramp of the bay with this outside door.
+    [[nodiscard]] inline const BayRampSpec* FindBayRampSpec(
+        std::uint32_t outsideDoorBaseFormId, const Vec3& doorPos, std::uint32_t rampBaseFormId, const Vec3& rampPos) noexcept
     {
         constexpr float kToleranceMeters = 0.25f;
         const float     meters = std::hypot(rampPos.x - doorPos.x, rampPos.y - doorPos.y, rampPos.z - doorPos.z);
-        return baseFormId == spec.rampBaseFormId && std::fabs(meters - spec.metersToRamp) <= kToleranceMeters;
+        const auto      found = std::ranges::find_if(kBayRamps, [&](const BayRampSpec& spec) {
+            return spec.outsideDoorBaseFormId == outsideDoorBaseFormId && spec.rampBaseFormId == rampBaseFormId &&
+                   std::fabs(meters - spec.metersToRamp) <= kToleranceMeters;
+        });
+        return found != kBayRamps.end() ? &*found : nullptr;
     }
 
     // The floor of a bay as seen from its outside door. On it, x is how far to the side something is and y how far out.
@@ -88,14 +111,14 @@ namespace OSF::Seamless
     [[nodiscard]] inline bool IsOnBayRamp(
         const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
     {
-        constexpr float kFootMeters = 0.3f;
-        constexpr float kLongestMeters = 6.5f;
-        constexpr float kHalfWidthMeters = 2.0f;
+        constexpr float kAtHingeMeters = 0.3f;
+        constexpr float kAtFootMeters = 0.7f;  // on its way up the ramp reaches a little further out
+        constexpr float kBesideMeters = 0.5f;
         constexpr float kHeightMeters = 5.0f;
 
         const auto [side, out] = BayFloor{ doorPos, rampPos }.Find(pos);
-        return std::fabs(pos.z - doorPos.z) <= kHeightMeters && out > spec.metersToHinge - kFootMeters &&
-               out < spec.metersToHinge + kLongestMeters && std::fabs(side) < kHalfWidthMeters;
+        return std::fabs(pos.z - doorPos.z) <= kHeightMeters && out > spec.metersToHinge - kAtHingeMeters &&
+               out < spec.metersToEnd + kAtFootMeters && std::fabs(side) < spec.halfWidthMeters + kBesideMeters;
     }
 
     // Straight in from there to where the floor does not move, but not to where the player stands.
@@ -123,6 +146,31 @@ namespace OSF::Seamless
         constexpr double kCameraMs = 4000.0;
         return isPlayerClear && elapsedMs >= (isCameraClear ? kShortestMs : kCameraMs);
     }
+
+    // An open ladder hatch while the ramp is up. It shuts as soon as the player is through. Before that they can only change
+    // their mind by stepping back, because E climbs. There is no room to walk away as far as they would otherwise have to.
+    class AirlockHatchWatch
+    {
+    public:
+        void OnCrossed() noexcept { m_msSinceCrossing = 0.0; }
+
+        // Clear means that neither the lid nor the ladder can touch them.
+        [[nodiscard]] bool ShouldShut(bool isPlayerClear, float metersAway, double dtMs) noexcept
+        {
+            constexpr float  kPastPromptMeters = 2.6f;  // the prompt reaches 2.4 m
+            constexpr double kSteppedBackMs = 3000.0;
+            if (m_msSinceCrossing) {
+                *m_msSinceCrossing += dtMs;
+                return ShouldShutAirlockDoor(isPlayerClear, true, *m_msSinceCrossing);
+            }
+            m_msSteppedBack = isPlayerClear && metersAway >= kPastPromptMeters ? m_msSteppedBack + dtMs : 0.0;
+            return m_msSteppedBack >= kSteppedBackMs;
+        }
+
+    private:
+        std::optional<double> m_msSinceCrossing{};  // empty until the player has gone through
+        double                m_msSteppedBack{ 0.0 };
+    };
 
     // From the press on the bay door until the ramp is down again. The ramp may never lock anyone in or out: when it does not
     // move, the door opens without it, and in the end it always comes down.
@@ -234,7 +282,7 @@ namespace OSF::Seamless
     private:
         static constexpr double kAtOnceMs = 300.0;
         static constexpr double kRampStartsMs = 750.0;
-        static constexpr double kRampStuckMs = 9000.0;  // the slowest one takes 6 s
+        static constexpr double kRampStuckMs = 9000.0;  // the slowest one takes 7.4 s
         static constexpr double kDoorStuckMs = 5000.0;
 
         void Enter(Phase phase) noexcept

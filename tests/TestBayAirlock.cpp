@@ -1,6 +1,8 @@
 #include "BayAirlockPolicy.h"
 #include "TestHarness.h"
 
+#include <array>
+
 using namespace OSF::Seamless;
 
 namespace
@@ -172,25 +174,71 @@ void TestAirlockCycle()
     }
 }
 
+void TestAirlockHatch()
+{
+    // Someone who waits below the hatch, looks around, and at last goes up
+    {
+        AirlockHatchWatch watch;
+        for (int i = 0; i < 1000; ++i) {
+            CHECK(!watch.ShouldShut(true, 1.5f, kFrameMs));
+        }
+        for (int i = 0; i < 20; ++i) {
+            CHECK(!watch.ShouldShut(true, 3.0f, kFrameMs));
+        }
+        CHECK(!watch.ShouldShut(true, 2.0f, kFrameMs));
+        for (int i = 0; i < 20; ++i) {
+            CHECK(!watch.ShouldShut(true, 3.0f, kFrameMs));
+        }
+        CHECK(!watch.ShouldShut(false, 0.0f, kFrameMs));
+        watch.OnCrossed();
+        for (int i = 0; i < 11; ++i) {
+            CHECK(!watch.ShouldShut(true, 1.2f, kFrameMs));
+        }
+        CHECK(watch.ShouldShut(true, 1.2f, kFrameMs));
+    }
+
+    // Someone who is still over the opening, and then turns back
+    {
+        AirlockHatchWatch watch;
+        watch.OnCrossed();
+        for (int i = 0; i < 100; ++i) {
+            CHECK(!watch.ShouldShut(false, 0.3f, kFrameMs));
+        }
+        watch.OnCrossed();
+        CHECK(!watch.ShouldShut(true, 1.2f, kFrameMs));
+    }
+
+    // Whoever changes their mind steps back, and is let out
+    {
+        AirlockHatchWatch watch;
+        for (int i = 0; i < 29; ++i) {
+            CHECK(!watch.ShouldShut(true, 2.7f, kFrameMs));
+        }
+        CHECK(watch.ShouldShut(true, 2.7f, kFrameMs));
+    }
+}
+
 void TestBayRamps()
 {
     // As the Taiyo and Stroud bays have them, with the ramp to the north or the west of the door
-    const auto* const taiyo = FindBayRampSpec(0x001721E1u);
-    const auto* const stroud = FindBayRampSpec(0x0016C025u);
-    CHECK(taiyo && stroud);
-    CHECK(!FindBayRampSpec(0u));
-    if (!taiyo || !stroud) {
-        return;
-    }
+    constexpr std::uint32_t kTaiyoDoor = 0x001721E1u;
+    constexpr std::uint32_t kStroudDoor = 0x0016C025u;
+    constexpr std::uint32_t kTaiyoRamp = 0x0013FA3Au;
+    constexpr std::uint32_t kStroudRamp = 0x0013FA49u;
     const Vec3 taiyoDoor{ 100.0f, 50.0f, 10.0f };
     const Vec3 taiyoRamp{ 100.0f, 53.40f, 11.20f };
     const Vec3 stroudDoor{ 3.80f, 0.0f, -1.25f };
     const Vec3 stroudRamp{};
-    CHECK(IsBayRamp(taiyo->rampBaseFormId) && IsBayRamp(stroud->rampBaseFormId) && !IsBayRamp(0u));
-    CHECK(IsRampOfBay(*taiyo, taiyo->rampBaseFormId, taiyoDoor, taiyoRamp));
-    CHECK(IsRampOfBay(*stroud, stroud->rampBaseFormId, stroudDoor, stroudRamp));
-    CHECK(!IsRampOfBay(*taiyo, stroud->rampBaseFormId, taiyoDoor, taiyoRamp));
-    CHECK(!IsRampOfBay(*taiyo, taiyo->rampBaseFormId, taiyoDoor, { 100.0f, 55.0f, 11.20f }));
+    CHECK(IsBayRamp(kTaiyoRamp) && IsBayRamp(kStroudRamp) && !IsBayRamp(0u));
+    CHECK(HasBayRamp(kTaiyoDoor) && HasBayRamp(kStroudDoor) && !HasBayRamp(0u));
+    const auto* const taiyo = FindBayRampSpec(kTaiyoDoor, taiyoDoor, kTaiyoRamp, taiyoRamp);
+    const auto* const stroud = FindBayRampSpec(kStroudDoor, stroudDoor, kStroudRamp, stroudRamp);
+    CHECK(taiyo && stroud);
+    if (!taiyo || !stroud) {
+        return;
+    }
+    CHECK(!FindBayRampSpec(kTaiyoDoor, taiyoDoor, kStroudRamp, taiyoRamp));
+    CHECK(!FindBayRampSpec(kTaiyoDoor, taiyoDoor, kTaiyoRamp, { 100.0f, 55.0f, 11.20f }));
 
     // At the door, on the ramp, next to it, past it, on the roof, and behind the door
     CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 52.0f, 10.0f }));
@@ -214,6 +262,37 @@ void TestBayRamps()
     for (const Vec3& pos : { Vec3{ 98.1f, 54.8f, 10.0f }, Vec3{ 101.0f, 60.0f, 8.0f } }) {
         CHECK(IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos));
         CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
+    }
+
+    // The ladder bays share one hatch, so the ramp tells them apart. Each is given as in the game's data, from its hatch.
+    struct LadderBay
+    {
+        std::uint32_t ramp;
+        Vec3          hatchPos;
+        Vec3          rampPos;
+        Vec3          rampEnd;
+    };
+    constexpr std::array kLadderBays{
+        LadderBay{ 0x00064DFFu, { 0.0f, -4.0f, -1.25f }, { 0.01f, -0.08f, -1.25f }, { 0.0f, 6.62f, -3.43f } },  // Nova NG-6
+        LadderBay{ 0x00064DFFu, { 0.0f, -4.0f, -1.25f }, { 0.0f, 0.0f, -1.25f }, { 0.0f, 6.70f, -3.43f } },     // and on a ship
+        LadderBay{ 0x001437C5u, { 0.0f, -4.0f, -1.30f }, {}, { 0.0f, 8.30f, -3.50f } },                         // Deimos fore
+        LadderBay{ 0x001437C5u, { 0.0f, 4.0f, -1.30f }, {}, { 0.0f, -8.30f, -3.50f } },                         // Deimos aft
+        LadderBay{ 0x00064ECEu, { 0.0f, -4.0f, -1.80f }, {}, { 2.75f, 7.65f, -3.30f } }                         // Hope 4
+    };
+    for (const auto& [ramp, hatchPos, rampPos, rampEnd] : kLadderBays) {
+        const auto* const spec = FindBayRampSpec(kFormIdOutsideHatch, hatchPos, ramp, rampPos);
+        CHECK(spec && IsBayRamp(ramp) && !FindBayRampSpec(kTaiyoDoor, hatchPos, ramp, rampPos));
+        if (!spec) {
+            continue;
+        }
+        // Whoever can reach the hatch is not on the ramp, and whoever is at its very end is.
+        const float outward = rampPos.y > hatchPos.y ? 1.0f : -1.0f;
+        CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, { 0.0f, hatchPos.y + outward * 2.6f, hatchPos.z }));
+        CHECK(IsOnBayRamp(*spec, hatchPos, rampPos, rampEnd));
+        CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, { rampEnd.x, rampEnd.y + outward * 1.5f, rampEnd.z }));
+        const Vec3 spot = FindWayOffBayRamp(*spec, hatchPos, rampPos, rampEnd, hatchPos);
+        CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, spot));
+        CHECK(std::hypot(spot.x - hatchPos.x, spot.y - hatchPos.y) > 1.2f);  // not below the hatch
     }
 
     CHECK(!ShouldShutAirlockDoor(true, true, 1000.0));

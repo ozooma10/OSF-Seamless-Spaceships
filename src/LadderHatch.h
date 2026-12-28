@@ -31,6 +31,8 @@ namespace OSF::Seamless::LadderHatch
 
     // The rest is for the game thread, except the last two. False when the game should do what it does with that door.
     [[nodiscard]] bool TryUse(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
+    // Where the bay is an airlock, TryUse only starts it. This opens the hatch once the ramp is up.
+    [[nodiscard]] bool OpenInAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
 
     void               OnFrame(double nowMs);
     [[nodiscard]] bool IsOpen();

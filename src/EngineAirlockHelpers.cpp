@@ -56,15 +56,15 @@ namespace OSF::Seamless::Engine
     std::optional<BayRamp> FindBayRamp(
         const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player)
     {
-        constexpr float kReachMeters = 12.0f;  // up to the far end of the ramp
+        constexpr float kReachMeters = 14.0f;  // up to the far end of the longest ramp
 
-        const auto        doorBase = outsideDoor.GetBaseObject();
-        const auto* const spec = doorBase ? FindBayRampSpec(doorBase->GetFormID()) : nullptr;
-        if (!spec) {
+        const auto doorBase = outsideDoor.GetBaseObject();
+        if (!doorBase) {
             return std::nullopt;
         }
 
         const Vec3                                  doorPos = ToVec3(outsideDoor.GetPosition());
+        const BayRampSpec*                          spec = nullptr;
         std::uint32_t                               rampId = 0u;
         Vec3                                        rampPos{};
         std::vector<std::pair<std::uint32_t, Vec3>> actors;
@@ -74,12 +74,15 @@ namespace OSF::Seamless::Engine
                 if (!actor->IsDead()) {
                     actors.emplace_back(ref.GetFormID(), pos);
                 }
-            } else if (const auto base = ref.GetBaseObject(); base && IsRampOfBay(*spec, base->GetFormID(), doorPos, pos)) {
-                rampId = ref.GetFormID();
-                rampPos = pos;
+            } else if (const auto base = ref.GetBaseObject()) {
+                if (const auto* const found = FindBayRampSpec(doorBase->GetFormID(), doorPos, base->GetFormID(), pos)) {
+                    spec = found;
+                    rampId = ref.GetFormID();
+                    rampPos = pos;
+                }
             }
         });
-        if (rampId == 0u) {
+        if (!spec) {
             return std::nullopt;
         }
         BayRamp ramp{ .refFormId = rampId, .spec = *spec, .visitors = {} };

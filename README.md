@@ -14,11 +14,16 @@ Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer,
 
 ## Landing bays as airlocks
 
-`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door from being open together where the air outside is unsafe. It works on your own landed ship with the Taiyo Ship Bed 200 and Stroud Stability Pro bays.
+`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
 
-- Going in, use the bay door as usual. The ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
+- **Walk-in:** Taiyo Ship Bed 200 and Stroud Stability Pro. Needs `bHorizontalBayWalkThrough`.
+- **Ladder:** Nova NG-6, Deimos 120LD and Hope 4. Needs `bLadderHatchClimb`. "Jump through" at a closed hatch skips the airlock.
+
+Then, where the air is unsafe:
+
+- Going in, use the bay door or hatch as usual. The ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
 - Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
-- Use the open door to shut it if you change your mind. The ramp then goes down.
+- If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so step back from it for three seconds instead. The ramp then goes down.
 
 While the ramp is up on your way in, you count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open.
 
@@ -108,7 +113,7 @@ To check for drift on the ramp itself, use the same keyboard setup with `-Mode C
 
 The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so the observer makes the game's own rule `ENV_CND_InBreathableAtmosphere_Any` fail while it runs.
 
-It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, checks that they come off it, that the ramp stays up until they are aboard, and leaves with them. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. It saves with `Game.RequestSave`, which runs in the game's main update like quicksaves and autosaves. Do not use the console's `save` command while the game runs on. It saves from a background worker, and 5 of 186 such saves hung or crashed the game. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
+It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, checks that they come off it, that the ramp stays up until they are aboard, and leaves with them. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. It saves with `Game.RequestSave`, which runs in the game's main update like quicksaves and autosaves. Do not use the console's `save` command while the game runs on. It saves from a background worker, and 5 of 186 such saves hung or crashed the game. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The route does not cover the ladder bays. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
 
 ```powershell
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build

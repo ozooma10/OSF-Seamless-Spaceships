@@ -1,6 +1,7 @@
 #include "BayAirlock.h"
 
 #include "CompanionArrival.h"
+#include "LadderHatch.h"
 
 #include <algorithm>
 #include <atomic>
@@ -148,7 +149,7 @@ namespace OSF::Seamless::BayAirlock
         RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player, bool isBoarding)
     {
         const auto doorBase = outsideDoor.GetBaseObject();
-        if (!doorBase || !FindBayRampSpec(doorBase->GetFormID())) {
+        if (!doorBase || !HasBayRamp(doorBase->GetFormID())) {
             return std::nullopt;
         }
         std::optional<Engine::BayRamp> ramp;
@@ -182,6 +183,9 @@ namespace OSF::Seamless::BayAirlock
                 .waitMeters = passage.isBoarding ? ramp.spec.metersToHinge + 0.5f : kInsideMeters,
         };
         session.cycle.Start(passage.isBoarding);
+        if (const auto last = GetSession(); last && last->rampId != ramp.refFormId) {
+            Abort("another bay opens");
+        }
         {
             std::scoped_lock lock{ g_mutex };
             g_session = session;
@@ -227,7 +231,7 @@ namespace OSF::Seamless::BayAirlock
         const AirlockCycle::Input input{
             .ramp = rampState,
             // Companions are still in the bay until they come after the player.
-            .isBayInUse = isBayInUse || (passage.isBoarding && CompanionArrival::IsWaiting()),
+            .isBayInUse = isBayInUse || LadderHatch::Holds(passage.doorId) || (passage.isBoarding && CompanionArrival::IsWaiting()),
             .isDoorAjar = IsAjar(passage.doorId) || IsAjar(passage.otherDoorId),
             .isPlayerWaiting = door && !player->IsDead() && player->parentCell->IsInterior() != passage.isBoarding &&
                                player->GetPosition().GetDistance(door->GetPosition()) <= before->waitMeters,
@@ -255,7 +259,8 @@ namespace OSF::Seamless::BayAirlock
 
         // The suit has to be on before the ramp comes down. So the player does not count as inside on the way out, or once
         // the door shuts and they are still in the bay.
-        const bool isStayingOutside = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing;
+        const bool isStayingOutside = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
+                                      LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
         UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && !player->parentCell->IsInterior() && !isStayingOutside, nowMs);
 
         switch (action) {

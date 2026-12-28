@@ -33,6 +33,7 @@ int main()
     TestLadderCamera();
 
     TestAirlockCycle();
+    TestAirlockHatch();
     TestBayRamps();
 
     TestConfigParsing();

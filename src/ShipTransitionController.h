@@ -32,6 +32,7 @@ namespace OSF::Seamless
         // Every bay and ladder hatch that stands open. Only one can be, as the mod loads only one ship ahead: without the ship
         // there is no floor behind its door.
         void ShutOpenBaysAtOnce(const char* reason);
+        void ShutOpenDoorsAtOnce(const char* reason);  // without the ramp of an airlock
 
         // Raises the ramp of a bay before its door opens, if the player wants that and the air outside is unsafe. True when
         // the press has been dealt with: the door opens once the ramp is up.
@@ -89,7 +90,6 @@ namespace OSF::Seamless
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
         void ServiceAirlock(double nowMs);
-        void ShutOpenDoorsAtOnce(const char* reason);  // without the ramp of an airlock
 
         // The far door of a bay that is held open, which the player sees through the near one
         struct FarDoor

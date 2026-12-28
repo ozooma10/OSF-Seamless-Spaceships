@@ -6,11 +6,11 @@
 #include <cstdint>
 #include <optional>
 
-// Uses the ramp of a walk-in landing bay as the outer door of an airlock wherever the air outside is unsafe. E on the bay
-// door raises the ramp first, and it comes down again once the bay door has shut. While the player is sealed in on their way
-// aboard they count as inside one of the game's own airlocks, so whatever goes by those works here as well.
+// Uses the ramp of a landing bay as the outer door of an airlock wherever the air outside is unsafe. E on the bay door or
+// ladder hatch raises the ramp first, and it comes down again once that door has shut. While the player is sealed in on their
+// way aboard they count as inside one of the game's own airlocks, so whatever goes by those works here as well.
 //
-// The controller opens and shuts the bay door. This only says when.
+// The controller opens and shuts a bay door, and LadderHatch a hatch. This only says when.
 namespace OSF::Seamless::BayAirlock
 {
     // For any thread. The first two are about a door that has to wait for the ramp, or stands open while the ramp is up.
@@ -37,6 +37,7 @@ namespace OSF::Seamless::BayAirlock
         AirlockCycle::Action action{ AirlockCycle::Action::kNone };  // only what is left to do: kOpenDoor or kGiveUp
         Passage              passage{};
     };
+    // A hatch that is open keeps the bay in use by itself.
     [[nodiscard]] Update OnFrame(double nowMs, bool isBayInUse);
 
     // Before a save, a load, or when the player leaves some other way. Puts the ramp down at once.

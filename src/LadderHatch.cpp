@@ -1,5 +1,6 @@
 #include "LadderHatch.h"
 
+#include "BayAirlock.h"
 #include "Config.h"
 #include "EngineBindings.h"
 #include "HatchChanges.h"
@@ -67,8 +68,9 @@ namespace OSF::Seamless::LadderHatch
             bool              isBayClear{ false };
             bool              isRoofOpen{ false };
 
-            double lastFrameMs{ 0.0 };
-            float  sinceCrossingSec{ 1.0e6f };
+            double            lastFrameMs{ 0.0 };
+            float             sinceCrossingSec{ 1.0e6f };
+            AirlockHatchWatch airlockWatch{};
 
             [[nodiscard]] Lid&          LidOn(bool isInside) noexcept { return isInside ? insideLid : outsideLid; }
             [[nodiscard]] std::uint32_t HatchOn(bool isInside) const noexcept { return isInside ? pair.insideFormId : pair.outsideFormId; }
@@ -479,6 +481,7 @@ namespace OSF::Seamless::LadderHatch
         {
             auto& hatch = *g_hatch;
             OpenLids();
+            hatch.airlockWatch = {};
             hatch.climbWhenOpen = climb;
             if (hatch.isPlayerInside) {
                 Enter(HatchOpenState::kOpening);
@@ -576,8 +579,35 @@ namespace OSF::Seamless::LadderHatch
             return hatch;
         }
 
-        [[nodiscard]] bool Open(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+        // Raises the ramp first where the bay is an airlock.
+        [[nodiscard]] bool StartAirlock(const OpenHatch& hatch, const RE::PlayerCharacter& player)
         {
+            auto* const outside = FindRef(hatch.pair.outsideFormId);
+            if (!ConfigManager::GetSingleton().Get().ship.bayAirlock || !outside) {
+                return false;
+            }
+            const auto ramp = BayAirlock::PrepareRamp(
+                *outside, Engine::ResolveLinkedDoor(hatch.shipHandle).get(), player, !hatch.isPlayerInside);
+            if (!ramp) {
+                return false;
+            }
+            BayAirlock::Start({ .doorId = hatch.HatchOn(hatch.isPlayerInside),
+                                  .otherDoorId = hatch.HatchOn(!hatch.isPlayerInside),
+                                  .shipId = hatch.shipFormId,
+                                  .isBoarding = !hatch.isPlayerInside },
+                *ramp);
+            return true;
+        }
+
+        enum class Airlock
+        {
+            kStart,
+            kReady
+        };
+
+        [[nodiscard]] bool Open(RE::TESObjectREFR& door, RE::PlayerCharacter& player, Airlock airlock)
+        {
+            constexpr float kFarthestClimbMeters = 2.6f;
             Engine::DoorInfo info{};
             if (!Engine::InspectDoor(&door, info)) {
                 return false;
@@ -590,7 +620,8 @@ namespace OSF::Seamless::LadderHatch
                 }
                 return false;
             }
-            ShipTransitionController::GetSingleton().ShutOpenBaysAtOnce("a hatch opens");
+            constexpr auto kReason = "a hatch opens";
+            ShipTransitionController::GetSingleton().ShutOpenDoorsAtOnce(kReason);
             if (way.isBoard && !ships.PromoteOrPreMountForBayHold(way.shipHandle, way.shipFormId, info.destCell)) {
                 return false;
             }
@@ -602,13 +633,22 @@ namespace OSF::Seamless::LadderHatch
                 }
                 return false;
             }
+            if (airlock == Airlock::kStart) {
+                if (StartAirlock(*hatch, player)) {
+                    return true;
+                }
+                BayAirlock::Abort(kReason);
+            }
             g_isCellGone.store(false);
             g_hatch = std::move(hatch);
             const bool autoClimb = ConfigManager::GetSingleton().Get().ship.ladderHatchAutoClimb;
             REX::DEBUG("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f} autoClimb={}",
                 g_hatch->isPlayerInside ? "inside" : "outside", g_hatch->pair.outsideFormId, g_hatch->pair.insideFormId,
                 g_hatch->shipFormId, g_hatch->shaft.height, autoClimb);
-            StartHatch(autoClimb);
+            // They may have stepped back while the ramp came up, and a climb must not pull them in from there. On the way down
+            // that is checked once the lid is open.
+            const float metersAway = MetersFromHatch(g_hatch->shaft, ToVec3(player.GetPosition()), g_hatch->isPlayerInside);
+            StartHatch(autoClimb && (g_hatch->isPlayerInside || metersAway <= kFarthestClimbMeters));
             return true;
         }
 
@@ -725,7 +765,20 @@ namespace OSF::Seamless::LadderHatch
             Shut("another hatch is used", false);
         }
         const bool isClimbSkipped = HatchPrompt::IsClimbSkipped(door.GetFormID());
-        return g_hatch ? UseAgain(player, isClimbSkipped) : !isClimbSkipped && Open(door, player);
+        if (g_hatch) {
+            return UseAgain(player, isClimbSkipped);
+        }
+        if (isClimbSkipped) {
+            return false;
+        }
+        const bool isRampOnTheWay = BayAirlock::Holds(door.GetFormID()) && !BayAirlock::IsSealed();
+        return isRampOnTheWay || Open(door, player, Airlock::kStart);
+    }
+
+    bool OpenInAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+    {
+        DropIfForgotten();
+        return !g_hatch && Open(door, player, Airlock::kReady);
     }
 
     void OnFrame(double nowMs)
@@ -804,7 +857,11 @@ namespace OSF::Seamless::LadderHatch
         if ((!hatch.isPlayerInside && ServeClimb(*player, pos)) || ServeFreeWay(*player, pos)) {
             return;
         }
-        if (!hatch.isRoofOpen && ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside)) {
+        const bool isClear = !IsInHatchsWay(hatch.shaft, pos, hatch.isPlayerInside) &&
+                             IsClearOfLadder(hatch.shaft, pos, hatch.isPlayerInside);
+        const bool isDoneWithAirlock = BayAirlock::IsSealed() &&
+            hatch.airlockWatch.ShouldShut(isClear, MetersFromHatch(hatch.shaft, pos, hatch.isPlayerInside), elapsedSec * 1000.0);
+        if (!hatch.isRoofOpen && (isDoneWithAirlock || ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside))) {
             StartShutting("the player has left it", true);
         }
     }
@@ -832,6 +889,7 @@ namespace OSF::Seamless::LadderHatch
         hatch.isPlayerInside = IsInside(hatch.pair, player);
         hatch.ownsInterior = isInsideKept;
         hatch.sinceCrossingSec = 0.0f;
+        hatch.airlockWatch.OnCrossed();
         hatch.lastFrameMs = Engine::NowMs();
         SetCrossing(false);
         // The game may have loaded a model anew in the meantime.
