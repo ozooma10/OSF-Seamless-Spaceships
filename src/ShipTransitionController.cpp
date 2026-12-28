@@ -1361,8 +1361,10 @@ namespace OSF::Seamless
                     return;
                 }
             } else {
-                // The rest of what the game does when the player uses the door.
+                // The rest of what the game does when the player uses the door. A door that leads elsewhere has no sound of its
+                // own: the game plays it on the player, who may be on the other side before it ends.
                 Engine::SetOpenState(*door, true, player);
+                Engine::PlayDoorOpenSound(door, player);
                 if (HoldOpeningDoor(*door, *player)) {
                     return;
                 }
