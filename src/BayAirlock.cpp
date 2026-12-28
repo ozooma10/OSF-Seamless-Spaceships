@@ -200,8 +200,8 @@ namespace OSF::Seamless::BayAirlock
             return { isWaiting ? Action::kGiveUp : Action::kNone, passage };
         }
 
-        const auto* const door = FindLoadedRef(passage.doorId);
-        const auto        rampState = Engine::GetDoorOpenState(ramp);
+        auto* const door = FindLoadedRef(passage.doorId);
+        const auto  rampState = Engine::GetDoorOpenState(ramp);
 
         const AirlockCycle::Input input{
             .ramp = rampState,
@@ -231,8 +231,10 @@ namespace OSF::Seamless::BayAirlock
                 static_cast<unsigned>(rampState), input.isBayInUse, input.isDoorAjar, input.isPlayerWaiting);
         }
 
-        // On the way out the suit has to be on before the ramp comes down, so the player does not count as inside then.
-        UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && !player->parentCell->IsInterior(), nowMs);
+        // The suit has to be on before the ramp comes down. So the player does not count as inside on the way out, or once
+        // the door shuts and they are still in the bay.
+        const bool isStayingOutside = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing;
+        UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && !player->parentCell->IsInterior() && !isStayingOutside, nowMs);
 
         switch (action) {
         case Action::kRaiseRamp:
