@@ -30,7 +30,7 @@ Then, where the air is unsafe:
 
 While the ramp is up on your way in, you and the companions in the bay count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open. That includes turning back at the open door, or coming back out before it has shut.
 
-Companions who are on the ramp or below it while it moves come into the bay. On your way out the ramp stays up until your companions have followed you.
+Companions who are on the ramp or below it while it moves come into the bay, and everyone who follows you stands still in there until it has stopped. On your way out the ramp stays up until your companions have followed you.
 
 The bay works as it does without the setting in a fight, on worlds with safe air and when anybody else stands on the ramp. If they step on it while it comes up, it goes back down and the door opens without the airlock. Before it comes down it waits up to three seconds for them to walk out from below it. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
 

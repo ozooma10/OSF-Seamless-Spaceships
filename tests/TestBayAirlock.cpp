@@ -435,6 +435,18 @@ void TestBayRamps()
     CHECK(!IsCarriedByBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 55.5f, 7.8f }));
     CHECK(!IsCarriedByBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 53.0f, 10.0f }));
 
+    // So while it is still down everyone on it is in the way, on its way up those who are well up on it, and before it comes
+    // down again those below.
+    const auto isInWay = [&](const Vec3& pos, bool isRaising, bool isRampDown) {
+        return IsInWayOfBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, isRaising, isRampDown);
+    };
+    const Vec3 wellUp{ 100.0f, 55.5f, 9.6f };
+    const Vec3 below{ 100.0f, 55.5f, 7.8f };
+    const Vec3 inBay{ 100.0f, 53.0f, 10.0f };
+    CHECK(isInWay(wellUp, true, true) && isInWay(below, true, true) && !isInWay(inBay, true, true));
+    CHECK(isInWay(wellUp, true, false) && !isInWay(below, true, false) && !isInWay(inBay, true, false));
+    CHECK(!isInWay(wellUp, false, false) && isInWay(below, false, false) && !isInWay(inBay, false, false));
+
     // The ladder bays share one hatch, so the ramp tells them apart. Each is given as in the game's data, from its hatch.
     struct LadderBay
     {

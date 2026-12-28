@@ -174,6 +174,21 @@ namespace OSF::Seamless::Engine
         }
     }
 
+    bool IsRestrained(const RE::Actor& actor)
+    {
+        constexpr std::uint32_t kLifeStateShift = 17u;
+        constexpr std::uint32_t kLifeStateBits = 0xFu;
+        return ((actor.actorState1 >> kLifeStateShift) & kLifeStateBits) == std::to_underlying(RE::ACTOR_LIFE_STATE::kRestrained);
+    }
+
+    // CommonLibSF has no call for this. It is what the scripts' SetRestrained does.
+    void SetRestrained(RE::Actor& actor, bool isRestrained)
+    {
+        using setRestrained_t = void (*)(RE::Actor*, bool);
+        static REL::Relocation<setRestrained_t> setRestrained{ REL::ID(IDs::Actor_SetRestrained) };
+        setRestrained(&actor, isRestrained);
+    }
+
     std::vector<std::uint32_t> FindLeftInsideAirlock(RE::PlayerCharacter& player)
     {
         const auto ship = GetPlayerHomeShipSafe(&player);

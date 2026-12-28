@@ -130,6 +130,14 @@ namespace OSF::Seamless
         return pos.z > doorPos.z - kAboveGroundMeters && IsOnBayRamp(spec, doorPos, rampPos, pos);
     }
 
+    // Whether the ramp has to wait for someone. On its way up it would take them along, and on its way down it would land on them.
+    [[nodiscard]] inline bool IsInWayOfBayRamp(const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos,
+        bool isRaising, bool isRampDown) noexcept
+    {
+        const bool isCarried = IsCarriedByBayRamp(spec, doorPos, rampPos, pos);
+        return IsOnBayRamp(spec, doorPos, rampPos, pos) && (isRaising ? isRampDown || isCarried : !isCarried);
+    }
+
     // Whether someone stands on the floor that the ramp shuts in. The ground around the ship is further down.
     [[nodiscard]] inline bool IsInBay(const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
     {

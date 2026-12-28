@@ -130,6 +130,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t Player_ActivateRef = 102689;                 // RVA 0x1A368A0
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
+        inline constexpr std::uint64_t Actor_SetRestrained = 100871;                // RVA 0x191C2F0
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
         inline constexpr std::uint64_t Ref_DisableUserEvents = 63646;               // RVA 0xB6E030
         inline constexpr std::uint64_t Ref_ReleaseUserEvents = 63647;               // RVA 0xB6E400
@@ -578,6 +579,9 @@ namespace OSF::Seamless::Engine
     // air around them safe. A script does it, so it takes a few frames.
     [[nodiscard]] bool                   IsInsideAirlock(RE::Actor& actor);
     void                                 SetInsideAirlock(RE::Actor& actor, bool isInside);
+    // Someone restrained stands still, but still breathes and looks around. Saves keep it.
+    [[nodiscard]] bool                   IsRestrained(const RE::Actor& actor);
+    void                                 SetRestrained(RE::Actor& actor, bool isRestrained);
     // The player and their companions, as far as they count as inside an airlock while they are at a landing bay or aboard the
     // player's ship.
     [[nodiscard]] std::vector<std::uint32_t> FindLeftInsideAirlock(RE::PlayerCharacter& player);

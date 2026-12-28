@@ -7,6 +7,7 @@
 #include <atomic>
 #include <iterator>
 #include <mutex>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -38,12 +39,13 @@ namespace OSF::Seamless::BayAirlock
             double        wantedMs{ 0.0 };
         };
 
-        std::mutex             g_mutex;
-        std::optional<Session> g_session;
-        std::vector<Mark>      g_marks;
-        double                 g_lastMs{ 0.0 };
-        std::atomic<int>       g_looksLeft{ 0 };  // for whoever a save still had inside
-        double                 g_lookedMs{ 0.0 };
+        std::mutex                 g_mutex;
+        std::optional<Session>     g_session;
+        std::vector<Mark>          g_marks;
+        std::vector<std::uint32_t> g_held;  // companions who stand still while the ramp moves
+        double                     g_lastMs{ 0.0 };
+        std::atomic<int>           g_looksLeft{ 0 };  // for whoever a save still had inside
+        double                     g_lookedMs{ 0.0 };
 
         std::atomic<Sound::AkPlayingID> g_bells{ 0u };
 
@@ -92,12 +94,14 @@ namespace OSF::Seamless::BayAirlock
             return actor && Engine::IsCompanion(*actor) && !actor->combatController;
         }
 
-        // Companions stay on the ramp for as long as the player is at the door, or walk onto it while it moves. So it is no use
-        // to wait for them.
-        void BringCompanionsIn(const Engine::BayRamp& ramp, const RE::PlayerCharacter& player, Engine::BayVisitors& visitors)
+        // Companions stay on the ramp for as long as the player is at the door, so it is no use to wait for them. On its way down
+        // only those below it are in danger.
+        void BringCompanionsIn(
+            const Engine::BayRamp& ramp, const RE::PlayerCharacter& player, bool isRaising, Engine::BayVisitors& visitors)
         {
             std::erase_if(visitors.onRamp, [&](const Visitor& visitor) {
-                if (!CanBringIn(visitor)) {
+                const bool isBelow = !IsCarriedByBayRamp(ramp.spec, ramp.doorPos, ramp.rampPos, visitor.pos);
+                if (!CanBringIn(visitor) || !(isRaising || isBelow)) {
                     return false;
                 }
                 std::vector<Vec3> others;
@@ -110,6 +114,38 @@ namespace OSF::Seamless::BayAirlock
                 visitors.inBay.push_back({ visitor.formId, spot });
                 return true;
             });
+        }
+
+        // They keep a distance from the player and would walk back onto the ramp. Whoever is not in the list any more may go on.
+        void HoldStill(std::span<const Visitor> visitors)
+        {
+            std::vector<std::uint32_t> before;
+            {
+                std::scoped_lock lock{ g_mutex };
+                before = std::exchange(g_held, {});
+            }
+            std::vector<std::uint32_t> held;
+            for (const auto& visitor : visitors) {
+                auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId);
+                if (!CanBringIn(visitor) || (Engine::IsRestrained(*actor) && !std::ranges::contains(before, visitor.formId))) {
+                    continue;  // a quest may hold them too
+                }
+                if (!Engine::IsRestrained(*actor)) {
+                    Engine::SetRestrained(*actor, true);
+                    REX::DEBUG("[Airlock] 0x{:08X} stands still at ({:.2f},{:.2f},{:.2f})",
+                        visitor.formId, visitor.pos.x, visitor.pos.y, visitor.pos.z);
+                }
+                held.push_back(visitor.formId);
+            }
+            for (const auto actorId : before) {
+                auto* const actor = std::ranges::contains(held, actorId) ? nullptr : RE::TESForm::LookupByID<RE::Actor>(actorId);
+                if (actor) {
+                    Engine::SetRestrained(*actor, false);
+                    REX::DEBUG("[Airlock] 0x{:08X} may walk again", actorId);
+                }
+            }
+            std::scoped_lock lock{ g_mutex };
+            g_held = std::move(held);
         }
 
         // They stay marked until the next time, wherever they go in the bay. A suit that comes and goes can be seen and heard.
@@ -283,6 +319,7 @@ namespace OSF::Seamless::BayAirlock
 
         const auto before = GetSession();
         if (!before) {
+            HoldStill({});
             UpdateMarks(false, true, nowMs);
             return {};
         }
@@ -308,13 +345,28 @@ namespace OSF::Seamless::BayAirlock
                                     LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
 
         // Nobody may be where the ramp moves, from the press until it is down again.
+        const auto& [refFormId, spec, doorPos, rampPos] = before->ramp;
         const bool isRaising = before->cycle.GetPhase() == Phase::kRaising;
         const bool isRampDown = rampState == DoorOpenState::kOpen;
         auto       visitors = isRaising || !isRampDown ? Engine::FindBayVisitors(before->ramp) : Engine::BayVisitors{};
-        BringCompanionsIn(before->ramp, *player, visitors);
+        if (rampState == DoorOpenState::kClosed) {
+            // The bay reaches a little further then.
+            std::erase_if(visitors.onRamp, [&](const Visitor& visitor) {
+                const bool isInBay = IsCarriedByBayRamp(spec, doorPos, rampPos, visitor.pos);
+                if (isInBay) {
+                    visitors.inBay.push_back(visitor);
+                }
+                return isInBay;
+            });
+        }
+        if (isRaising || (before->cycle.GetPhase() == Phase::kLowering && !isRampDown)) {
+            BringCompanionsIn(before->ramp, *player, isRaising, visitors);
+            HoldStill(visitors.inBay);
+        } else {
+            HoldStill({});
+        }
         const auto taker = std::ranges::find_if(visitors.onRamp, [&](const Visitor& visitor) {
-            const auto& [refFormId, spec, doorPos, rampPos] = before->ramp;
-            return !isRaising || isRampDown || IsCarriedByBayRamp(spec, doorPos, rampPos, visitor.pos);
+            return IsInWayOfBayRamp(spec, doorPos, rampPos, visitor.pos, isRaising, isRampDown);
         });
         const auto takenBy = taker != visitors.onRamp.end() ? taker->formId : 0u;
         if (passage.isBoarding && before->cycle.IsBusy()) {
@@ -405,6 +457,7 @@ namespace OSF::Seamless::BayAirlock
             std::scoped_lock lock{ g_mutex };
             session = std::exchange(g_session, std::nullopt);
         }
+        HoldStill({});
         if (!session) {
             return;
         }
@@ -427,5 +480,6 @@ namespace OSF::Seamless::BayAirlock
         std::scoped_lock lock{ g_mutex };
         g_session.reset();
         g_marks.clear();
+        g_held.clear();
     }
 }
