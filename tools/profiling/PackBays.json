@@ -1,0 +1,37 @@
+{
+  "ships": {
+    "Marathon": { "ship": "0F2C63", "bay": "21CE53" },
+    "Narwhal": { "ship": "0F3076", "bay": "26FE64" },
+    "Warwolf": { "ship": "0F31CB", "bay": "26FE65" },
+    "Vanquisher": { "ship": "001E9F", "bay": "1A1D90" },
+    "Shackleton": { "ship": "0F31C7", "bay": "059EFB" },
+    "Shieldbreaker": { "ship": "0F2DBE", "bay": "22D10E" },
+    "Vagabond": { "ship": "0F31CE", "bay": "26FE66" },
+    "Silent Runner": { "ship": "0F2E5B", "bay": "05AECF" }
+  },
+  "bays": [
+    { "name": "LB500 Fore", "plugin": "MatilijasAerospace.esm", "module": "1C2B", "on": "Marathon", "opens": true },
+    { "name": "LB500 Aft", "plugin": "MatilijasAerospace.esm", "module": "1C2C", "on": "Narwhal", "opens": true },
+    { "name": "MT54 Aft", "plugin": "MatilijasAerospace.esm", "module": "4C37", "on": "Narwhal", "opens": true },
+    { "name": "RVB1000 lower door", "plugin": "MatilijasAerospace.esm", "module": "2A5D", "on": "Marathon", "move": [0, 8, -3.5], "opens": true },
+    { "name": "RVB1000 upper door", "plugin": "MatilijasAerospace.esm", "module": "2A5D", "on": "Narwhal", "move": [0, -8, -7], "opens": true },
+    { "name": "LVB1000 lower door", "plugin": "MatilijasAerospace.esm", "module": "33B8", "on": "Marathon", "move": [0, 8, -3.5], "opens": true },
+    { "name": "LVB1000 upper door", "plugin": "MatilijasAerospace.esm", "module": "33B8", "on": "Narwhal", "move": [0, -8, -7], "opens": true },
+    { "name": "LB750 Fore", "plugin": "MatilijasAerospace.esm", "module": "20EE", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "LB750 Aft", "plugin": "MatilijasAerospace.esm", "module": "20EF", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "CLB30 Fore", "plugin": "MatilijasAerospace.esm", "module": "2217", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "CLB30 Aft", "plugin": "MatilijasAerospace.esm", "module": "220E", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "134LSE A Fore", "plugin": "stroudpremiumedition.esm", "module": "3BC7", "on": "Marathon", "move": [0, 4, 0], "opens": false },
+    { "name": "134LSE A Aft", "plugin": "stroudpremiumedition.esm", "module": "0B4F", "on": "Narwhal", "move": [0, -4, 0], "opens": false },
+    { "name": "VTI Stability Pro Port", "plugin": "VaruunTechnicalInstituteShipHabs.esm", "module": "A177", "on": "Warwolf", "opens": true },
+    { "name": "VTI Stability Pro Stbd", "plugin": "VaruunTechnicalInstituteShipHabs.esm", "module": "A7EA", "on": "Vanquisher", "opens": true },
+    { "name": "ILR Ship Bed 200 Fore", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "010", "on": "Marathon", "opens": true, "console": "813" },
+    { "name": "ILR Ship Bed 200 Aft", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "013", "on": "Narwhal", "opens": true, "console": "813" },
+    { "name": "ILR Stability Pro Port", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "00F", "on": "Warwolf", "opens": true, "console": "813" },
+    { "name": "ILR Stability Pro Stbd", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "00C", "on": "Vanquisher", "opens": true, "console": "813" },
+    { "name": "ILR NG-6", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "011", "on": "Shackleton", "opens": true, "hatch": true, "console": "813" },
+    { "name": "ILR 120LD Fore", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "00E", "on": "Shieldbreaker", "opens": true, "hatch": true, "console": "813" },
+    { "name": "ILR 120LD Aft", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "012", "on": "Vagabond", "opens": true, "hatch": true, "console": "813" },
+    { "name": "ILR Hope 4", "plugin": "SP2_ImmersiveLandingRamps.esm", "module": "00D", "on": "Silent Runner", "opens": true, "hatch": true, "console": "813" }
+  ]
+}

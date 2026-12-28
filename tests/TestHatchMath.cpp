@@ -97,8 +97,8 @@ void TestOpenHatch()
     }
     CHECK(!ShouldShutHatch(shaft, At(shaft, true, 2.5f, 0.0f, 0.0f), true));
     CHECK(ShouldShutHatch(shaft, At(shaft, true, 3.1f, 0.0f, 0.0f), true));
-    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 15.0f, 0.0f, 0.0f), false));
-    CHECK(ShouldShutHatch(shaft, At(shaft, false, 31.0f, 0.0f, 0.0f), false));
+    CHECK(!ShouldShutHatch(shaft, At(shaft, false, 5.9f, 0.0f, 0.0f), false));
+    CHECK(ShouldShutHatch(shaft, At(shaft, false, 6.1f, 0.0f, 0.0f), false));
 
     // Who is in its way, and who would be left in the air by it. That is asked for a save, too.
     for (const bool isInside : { false, true }) {
@@ -146,6 +146,9 @@ void TestOpenHatch()
     const Vec3 falling = At(shaft, true, 0.0f, 0.0f, -middle - 0.20f);
     const auto landing = FindFreeCrossing(shaft, falling, true);
     CHECK(landing && IsNear(*landing, At(shaft, false, 0.0f, 0.0f, middle - 0.20f)));
+    // The game takes the damage of a landing from the height the fall began at. It is as far above them on the other side.
+    const float jumpedFrom = kInside.pos.z + 1.10f;
+    CHECK(landing && Near(CarryAcrossShaft(shaft, { falling.x, falling.y, jumpedFrom }, false).z - landing->z, jumpedFrom - falling.z));
     CHECK(!FindFreeCrossing(shaft, At(shaft, true, 0.0f, 1.71f, -middle - 0.20f), true));
     CHECK(!FindFreeCrossing(shaft, At(shaft, true, 0.0f, 0.0f, -10.0f), true));
     CHECK(!FindFreeCrossing(shaft, Vec3{ NAN, 0.0f, 0.0f }, true));

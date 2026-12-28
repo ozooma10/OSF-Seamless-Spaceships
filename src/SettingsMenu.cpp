@@ -17,6 +17,7 @@ namespace OSF::Seamless::SettingsMenu
             bool areRead{ false };
             bool enabled{ true };
             bool walkThrough{ true };
+            bool bayAirlock{ false };
             bool ladderClimb{ true };
             bool autoClimb{ false };
             bool jumpPrompt{ true };
@@ -41,8 +42,8 @@ namespace OSF::Seamless::SettingsMenu
         {
             Choices choices{ .areRead = true };
             if (Read("enabled", choices.enabled) && Read("walkThrough", choices.walkThrough) &&
-                Read("ladderClimb", choices.ladderClimb) && Read("autoClimb", choices.autoClimb) &&
-                Read("jumpPrompt", choices.jumpPrompt)) {
+                Read("bayAirlock", choices.bayAirlock) && Read("ladderClimb", choices.ladderClimb) &&
+                Read("autoClimb", choices.autoClimb) && Read("jumpPrompt", choices.jumpPrompt)) {
                 g_choices.store(choices);
             }
         }
@@ -68,6 +69,7 @@ namespace OSF::Seamless::SettingsMenu
         if (const auto choices = g_choices.load(); choices.areRead) {
             config.enabled = choices.enabled;
             config.ship.horizontalBayWalkThrough = choices.walkThrough;
+            config.ship.bayAirlock = choices.bayAirlock;
             config.ship.ladderHatchClimb = choices.ladderClimb;
             config.ship.ladderHatchAutoClimb = choices.autoClimb;
             config.ship.ladderHatchJumpPrompt = choices.jumpPrompt;

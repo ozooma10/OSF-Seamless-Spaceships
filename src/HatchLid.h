@@ -7,10 +7,11 @@
 // Engine-free.
 namespace OSF::Seamless
 {
-    // How far the lid has slid and how far its latch has turned.
+    // How far the lid has slid and risen, and how far its latch has turned.
     struct HatchLidPose
     {
         float slideMeters{ 0.0f };
+        float riseMeters{ 0.0f };
         float latchRad{ 0.0f };
     };
 
@@ -28,6 +29,12 @@ namespace OSF::Seamless
     class HatchLidMotion
     {
     public:
+        HatchLidMotion() = default;
+        // A lid that hangs below the ceiling around it goes up this far first, so that it slides out of sight.
+        explicit HatchLidMotion(float riseMeters) noexcept :
+            m_fullRise(riseMeters)
+        {}
+
         // Both carry on smoothly from wherever the lid is. The delay only applies to a lid at rest.
         void Open(float delaySec = 0.0f) noexcept;
         void Close(float delaySec = 0.0f) noexcept;
@@ -39,19 +46,32 @@ namespace OSF::Seamless
         [[nodiscard]] bool                IsOpening() const noexcept { return m_isOpening; }
         [[nodiscard]] bool                IsOpen() const noexcept { return m_isOpening && !IsMoving(); }
         [[nodiscard]] bool                IsClosed() const noexcept { return !m_isOpening && !IsMoving(); }
+        [[nodiscard]] bool                Rises() const noexcept { return m_fullRise > 0.0f; }
 
         // Whether an opening lid will have left this much of the hole free by then.
         [[nodiscard]] bool WillBeOpenBy(float slideMeters, float inSec) const noexcept;
 
     private:
+        struct Speed
+        {
+            float slide{ 0.0f };
+            float rise{ 0.0f };
+        };
+
         void                       Start(bool opening, float delaySec) noexcept;
+        [[nodiscard]] float        SlideStartSec() const noexcept;  // opening
+        [[nodiscard]] float        SinkStartSec() const noexcept;   // closing
+        [[nodiscard]] float        LatchBackStartSec() const noexcept;
         [[nodiscard]] float        DurationSec() const noexcept;
         [[nodiscard]] HatchLidPose PoseAt(float sec) const noexcept;
+        [[nodiscard]] HatchLidPose OpeningPoseAt(float sec) const noexcept;
+        [[nodiscard]] HatchLidPose ClosingPoseAt(float sec) const noexcept;
 
+        float        m_fullRise{ 0.0f };
         HatchLidPose m_pose{};
         HatchLidPose m_from{};  // where this motion started
-        float        m_slideSpeed{ 0.0f };
-        float        m_fromSpeed{ 0.0f };
+        Speed        m_speed{};
+        Speed        m_fromSpeed{};
         float        m_sec{ 1.0e6f };  // since this motion started; it has not yet while negative
         bool         m_isOpening{ false };
     };

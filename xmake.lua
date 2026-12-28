@@ -1,6 +1,6 @@
 includes("lib/commonlibsf")
 
-local version = "0.1.0"
+local version = "0.2.0"
 
 set_project("OSF Seamless Spaceships")
 set_version(version)
@@ -135,8 +135,9 @@ for _, name in ipairs({"ShipObserver", "ShipProfile"}) do
         set_pcxxheader("src/pch.h")
         add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '"')
         if name == "ShipObserver" then
-            add_files("tools/profiling/Observer.cpp", "src/EngineBindings.cpp", "src/EngineShipHelpers.cpp",
+            add_files("tools/profiling/Observer.cpp", "src/EngineAirlockHelpers.cpp", "src/EngineBindings.cpp", "src/EngineShipHelpers.cpp",
                 "src/EngineDoorHelpers.cpp", "src/EnginePlayerHelpers.cpp", "src/DoorwayMath.cpp", "src/HatchMath.cpp")
+            add_syslinks("dbghelp")
         else
             add_files("src/**.cpp")
             add_defines("OSF_SHIP_PROFILE")

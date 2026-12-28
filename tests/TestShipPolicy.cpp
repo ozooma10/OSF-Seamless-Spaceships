@@ -1,4 +1,5 @@
 #include "BayHullSearch.h"
+#include "LandedApproach.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
@@ -280,6 +281,10 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
         const auto* const hull = vanilla.Find(base);
         CHECK(hull && hull->kind == HorizontalBayHullKind::kUncutOuterShell);
     }
+    for (const auto base : { 0x00224812u, 0x00224808u }) {
+        const auto* const hull = vanilla.Find(base);
+        CHECK(hull && hull->kind == HorizontalBayHullKind::kOpenDoorway);
+    }
     CHECK(!vanilla.Find(0x001721E1u));
     CHECK(!vanilla.Find(0u));
     CHECK(!vanilla.Find(0x3BB9u));
@@ -287,7 +292,7 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     for (std::size_t i = 0u; i < kHorizontalBayHulls.size(); ++i) {
         const auto& hull = kHorizontalBayHulls[i];
         CHECK(hull.localFormId != 0u);
-        CHECK(hull.kind != HorizontalBayHullKind::kNone);
+        CHECK(hull.kind != HorizontalBayHullKind::kUnknown);
         CHECK(hull.halfExtentMeters > 0.0f);
         CHECK(hull.minDoorDeltaZ < hull.maxDoorDeltaZ);
         const float height = (std::max)(std::abs(hull.minDoorDeltaZ), std::abs(hull.maxDoorDeltaZ));
@@ -302,10 +307,19 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
             return h.plugin == plugin && h.kind == kind;
         });
     };
+    CHECK(countKind("", HorizontalBayHullKind::kOpenDoorway) == 2);
     CHECK(countKind("", HorizontalBayHullKind::kUncutOuterShell) == 2);
-    CHECK(countKind("stroudpremiumedition.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
-    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kCustomSeamOnly) == 2);
+    CHECK(countKind("stroudpremiumedition.esm", HorizontalBayHullKind::kUncutInteriorWall) == 2);
+    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kOpenDoorway) == 5);
     CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kUncutInteriorWall) == 5);
+    CHECK(countKind("VaruunTechnicalInstituteShipHabs.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
+    CHECK(countKind("dpaerospace.esm", HorizontalBayHullKind::kOpenDoorway) == 1);
+
+    // A bay that is not in the table can have a wall behind its door, so it is never held open.
+    CHECK(CanWalkThroughBay(HorizontalBayHullKind::kOpenDoorway));
+    CHECK(CanWalkThroughBay(HorizontalBayHullKind::kUncutOuterShell));
+    CHECK(!CanWalkThroughBay(HorizontalBayHullKind::kUncutInteriorWall));
+    CHECK(!CanWalkThroughBay(HorizontalBayHullKind{}));
 
     // Horizontal landing bay walk-through eligibility
     ShipTransitionConfig            cfg{};
@@ -413,7 +427,7 @@ void TestBayDoorCallbacks()
         CHECK(holds == (use == DoorUse::kCrossing ? 0 : 1));
     };
     for (const auto use : { DoorUse::kActivate, DoorUse::kHandleOpen }) {
-        check(use, kUncutInteriorWall, true, 1);
+        check(use, kPassAtOnce, true, 1);
         check(use, kHeld, false, 0);
     }
 
@@ -422,7 +436,19 @@ void TestBayDoorCallbacks()
     check(DoorUse::kActivate, kNotApplicable, false, 0);
     check(DoorUse::kHandleOpen, kNotApplicable, true, 0);
     check(DoorUse::kCrossing, kHeld, true, 0);
-    check(DoorUse::kCrossing, kUncutInteriorWall, true, 0);
+    check(DoorUse::kCrossing, kPassAtOnce, true, 0);
+
+    // Between giving up the first door and watching the second, neither reference may start a new trip.
+    constexpr OpenBayDoors crossing{ 1u, 2u, OpenBayDoors::Phase::kCrossing };
+    const DoorwayFrame frame{ .valid = true, .nAIn = { 1.0f, 0.0f } };
+    const Vec3 clear{ 2.0f, 0.0f, 0.0f };
+    for (const auto doorId : { 1u, 2u }) {
+        CHECK(crossing.Contains(doorId));
+        CHECK(!crossing.HeldForOthers(doorId));
+        CHECK(crossing.PlayerPress(doorId, frame, clear) == BayDoorPress::kKeepOpen);
+    }
+    CHECK(crossing.PlayerPress(3u, frame, {}) == BayDoorPress::kOtherDoor);
+    CHECK(OpenBayDoors{}.PlayerPress(1u, {}, {}) == BayDoorPress::kOtherDoor);
 }
 
 void TestApproachPreMountAndHysteresis()
@@ -430,12 +456,15 @@ void TestApproachPreMountAndHysteresis()
     ShipTransitionConfig      cfg{};
     ShipApproachPreMountInput in{};
     in.kind = ShipApproachPreMountKind::kLandedVerticalBay;
-    in.distMeters = 14.0f;
+    in.distMeters = 12.0f;
     in.availPhysMB = 8192u;
 
     CHECK(EvaluateShipApproachPreMount(in).eligible);
     in.kind = ShipApproachPreMountKind::kLandedHorizontalBay;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
+    in.distMeters = 12.01f;
+    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kOutOfTriggerRadius);
+    in.distMeters = 10.0f;
 
     // Not in combat or a conversation, and not for a door that is locked or that a quest has blocked
     in.playerBusy = true;
@@ -491,9 +520,14 @@ void TestApproachPreMountAndHysteresis()
     in.distMeters = 1.0f;
     CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kNotStarstation);
     in.kind = ShipApproachPreMountKind::kDockedReturnHome;
+    in.distMeters = 18.0f;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
+    in.distMeters = 18.01f;
+    CHECK(!EvaluateShipApproachPreMount(in).eligible);
+    CHECK(!ShouldCancelShipApproachPreMount(in.kind, true, true, false, false, 28.0f));
+    CHECK(ShouldCancelShipApproachPreMount(in.kind, true, true, false, false, 28.01f));
 
-    // Walk-away hysteresis: 4 m further than an open bay (34 m), so it holds at 30 m and cancels at 35 m
+    // Moving far away cancels even during the brief return window.
     CHECK(!ShouldCancelShipApproachPreMount(
         ShipApproachPreMountKind::kLandedVerticalBay, true, true, false, false, 30.0f));
     CHECK(ShouldCancelShipApproachPreMount(
@@ -509,6 +543,63 @@ void TestApproachPreMountAndHysteresis()
     CHECK(ShouldCancelShipApproachPreMount(kind, true, false, false, false, 5.0f));
     CHECK(ShouldCancelShipApproachPreMount(kind, true, true, true, false, 5.0f));
     CHECK(ShouldCancelShipApproachPreMount(kind, true, true, false, true, 5.0f));
+}
+
+void TestLandedBoardingIntent()
+{
+    using Entrance = LandedApproach::Entrance;
+    constexpr Entrance taiyo{ kSourceShip, 1, 0x001721E1u, {}, 0.0f };
+    constexpr Entrance stroud{ kSourceShip, 2, 0x0016C025u, {}, 0.0f };
+    constexpr Entrance hatch{ kSourceShip, 3, 0x00144F86u, {}, 0.0f };
+    const auto onCourse = [](const Entrance& door, Vec3 start, Vec3 step) {
+        LandedApproach path;
+        CHECK(!path.WantsInterior(door, start, 0, false, false));
+        const Vec3 next{ start.x + step.x, start.y + step.y, start.z + step.z };
+        CHECK(!path.WantsInterior(door, next, 100, false, false));
+        return path.WantsInterior(door, { next.x + step.x, next.y + step.y, next.z + step.z }, 200, false, false);
+    };
+    constexpr Vec3 toward{ 0, -1, 0 };
+    CHECK(onCourse(taiyo, { 0, 13, 0 }, toward));
+    CHECK(onCourse(taiyo, { 1, 9, -3 }, { 0, -0.5f, 0.25f }));
+    CHECK(onCourse(stroud, { 8, 0, 0 }, { -0.5f, 0, 0 }));
+    CHECK(onCourse(hatch, { 0, -8, 0 }, { 0, 0.5f, 0 }));
+    CHECK(!onCourse(taiyo, { 0, -8, 0 }, { 0, 0.5f, 0 }));  // behind the bay
+    CHECK(!onCourse(taiyo, { 0, 8, 0 }, { 0, 0.5f, 0 }));
+    CHECK(!onCourse(taiyo, { 0, 2, 0 }, {}));
+    CHECK(!onCourse(taiyo, { 0, 2, 0 }, { 0, -0.01f, 0 }));
+    CHECK(!onCourse(taiyo, { -2, 0.5f, 0 }, { 1, 0, 0 }));  // running across the opening
+    CHECK(!onCourse(taiyo, { 3, 10, 0 }, toward));          // misses by three metres
+    CHECK(!onCourse(taiyo, { 0, 8, 3 }, toward));           // on the roof
+    CHECK(!onCourse(taiyo, { 0, 9, 0 }, { 0, -3, 0 }));     // position jump
+    CHECK(!onCourse(taiyo, { 0, 15, 0 }, toward));
+
+    LandedApproach path;
+    CHECK(!path.WantsInterior(taiyo, { 0, 9, 0 }, 0, false, false));
+    CHECK(!path.WantsInterior(taiyo, { 0, 8, 0 }, 100, false, false));
+    CHECK(!path.WantsInterior(taiyo, { 0, 7, 0 }, 600, false, false));  // stale sample
+    CHECK(!path.WantsInterior(taiyo, { 0, 6, 0 }, 700, false, false));
+    CHECK(!path.WantsInterior(hatch, { 0, 5, 0 }, 800, false, false));  // different entrance
+    CHECK(!path.WantsInterior(hatch, { 0, 4, 0 }, 900, false, false));
+    CHECK(!path.WantsInterior(hatch, { 0, 3, 0 }, 1000, false, true));  // combat or blocked
+    CHECK(!path.WantsInterior(hatch, { 0, 2, 0 }, 1100, false, false));
+    CHECK(path.WantsInterior(hatch, { 0, 1, 0 }, 1200, false, false));
+    CHECK(!path.WantsInterior(hatch, {}, 1300, false, true));
+    CHECK(path.WantsInterior(hatch, {}, 1400, false, false));  // at the hatch
+
+    // After the doors close, a quick return keeps the existing scene. Loitering cannot reload it.
+    LandedApproach leaving;
+    CHECK(leaving.WantsInterior(taiyo, { 0, 8, 0 }, 1000, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 8, 0 }, 3400, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 7, 0 }, 3500, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 6, 0 }, 3600, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6099, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6100, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 7, 0 }, 6200, false, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 6, 0 }, 6300, false, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 5, 0 }, 6400, false, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 5, 0 }, 8800, true, false));
+    CHECK(leaving.WantsInterior(taiyo, { 0, 4, 0 }, 8900, true, false));
+    CHECK(!leaving.WantsInterior(taiyo, { 0, 5, 0 }, 9000, true, false));  // a single step back
 }
 
 void TestLandedApproachKinds()
@@ -600,10 +691,10 @@ void TestAutosaveNpcAndVisualSnapPolicies()
     CHECK(EvaluateExitWait(true, false, 250.0) == ExitWaitAction::kUseGameWait);
 
     // Others at a bay that is held open: ahead of the player, or behind them
-    constexpr OpenBayDoors ahead{ .ahead = 0x100u, .aheadFarSide = 0x200u };
-    constexpr OpenBayDoors behind{ .behind = 0x300u, .behindFarSide = 0x400u };
-    CHECK(ahead.Contains(0x100u) && ahead.Contains(0x200u) && !ahead.Contains(0x300u));
-    CHECK(behind.Contains(0x300u) && behind.Contains(0x400u) && !behind.Contains(0x100u));
+    constexpr OpenBayDoors ahead{ 0x100u, 0x200u, OpenBayDoors::Phase::kBeforeCrossing };
+    constexpr OpenBayDoors behind{ 0x300u, 0x400u, OpenBayDoors::Phase::kAfterCrossing };
+    CHECK(ahead.HeldForOthers(0x100u) && ahead.HeldForOthers(0x200u) && !ahead.HeldForOthers(0x300u));
+    CHECK(behind.HeldForOthers(0x300u) && behind.HeldForOthers(0x400u) && !behind.HeldForOthers(0x100u));
     CHECK(!ahead.Contains(0u) && !OpenBayDoors{}.Contains(0u));
 
     for (const auto doorId : { 0x100u, 0x200u }) {

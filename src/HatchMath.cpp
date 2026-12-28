@@ -111,7 +111,7 @@ namespace OSF::Seamless
         }
         const Vec3& hatch = shaft.End(isInside).pos;
         const float meters = std::hypot(pos.x - hatch.x, pos.y - hatch.y, pos.z - hatch.z);
-        return meters >= (isInside ? kInsideMeters : kBayKeepOpenRadiusMeters);
+        return meters >= (isInside ? kInsideMeters : BayCloseDistance(BaySide::kExterior));
     }
 
     bool IsUpInShaft(float metersAboveFoot, bool wasUp) noexcept

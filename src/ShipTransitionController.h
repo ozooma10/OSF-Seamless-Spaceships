@@ -32,6 +32,15 @@ namespace OSF::Seamless
         // Every bay and ladder hatch that stands open. Only one can be, as the mod loads only one ship ahead: without the ship
         // there is no floor behind its door.
         void ShutOpenBaysAtOnce(const char* reason);
+        void ShutOpenDoorsAtOnce(const char* reason);  // without the ramp of an airlock
+
+        // What the use key does at a door while a walk-in bay stands open.
+        [[nodiscard]] bool         IsWalkInBayOpen() const;
+        [[nodiscard]] BayDoorPress GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const;
+
+        // Raises the ramp of a bay before its door opens, if the player wants that and the air outside is unsafe. True when
+        // the press has been dealt with: the door opens once the ramp is up.
+        [[nodiscard]] bool UseAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
 
         // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B). Both
         // stand open from before until after it, because their leaves swing to different sides and a change would be seen.
@@ -49,6 +58,7 @@ namespace OSF::Seamless
             float                             aimPitch{ 0.0f };
             Vec3                              velocity{};      // as seen from the far side
             std::optional<Vec3>               hatchLanding{};  // through a ladder hatch, which has no door B: the spot beside it there
+            std::optional<float>              fallStartZ{};    // through it without climbing: the height they fell from, as seen from there
             DoorwayFrame                      frame{};
             Engine::ThirdPersonCameraSnapshot camSnap{};
             double                            requestedMs{ 0.0 };  // when the game last had the chance to make the move
@@ -84,6 +94,7 @@ namespace OSF::Seamless
             double                  nowMs);
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
+        void ServiceAirlock(double nowMs);
 
         // The far door of a bay that is held open, which the player sees through the near one
         struct FarDoor
@@ -119,6 +130,7 @@ namespace OSF::Seamless
         // that is still so after the player has walked out.
         void OpenUncutBayHull(std::uint32_t hullFormId, bool viewedFromInside, const char* reason);
         void SetUncutBayHullHidden(bool hidden);
+        void KeepUncutBayHullHidden();
         void RestoreUncutBayHull(const char* reason);
 
         // The far door of a bay shuts the way the near one does. While they swing, the player still sees through both, so the
@@ -131,12 +143,15 @@ namespace OSF::Seamless
         // Only HandleOpen comes from the game's virtual call. Immediate passage and completed crossings
         // call the captured predecessor directly, bypassing any hooks installed after ours.
         void GoThroughDoor(void* self, RE::TESObjectREFR* doorRef, RE::PlayerCharacter* player, DoorUse use);
+        // As soon as the player's use of a door starts to open it. False when it does not open.
+        bool HoldOpeningDoor(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
         // For a door that is no longer held open for the player to go through.
         void ShutHeldDoor(RE::TESObjectREFR* door, bool instant, bool playSfx);
 
         struct WalkThroughSession
         {
             bool               active{ false };
+            bool               swingHandled{ false };
             std::uint32_t      doorFormId{ 0 };
             std::uint32_t      linkedDoorFormId{ 0 };
             FarDoor            farDoor{};
@@ -217,5 +232,6 @@ namespace OSF::Seamless
         double                     m_lastRenderPumpMs{ 0.0 };
 
         std::atomic<std::uint32_t> m_openUncutBayHullFormId{ 0 };
+        std::atomic<bool>          m_isUncutBayHullHidden{ false };
     };
 }

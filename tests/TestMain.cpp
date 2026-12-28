@@ -10,6 +10,7 @@ int main()
     TestShipDoorGeometryAndWalkThroughPolicy();
     TestBayDoorCallbacks();
     TestApproachPreMountAndHysteresis();
+    TestLandedBoardingIntent();
     TestLandedApproachKinds();
     TestAutosaveNpcAndVisualSnapPolicies();
     TestLightingBlend();
@@ -26,10 +27,18 @@ int main()
     TestOpenHatch();
     TestHatchPartsAndHulls();
     TestHatchLidMotion();
+    TestRisingHatchLid();
     TestHatchLidPlacement();
     TestLadderRoutes();
     TestLadderApproach();
     TestLadderCamera();
+
+    TestAirlockCycle();
+    TestTakenRamp();
+    TestSafeBay();
+    TestAirlockWarning();
+    TestAirlockHatch();
+    TestBayRamps();
 
     TestConfigParsing();
     TestShippedIniDefaultParity();

@@ -1,6 +1,7 @@
 #include "ShipTransitionController.h"
 
 #include "ArrivalWaits.h"
+#include "BayAirlock.h"
 #include "CompanionArrival.h"
 #include "Config.h"
 #include "Crosshair.h"
@@ -8,6 +9,7 @@
 #include "LadderClimb.h"
 #include "LadderHatch.h"
 #include "LightingBlend.h"
+#include "NavObstacles.h"
 #include "OSF/LocomotionAPI.h"
 #include "OpenedDoors.h"
 #include "SettingsMenu.h"
@@ -31,13 +33,19 @@ namespace OSF::Seamless
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
 
         // How the player themself makes the move that is under way.
-        enum class Passage
+        struct Passage
         {
-            kNone,  // the game takes them there
-            kWalk,
-            kClimb,
+            enum class Kind
+            {
+                kNone,  // the game takes them there
+                kWalk,
+                kClimb,
+                kFall,  // or jump or boost, through a ladder hatch
+            };
+            Kind  kind{ Kind::kNone };
+            float fallStartZ{ 0.0f };  // for kFall, as seen from the far side
         };
-        Passage g_passage{ Passage::kNone };
+        Passage g_passage{};
 
         [[nodiscard]] Vec3 GetCameraPos(const RE::PlayerCharacter& player)
         {
@@ -81,7 +89,7 @@ namespace OSF::Seamless
             if (HasSlippedUnderBayFloor(frame, Vec3{ pos.x, pos.y, pos.z })) {
                 const RE::NiPoint3 onFloor{ pos.x, pos.y, frame.doorAPos.z };
                 const Vec3         velocity = ReadWalkingVelocity(player);
-                if (Engine::SetPlayerPositionSafe(player, onFloor)) {
+                if (Engine::SetActorPosition(player, onFloor)) {
                     // Being moved also stops the player.
                     (void)Engine::SetActorVelocity(*player, velocity);
                     REX::DEBUG("[Ship] Bay floor: lifted the player {:.2f} m", onFloor.z - pos.z);
@@ -97,7 +105,7 @@ namespace OSF::Seamless
         {
             const auto pos = player.GetPosition();
             if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z })) {
-                (void)Engine::SetPlayerPositionSafe(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
+                (void)Engine::SetActorPosition(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
             }
         }
 
@@ -245,13 +253,18 @@ namespace OSF::Seamless
             return true;
         }
 
+        void ReleaseOpenDoor(std::uint32_t formId)
+        {
+            OpenedDoors::Remove(formId);
+            g_passableRefs.Remove(formId);
+        }
+
         void SnapCloseDoorRef(RE::TESObjectREFR* doorRef, bool instant, bool playSfx)
         {
             if (!doorRef || doorRef->IsDisabled() || doorRef->IsDeleted()) {
                 return;
             }
-            OpenedDoors::Remove(doorRef->GetFormID());
-            g_passableRefs.Remove(doorRef->GetFormID());
+            ReleaseOpenDoor(doorRef->GetFormID());
             const auto state = Engine::GetDoorOpenState(doorRef);
             if (IsDoorMoving(state)) {
                 (void)Engine::ClearDoorAnimInProgress(doorRef);
@@ -322,7 +335,7 @@ namespace OSF::Seamless
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
             !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
-            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled()) {
+            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled() || !NavObstacles::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;
@@ -397,13 +410,19 @@ namespace OSF::Seamless
         const RE::SaveLoadEvent& event,
         RE::BSTEventSource<RE::SaveLoadEvent>*)
     {
-        if (event.status == RE::SaveLoadEvent::Status::kBegin && IsSaveLoad(event.opType)) {
+        if (!IsSaveLoad(event.opType)) {
+            return RE::BSEventNotifyControl::kContinue;
+        }
+        if (event.status == RE::SaveLoadEvent::Status::kBegin) {
             constexpr auto kReason = "save load";
             StepOutOfOpenBay();
             AbandonCrossing(kReason);
             ShutOpenBaysAtOnce(kReason);
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
             ResetRuntimeState(kReason);
+        } else if (event.status == RE::SaveLoadEvent::Status::kFailed) {
+            // For example a quickload without a quicksave. The world is still there, but TESLoadGameEvent does not come.
+            BayAirlock::OnLoadEnded();
         }
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -423,6 +442,7 @@ namespace OSF::Seamless
         RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
         ResetRuntimeState("TESLoadGameEvent");
+        BayAirlock::OnLoadEnded();
         return RE::BSEventNotifyControl::kContinue;
     }
 
@@ -442,6 +462,7 @@ namespace OSF::Seamless
         }
         m_swappedDoorFormId = 0u;
         m_openUncutBayHullFormId.store(0u, std::memory_order_release);
+        m_isUncutBayHullHidden = false;
         OpenedDoors::Forget();
         g_passableRefs.Forget();
         VisualSnap::GetSingleton().RestoreNow(reason ? reason : "reset");
@@ -449,6 +470,7 @@ namespace OSF::Seamless
         ArrivalWaits::Forget();
         CompanionArrival::Forget();
         LadderHatch::Forget();
+        BayAirlock::Forget();
         ShipSubSceneManager::GetSingleton().OnWorldTeardown(nowMs, reason ? reason : "reset");
     }
 
@@ -483,6 +505,15 @@ namespace OSF::Seamless
         if (auto* hullRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(
                 m_openUncutBayHullFormId.load(std::memory_order_acquire))) {
             (void)Engine::SetRefVisualHidden(hullRef, hidden);
+            m_isUncutBayHullHidden = hidden;
+        }
+    }
+
+    // The game sometimes shows a hidden model again by itself, and this one is a black wall across the open doorway.
+    void ShipTransitionController::KeepUncutBayHullHidden()
+    {
+        if (m_isUncutBayHullHidden) {
+            SetUncutBayHullHidden(true);
         }
     }
 
@@ -492,6 +523,7 @@ namespace OSF::Seamless
             std::scoped_lock lock{ m_stateMutex };
             m_bayIsShutAtMs = 0.0;
         }
+        m_isUncutBayHullHidden = false;
         const std::uint32_t id = m_openUncutBayHullFormId.exchange(0u, std::memory_order_acq_rel);
         if (id == 0u) {
             return;
@@ -572,9 +604,9 @@ namespace OSF::Seamless
             LogBayHoldSkip(info, "DoorPairGeometry");
             return kNotApplicable;
         }
-        if (paired->bayHullKind == HorizontalBayHullKind::kUncutInteriorWall) {
-            LogBayHoldSkip(info, "UncutBayInteriorWall");
-            return kUncutInteriorWall;
+        if (!CanWalkThroughBay(paired->bayHullKind)) {
+            LogBayHoldSkip(info, paired->bayHullKind == HorizontalBayHullKind::kUnknown ? "UnknownBayHull" : "UncutBayInteriorWall");
+            return kPassAtOnce;
         }
         const DoorwayFrame& frame = paired->frame;
         const std::uint32_t linkedDoorId = paired->linkedDoorFormId;
@@ -586,7 +618,11 @@ namespace OSF::Seamless
             REX::WARN("[Ship] Bay doors 0x{:08X} and 0x{:08X} do not meet on ship 0x{:08X}, so crossing will move the player",
                 info.doorFormId, linkedDoorId, wtCtx.shipFormId);
         }
-        ShutOpenBaysAtOnce("another bay opens");
+        constexpr auto kReason = "another bay opens";
+        ShutOpenDoorsAtOnce(kReason);
+        if (!BayAirlock::Holds(info.doorFormId)) {
+            BayAirlock::Abort(kReason);
+        }
 
         const auto curState = Engine::GetDoorOpenState(doorRef);
         if (curState == DoorOpenState::kClosed || curState == DoorOpenState::kClosing) {
@@ -648,18 +684,22 @@ namespace OSF::Seamless
         ServiceWalkThrough(nowMs);
         ServiceArrivalDoor(nowMs);
         ServiceShuttingBay(nowMs);
+        KeepUncutBayHullHidden();
         GiveUpStaleCrossing(nowMs);
+        ServiceAirlock(nowMs);
         LadderHatch::OnFrame(nowMs);
+        HatchPrompt::OnFrame();
         OpenedDoors::OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
             CompanionArrival::OnFrame(nowMs);
         }
 
-        bool walkThroughBusy = LadderHatch::IsOpen();
+        bool walkThroughBusy = LadderHatch::IsOpen() || BayAirlock::IsBusy();
         {
             std::scoped_lock lock{ m_stateMutex };
-            walkThroughBusy = walkThroughBusy || m_walkThrough.active || m_arrivalDoor.active;
+            // Keep the ship behind the swinging door until the closing animation has finished.
+            walkThroughBusy = walkThroughBusy || m_walkThrough.active || m_arrivalDoor.active || m_bayIsShutAtMs != 0.0;
         }
         ShipSubSceneManager::GetSingleton().OnFrame(nowMs, walkThroughBusy);
     }
@@ -676,9 +716,9 @@ namespace OSF::Seamless
         // What is open now would not take the player through any more, and there is no floor behind an open bay door. So it
         // shuts first, as it does for a save.
         if (chosen.enabled != current.enabled || chosen.ship.horizontalBayWalkThrough != current.ship.horizontalBayWalkThrough ||
-            chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
+            chosen.ship.bayAirlock != current.ship.bayAirlock || chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
             bool isCrossing = false;
-            bool isOpen = LadderHatch::IsOpen();
+            bool isOpen = LadderHatch::IsOpen() || BayAirlock::IsActive();
             {
                 std::scoped_lock lock{ m_stateMutex };
                 isCrossing = m_pendingCrossing.has_value();
@@ -696,8 +736,8 @@ namespace OSF::Seamless
         }
 
         config.Set(chosen);
-        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} ladderClimb={} autoClimb={} jumpPrompt={}",
-            chosen.enabled, chosen.ship.horizontalBayWalkThrough, chosen.ship.ladderHatchClimb,
+        REX::INFO("[Settings] Chosen in the menu: enabled={} walkThrough={} bayAirlock={} ladderClimb={} autoClimb={} jumpPrompt={}",
+            chosen.enabled, chosen.ship.horizontalBayWalkThrough, chosen.ship.bayAirlock, chosen.ship.ladderHatchClimb,
             chosen.ship.ladderHatchAutoClimb, chosen.ship.ladderHatchJumpPrompt);
     }
 
@@ -834,11 +874,14 @@ namespace OSF::Seamless
                 snap.frame,
                 Vec3{ pPos.x, pPos.y, pPos.z },
                 openState,
-                destReady);
+                destReady,
+                snap.isBoard ? BaySide::kExterior : BaySide::kInterior);
 
             if (step.action == WalkThroughAction::kCommit) {
-                if (openState == DoorOpenState::kOpen) {  // the player can also slip through while it still opens
+                if (openState == DoorOpenState::kOpen) {
                     OpenedDoors::RememberLook(*doorRef);
+                } else {
+                    OpenedDoors::RememberSwing(*doorRef);
                 }
                 auto crossing = StartCrossing(*player, pPos, snap.frame);
                 crossing.isBoard = snap.isBoard;
@@ -871,10 +914,24 @@ namespace OSF::Seamless
                     m_walkThrough = WalkThroughSession{};
                 }
             } else {
+                // The exterior leaf can pin a player in its way to the jamb, and opening it at once can throw them backwards.
+                // So it swings through them. Crossing still waits for the seam.
+                if (step.action == WalkThroughAction::kClearSwing && !snap.swingHandled &&
+                    shipSubMounted && snap.farDoor.state != FarDoor::State::kShut) {
+                    snap.swingHandled = true;
+                    (void)g_passableRefs.Add(doorRef);
+                } else if (snap.swingHandled && openState == DoorOpenState::kOpen &&
+                           IsClearOfDoorLeaf(snap.frame, ToVec3(doorRef->GetPosition()), ToVec3(pPos), GetCameraPos(*player))) {
+                    // The player backed out. Restore the door so they can press it shut.
+                    g_passableRefs.Remove(snap.doorFormId);
+                    snap.swingHandled = false;
+                }
+
                 std::scoped_lock lock{ m_stateMutex };
                 if (m_walkThrough.active && m_walkThrough.doorFormId == snap.doorFormId) {
                     m_walkThrough.lastTickMs = nowMs;
                     m_walkThrough.elapsedActiveMs = nextElapsedMs;
+                    m_walkThrough.swingHandled = snap.swingHandled;
                 }
             }
         }
@@ -884,6 +941,9 @@ namespace OSF::Seamless
                 LogBarredBay(snap.doorFormId);
             }
             ShutFarSide(snap.linkedDoorFormId, closeInstant, "bay walk-through cancel");
+            if (!doorToClose) {
+                ReleaseOpenDoor(snap.doorFormId);
+            }
         }
         if (detachShipOnCancel) {
             (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(
@@ -1060,7 +1120,7 @@ namespace OSF::Seamless
 
                 if (ret.commit) {
                     if (auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorBRef); openCloseSelf) {
-                        // Known already, unless the player slipped through while that one still opened.
+                        // Known already, unless the player slipped through while that one still opened. It may still do so.
                         for (const auto doorId : { snap.doorFormId, snap.partnerDoorFormId }) {
                             if (auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId)) {
                                 OpenedDoors::RememberLook(*door);
@@ -1092,10 +1152,16 @@ namespace OSF::Seamless
 
             // 2. Otherwise check keep-open / walk-away auto-close.
             if (!wayBack.openCloseSelf) {
+                const auto isClear = [&](const Vec3& pos) {
+                    return doorBRef && IsClearOfDoorLeaf(snap.flippedFrame, ToVec3(doorBRef->GetPosition()), pos, pos);
+                };
                 if (ShouldAutoCloseArrivalDoor(
                         snap.doorPos,
                         Vec3{ pPos.x, pPos.y, pPos.z },
-                        nextElapsedMs)) {
+                        nextElapsedMs,
+                        snap.isExterior ? BaySide::kExterior : BaySide::kInterior) ||
+                    (BayAirlock::IsSealed() &&
+                        ShouldShutAirlockDoor(isClear(ToVec3(pPos)), isClear(GetCameraPos(*player)), nextElapsedMs))) {
                     std::scoped_lock lock{ m_stateMutex };
                     if (m_arrivalDoor.active && m_arrivalDoor.doorFormId == snap.doorFormId) {
                         doorToClose = doorBRef;
@@ -1139,8 +1205,7 @@ namespace OSF::Seamless
                 LogBarredBay(snap.doorFormId);
             }
             ShutFarSide(snap.partnerDoorFormId, closeInstant, "arrival Door B auto-close");
-            OpenedDoors::Remove(snap.doorFormId);
-            g_passableRefs.Remove(snap.doorFormId);
+            ReleaseOpenDoor(snap.doorFormId);
         }
         if (doorToClose) {
             if (playerOnThisSide) {
@@ -1227,13 +1292,14 @@ namespace OSF::Seamless
         const bool        playerDead = (!player || player->IsDead());
         const auto        playerPos = player ? player->GetPosition() : RE::NiPoint3{};
         const bool        hatchOpen = LadderHatch::IsOpen();
+        const bool        airlockActive = BayAirlock::IsActive();
         const bool        playerInHatch = LadderHatch::IsPlayerOnTheWay();
 
         {
             std::scoped_lock lock{ m_stateMutex };
-            const bool doorwayActive = m_walkThrough.active || m_arrivalDoor.active || hatchOpen || nowMs < m_bayIsShutAtMs;
-            const bool playerInDoorway =
-                playerInHatch || StepOutOfDoorway(GetOpenBayFrameLocked(), Vec3{ playerPos.x, playerPos.y, playerPos.z }).has_value();
+            const bool doorwayActive =
+                m_walkThrough.active || m_arrivalDoor.active || hatchOpen || airlockActive || nowMs < m_bayIsShutAtMs;
+            const bool playerInDoorway = playerInHatch || IsInBayDoorway(GetOpenBayFrameLocked(), ToVec3(playerPos));
             if (!m_deferredAutosave.IsFlushDue(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead)) {
                 return;
             }
@@ -1267,7 +1333,79 @@ namespace OSF::Seamless
         }
     }
 
+    bool ShipTransitionController::UseAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+    {
+        const std::uint32_t doorId = door.GetFormID();
+        const auto          state = Engine::GetDoorOpenState(&door);
+        if (BayAirlock::IsRampRising(doorId)) {
+            return true;
+        }
+        Engine::DoorInfo info{};
+        // LadderHatch has had its turn with a hatch, so the game takes the player straight through this one.
+        if (!ConfigManager::GetSingleton().Get().ship.bayAirlock || state != DoorOpenState::kClosed ||
+            !Engine::InspectDoor(&door, info) || info.isBarred || IsLandingHatch(info.baseFormId)) {
+            return false;
+        }
+        auto&      ships = ShipSubSceneManager::GetSingleton();
+        const auto walk = ships.EvaluateWalkThroughForDoor(info, &player);
+        const auto linkedDoor = Engine::ResolveLinkedDoor(info.linkedDoorHandle);
+        if (!walk.eligible || !linkedDoor || g_unopenableDoors.Contains(doorId) ||
+            g_unopenableDoors.Contains(linkedDoor->GetFormID())) {
+            return false;
+        }
+        const auto ramp = BayAirlock::FindUsableRamp(
+            walk.isBoard ? door : *linkedDoor, Engine::ResolveLinkedDoor(walk.shipHandle).get(), walk.isBoard);
+        // The interior gets the time that the ramp takes to load.
+        if (!ramp || (walk.isBoard && !ships.PromoteOrPreMountForBayHold(walk.shipHandle, walk.shipFormId, info.destCell))) {
+            return false;
+        }
+        BayAirlock::Start({ doorId, linkedDoor->GetFormID(), walk.shipFormId, walk.isBoard }, *ramp);
+        return true;
+    }
+
+    void ShipTransitionController::ServiceAirlock(double nowMs)
+    {
+        bool isBayInUse = false;
+        {
+            std::scoped_lock lock{ m_stateMutex };
+            isBayInUse = m_walkThrough.active || m_pendingCrossing || m_activeCommit.active || m_arrivalDoor.active ||
+                         m_bayIsShutAtMs != 0.0;
+        }
+        const auto [action, passage] = BayAirlock::OnFrame(nowMs, isBayInUse);
+        if (action == AirlockCycle::Action::kNone) {
+            return;
+        }
+
+        auto* const player = RE::PlayerCharacter::GetSingleton();
+        auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(passage.doorId);
+        if (action == AirlockCycle::Action::kOpenDoor && player && door && !Engine::IsDoorBarred(*door)) {
+            const auto base = door->GetBaseObject();
+            if (base && IsLandingHatch(base->GetFormID())) {
+                if (LadderHatch::OpenInAirlock(*door, *player)) {
+                    return;
+                }
+            } else {
+                // The rest of what the game does when the player uses the door. A door that leads elsewhere has no sound of its
+                // own: the game plays it on the player, who may be on the other side before it ends.
+                Engine::SetOpenState(*door, true, player);
+                Engine::PlayDoorOpenSound(door, player);
+                if (HoldOpeningDoor(*door, *player)) {
+                    return;
+                }
+            }
+        }
+        if (passage.isBoarding) {
+            (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(passage.doorId, "the airlock stays shut", true);
+        }
+    }
+
     void ShipTransitionController::ShutOpenBaysAtOnce(const char* reason)
+    {
+        ShutOpenDoorsAtOnce(reason);
+        BayAirlock::Abort(reason);
+    }
+
+    void ShipTransitionController::ShutOpenDoorsAtOnce(const char* reason)
     {
         RE::TESObjectREFR* doorA = nullptr;
         RE::TESObjectREFR* doorB = nullptr;
@@ -1298,30 +1436,51 @@ namespace OSF::Seamless
     // A struct inside the class, so that the hooks can use its private state.
     struct ShipTransitionController::Hooks
     {
+        [[nodiscard]] static OpenBayDoors GetOpenBayDoorsLocked(const ShipTransitionController& ctrl)
+        {
+            using enum OpenBayDoors::Phase;
+            if (const auto& walk = ctrl.m_walkThrough; walk.active) {
+                return { walk.doorFormId, walk.linkedDoorFormId, kBeforeCrossing };
+            }
+            if (const auto& arrival = ctrl.m_arrivalDoor; arrival.active) {
+                return { arrival.doorFormId, arrival.partnerDoorFormId, kAfterCrossing };
+            }
+            if (const auto& pending = ctrl.m_pendingCrossing; pending && !pending->hatchLanding) {
+                return { pending->doorAFormId, pending->doorBFormId, kCrossing };
+            }
+            if (const auto& move = ctrl.m_activeCommit; move.active && !move.crossing.hatchLanding) {
+                return { move.crossing.doorAFormId, move.crossing.doorBFormId, kCrossing };
+            }
+            return {};
+        }
+
         [[nodiscard]] static OpenBayDoors GetOpenBayDoors()
         {
-            auto&            ctrl = GetSingleton();
+            const auto&      ctrl = GetSingleton();
             std::scoped_lock lock{ ctrl.m_stateMutex };
-            OpenBayDoors     doors{};
-            if (ctrl.m_walkThrough.active) {
-                doors.ahead = ctrl.m_walkThrough.doorFormId;
-                doors.aheadFarSide = ctrl.m_walkThrough.linkedDoorFormId;
-            }
-            if (ctrl.m_arrivalDoor.active) {
-                doors.behind = ctrl.m_arrivalDoor.doorFormId;
-                doors.behindFarSide = ctrl.m_arrivalDoor.partnerDoorFormId;
-            }
-            return doors;
+            return GetOpenBayDoorsLocked(ctrl);
+        }
+
+        // Only this mod loads both sides of a bay at once.
+        [[nodiscard]] static bool IsAcrossTheBay(const RE::TESObjectREFR& door, const RE::TESObjectREFR& other)
+        {
+            const auto base = door.GetBaseObject();
+            return base && IsOpenableHorizontalShipDoor(base->GetFormID()) && door.parentCell && other.parentCell &&
+                   door.parentCell->IsInterior() != other.parentCell->IsInterior();
         }
 
         // Using a door opens or shuts it before the game moves anyone but the player. That would shut a bay that the plugin
-        // holds open, on either side. The game does not look at the door again after this, so it moves them all the same.
+        // holds open, on either side. Across from the player it would open a door that can unload before it shuts again, and
+        // that then stays open. The game does not look at the door again after this, so it moves them all the same.
         struct ToggleUsedDoor
         {
             static void Modified(RE::TESObjectREFR* door, RE::TESObjectREFR* activator)
             {
-                const bool isByOthers = activator && activator != RE::PlayerCharacter::GetSingleton();
-                if (!isByOthers || (!GetOpenBayDoors().Contains(door->GetFormID()) && !LadderHatch::Holds(door->GetFormID()))) {
+                const auto* const player = RE::PlayerCharacter::GetSingleton();
+                const bool        isByOthers = activator && activator != player;
+                const auto        doorId = door->GetFormID();
+                if (!isByOthers || (!GetOpenBayDoors().HeldForOthers(doorId) && !LadderHatch::Holds(doorId) && !BayAirlock::Holds(doorId) &&
+                                       !(player && IsAcrossTheBay(*door, *player)))) {
                     Original(door, activator);
                 }
             }
@@ -1329,8 +1488,70 @@ namespace OSF::Seamless
             static inline REL::THook Original{ REL::ID(Engine::IDs::DoorActivate), Engine::Offsets::kDoorActivateSetOpenStateCall, Modified };
         };
 
+        // Once the player has used a door that leads elsewhere, the game takes the use key away from them and refuses to save
+        // until it has moved them there, or for seven seconds. A bay moves nobody until they walk or climb through it, and its
+        // prompts need the key.
+        struct LockAfterDoorUse
+        {
+            static inline std::atomic<bool> isBayUsed{ false };  // by the press that the game is dealing with
+
+            static void Modified(RE::TESObjectREFR* player, const char* name, RE::USER_EVENT_FLAG controls)
+            {
+                if (isBayUsed.exchange(false)) {
+                    Engine::EndDoorUseWait(*player);
+                    return;
+                }
+                Original(player, name, controls);
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::Player_ActivateRef), Engine::Offsets::kPlayerActivateRefLockCall, Modified };
+        };
+
         struct DoorActivate
         {
+            [[nodiscard]] static bool UseOpenBay(ShipTransitionController& ctrl, RE::TESObjectREFR& door, Vec3 playerPos)
+            {
+                const auto   doorId = door.GetFormID();
+                OpenBayDoors doors{};
+                bool         detachShip = false;
+                {
+                    std::scoped_lock lock{ ctrl.m_stateMutex };
+                    doors = GetOpenBayDoorsLocked(ctrl);
+                    const auto press = doors.PlayerPress(doorId, ctrl.GetOpenBayFrameLocked(), playerPos);
+                    if (press == BayDoorPress::kOtherDoor) {
+                        if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
+                            ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
+                            ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
+                        }
+                        return false;
+                    }
+                    if (press == BayDoorPress::kKeepOpen) {
+                        // Restoring collision or unloading the ship here can trap the player between the doors.
+                        return true;
+                    }
+                    if (doors.phase == OpenBayDoors::Phase::kBeforeCrossing) {
+                        detachShip = ctrl.m_walkThrough.isBoard;
+                        ctrl.m_walkThrough = {};
+                    } else {
+                        detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
+                        ctrl.m_arrivalDoor = {};
+                    }
+                }
+
+                const bool  beforeCrossing = doors.phase == OpenBayDoors::Phase::kBeforeCrossing;
+                const char* why = beforeCrossing ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
+                ctrl.ShutFarSide(doors.farDoor, false, why);
+                if (detachShip) {
+                    (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
+                }
+                if (beforeCrossing) {
+                    ctrl.ShutHeldDoor(&door, false, true);
+                } else {
+                    SnapCloseDoorRef(&door, false, true);
+                }
+                return true;
+            }
+
             static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
             {
                 auto& ctrl = GetSingleton();
@@ -1341,10 +1562,15 @@ namespace OSF::Seamless
                 // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
-                    if (const auto doors = GetOpenBayDoors(); doors.Contains(doorId)) {
-                        const auto* const actor = activator->As<RE::Actor>();
-                        const bool        isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
-                        const bool        isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
+                    const auto* const   actor = activator->As<RE::Actor>();
+                    const bool          isCompanion = actor && Engine::IsCompanion(*actor);
+                    // Companions in the bay also use its inside door, as if it were in their way.
+                    if (actor && IsAcrossTheBay(*doorRef, *actor)) {
+                        REX::DEBUG("[Ship] 0x{:08X} cannot use bay door 0x{:08X} from the other side", actor->GetFormID(), doorId);
+                        return false;
+                    }
+                    if (const auto doors = GetOpenBayDoors(); doors.HeldForOthers(doorId)) {
+                        const bool isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
                         REX::DEBUG("[Ship] 0x{:08X} uses the open bay door 0x{:08X}: {}", activator->GetFormID(), doorId, isUsed);
                         return isUsed;
                     }
@@ -1353,47 +1579,19 @@ namespace OSF::Seamless
                         REX::DEBUG("[Ladder] 0x{:08X} uses the open hatch 0x{:08X}: {}", activator->GetFormID(), doorId, isUsed);
                         return isUsed;
                     }
+                    if (isCompanion && BayAirlock::Holds(doorId)) {
+                        REX::DEBUG("[Airlock] 0x{:08X} waits for the player at door 0x{:08X}", actor->GetFormID(), doorId);
+                        return false;
+                    }
                 }
 
-                // 2. Handle ladder bays and let the player close an open bay door from either side.
+                // 2. Handle ladder bays and presses on either door of an open walk-in bay.
                 if (doorRef && player && activator == player) {
-                    if (LadderHatch::TryUse(*doorRef, *player)) {
-                        return true;
-                    }
-                    const std::uint32_t doorId = doorRef->GetFormID();
-                    bool                closedOpenBayDoor = false;
-                    bool                wasDoorA = false;
-                    bool                detachShip = false;
-                    std::uint32_t       farDoorId = 0u;
-                    {
-                        std::scoped_lock lock{ ctrl.m_stateMutex };
-                        if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
-                            wasDoorA = true;
-                            closedOpenBayDoor = true;
-                            farDoorId = ctrl.m_walkThrough.linkedDoorFormId;
-                            detachShip = ctrl.m_walkThrough.isBoard;
-                            ctrl.m_walkThrough = WalkThroughSession{};
-                        } else if (ctrl.m_arrivalDoor.active && ctrl.m_arrivalDoor.doorFormId == doorId) {
-                            closedOpenBayDoor = true;
-                            farDoorId = ctrl.m_arrivalDoor.partnerDoorFormId;
-                            detachShip = ctrl.m_arrivalDoor.detachShipSubSceneOnClose;
-                            ctrl.m_arrivalDoor = ArrivalDoorWatch{};
-                        } else if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId) {
-                            ctrl.m_suppressedStaleHandleOpenDoorId = 0u;
-                            ctrl.m_suppressedStaleHandleOpenUntilMs = 0.0;
-                        }
-                    }
-                    if (closedOpenBayDoor) {
-                        const char* why = wasDoorA ? "player re-pressed bay Door A" : "player re-pressed bay Door B";
-                        ctrl.ShutFarSide(farDoorId, false, why);
-                        if (detachShip) {
-                            (void)ShipSubSceneManager::GetSingleton().DemoteToApproachOrDetach(doorId, why, true);
-                        }
-                        if (wasDoorA) {
-                            ctrl.ShutHeldDoor(doorRef, false, true);
-                        } else {
-                            SnapCloseDoorRef(doorRef, false, true);
-                        }
+                    LockAfterDoorUse::isBayUsed = false;
+                    if (LadderHatch::TryUse(*doorRef, *player) || UseOpenBay(ctrl, *doorRef, ToVec3(player->GetPosition())) ||
+                        ctrl.UseAirlock(*doorRef, *player)) {
+                        // On the way to the ladder the player has to leave the view alone. The end of the climb unlocks it all.
+                        LockAfterDoorUse::isBayUsed = !LadderClimb::IsRequested();
                         return true;
                     }
                 }
@@ -1401,11 +1599,9 @@ namespace OSF::Seamless
                 const bool activated = Original(doorBase, params);
 
                 // 3. Hold walk-in bay doors as soon as Activate starts opening them.
-                if (activated && doorRef && player && activator == player &&
-                    Engine::GetDoorOpenState(doorRef) == DoorOpenState::kOpening && GetOpenBayDoors().ahead != doorRef->GetFormID()) {
-                    if (auto* const self = Engine::GetDoorOpenCloseForm(doorRef)) {
-                        ctrl.GoThroughDoor(self, doorRef, player, DoorUse::kActivate);
-                    }
+                if (activated && doorRef && player && activator == player) {
+                    LockAfterDoorUse::isBayUsed =
+                        ctrl.HoldOpeningDoor(*doorRef, *player) && GetOpenBayDoors().Contains(doorRef->GetFormID());
                 }
 
                 return activated;
@@ -1432,7 +1628,7 @@ namespace OSF::Seamless
                         return;
                     }
                     std::scoped_lock lock{ ctrl.m_stateMutex };
-                    if (ctrl.m_walkThrough.active && ctrl.m_walkThrough.doorFormId == doorId) {
+                    if (GetOpenBayDoorsLocked(ctrl).Contains(doorId)) {
                         return;
                     }
                     if (ctrl.m_suppressedStaleHandleOpenDoorId == doorId && Engine::NowMs() < ctrl.m_suppressedStaleHandleOpenUntilMs) {
@@ -1829,15 +2025,27 @@ namespace OSF::Seamless
         // where they were meant to go. In a bay the fall ends 0.14 m too high, and the next pictures show the body there even
         // though the player is back in place: the body hops and the camera tips. So someone who walks through does not fall.
         // Someone who climbs through has to, or they let go of the ladder, but they never count as landed.
+        // Someone who is falling already would land on the bay floor below and then start to fall again from a standstill. They
+        // stay in the air instead. The game takes the damage of the real landing from the height they fell from, and the two
+        // cells can be over 100 m apart, so that height has to come along.
         struct FallToGround
         {
             static bool Modified(RE::Actor* actor)
             {
-                if (g_passage == Passage::kWalk) {
+                using enum Passage::Kind;
+                switch (g_passage.kind) {
+                case kFall:
+                    Engine::SetFallStartZ(*actor, g_passage.fallStartZ);
                     return false;
+                case kWalk:
+                    return false;
+                case kClimb:
+                    (void)Original(actor);
+                    return false;
+                case kNone:
+                    break;
                 }
-                const bool landed = Original(actor);
-                return landed && g_passage != Passage::kClimb;
+                return Original(actor);
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntFallToGroundCall, Modified };
@@ -1975,7 +2183,7 @@ namespace OSF::Seamless
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
         return Engine::AreInstalled<
-            Hooks::DoorActivate, Hooks::ToggleUsedDoor, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
+            Hooks::DoorActivate, Hooks::LockAfterDoorUse, Hooks::ToggleUsedDoor, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
             Hooks::SwapTeleportRequest, Hooks::MainWaitPumpMessages, Hooks::MainUpdateStartLoadingScreen,
             Hooks::PositionPlayer<MainPositionPlayerCaller1, kMainCaller1PositionCall>,
             Hooks::PositionPlayer<MainPositionPlayerCaller2, kMainCaller2PositionCall>,
@@ -1988,6 +2196,31 @@ namespace OSF::Seamless
             Hooks::RefMoveTo<RefMoveToCaller1, kRefMoveToCall1>, Hooks::RefMoveTo<RefMoveToCaller2, kRefMoveToCall2>,
             Hooks::RefMoveTo<RefMoveToCallerConsole, kRefMoveToCallConsole>,
             Hooks::RefMoveTo<RefMoveToCallerTask1, kRefMoveToCallTask1>, Hooks::RefMoveTo<RefMoveToCallerTask2, kRefMoveToCallTask2>>();
+    }
+
+    bool ShipTransitionController::IsWalkInBayOpen() const
+    {
+        std::scoped_lock lock{ m_stateMutex };
+        return Hooks::GetOpenBayDoorsLocked(*this).nearDoor != 0u;
+    }
+
+    BayDoorPress ShipTransitionController::GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const
+    {
+        std::scoped_lock lock{ m_stateMutex };
+        return Hooks::GetOpenBayDoorsLocked(*this).PlayerPress(doorId, GetOpenBayFrameLocked(), playerPos);
+    }
+
+    bool ShipTransitionController::HoldOpeningDoor(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+    {
+        if (Hooks::GetOpenBayDoors().Contains(door.GetFormID())) {
+            return true;
+        }
+        auto* const self = Engine::GetDoorOpenCloseForm(&door);
+        if (!self || Engine::GetDoorOpenState(&door) != DoorOpenState::kOpening) {
+            return false;
+        }
+        GoThroughDoor(self, &door, &player, DoorUse::kActivate);
+        return true;
     }
 
     void ShipTransitionController::GoThroughDoor(
@@ -2042,7 +2275,7 @@ namespace OSF::Seamless
         const auto  target = ToNiPoint3(isDoorBOpen ? crossing.target : MoveClearOfShutDoor(crossing.frame, crossing.target));
         // The game's floor check can still leave the player a little above the target, and in front of a door that stayed shut
         // the target is another one.
-        (void)Engine::SetPlayerPositionSafe(&player, target);
+        (void)Engine::SetActorPosition(&player, target);
         if (isDoorBOpen) {
             KeepWalkingSpeed(crossing.velocity);
         } else {
@@ -2058,13 +2291,13 @@ namespace OSF::Seamless
     {
         auto&      ships = ShipSubSceneManager::GetSingleton();
         const bool isInsideKept = !crossing.isBoard && ships.ConsumeExitReturnBayRetained();
-        (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(crossing.target));
+        (void)Engine::SetActorPosition(&player, ToNiPoint3(crossing.target));
         if (LadderHatch::OnCrossed(player, crossing.velocity.z, isInsideKept)) {
             (void)Engine::SetActorVelocity(player, crossing.velocity);  // being moved stops the player
             return;
         }
         // It had to shut, as for a save, so there is no shaft to carry on in.
-        (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(*crossing.hatchLanding));
+        (void)Engine::SetActorPosition(&player, ToNiPoint3(*crossing.hatchLanding));
         if (isInsideKept) {
             (void)ships.DetachManagedSubSceneIfNeeded("the hatch has shut");
         }
@@ -2094,6 +2327,7 @@ namespace OSF::Seamless
         std::uint32_t staleDoorBCloseId = 0u;
 
         std::optional<CompanionEntrance> hatchEntrance;
+        Passage                          passage{};
         {
             std::scoped_lock lock{ m_stateMutex };
             if (m_walkThrough.active) {
@@ -2117,8 +2351,13 @@ namespace OSF::Seamless
                 walksThroughBay = true;
                 m_activeCommit.active = true;
                 m_activeCommit.crossing = *m_pendingCrossing;
+                passage.kind = Passage::Kind::kWalk;
                 if (m_pendingCrossing->hatchLanding) {
                     hatchEntrance = CompanionEntrance{ m_pendingCrossing->frame.doorBPos, *m_pendingCrossing->hatchLanding };
+                    passage.kind = Passage::Kind::kClimb;
+                }
+                if (m_pendingCrossing->fallStartZ) {
+                    passage = { Passage::Kind::kFall, *m_pendingCrossing->fallStartZ };
                 }
             } else if (m_pendingCrossing && !m_pendingCrossing->hatchLanding) {
                 staleDoorACloseId = m_pendingCrossing->doorAFormId;
@@ -2143,8 +2382,12 @@ namespace OSF::Seamless
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("PositionPlayer begin cleanup");
         }
 
+        constexpr auto kOtherWay = "the player leaves another way";
         if (!hatchEntrance) {
-            LadderHatch::SnapShut("the player leaves another way");
+            LadderHatch::SnapShut(kOtherWay);
+        }
+        if (!walksThroughBay) {
+            BayAirlock::Abort(kOtherWay);
         }
 
         // Fast travel, a quest teleport and the like leave no use for a ship interior that is loaded ahead.
@@ -2169,14 +2412,12 @@ namespace OSF::Seamless
             ScopedPostLoadBudget          postLoadGuard{ isSeamlessShip };
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay, hatchEntrance };
-            if (walksThroughBay) {
-                g_passage = hatchEntrance ? Passage::kClimb : Passage::kWalk;
-            }
+            g_passage = passage;
 #ifdef OSF_SHIP_PROFILE
             const Bench::Scope engineTime{ Bench::Kind::kPositionEngine };
 #endif
             result = original(player);
-            g_passage = Passage::kNone;
+            g_passage = {};
         }
 
         m_shipExteriorExitInFlight.store(false, std::memory_order_release);

@@ -84,14 +84,14 @@ namespace OSF::Seamless::Engine
         parts->AttachChild(ladder.get(), true);
         top->name = kLadderTopName;
         parts->AttachChild(top.get(), true);
-        const auto* const shaftPath = FindShaftModel(shaftMeters);
-        const auto        shaft = shaftPath ? LoadModel(shaftPath) : nullptr;
+        const auto shaftModel = FindShaftModel(shaftMeters);
+        const auto shaft = shaftModel ? LoadModel(shaftModel->path) : nullptr;
         if (shaft) {
             parts->AttachChild(shaft.get(), true);
         }
         hatchNode->AttachChild(parts.get(), true);
         UpdateNow(*parts);
-        return shaft || !shaftPath;
+        return shaft || !shaftModel;
     }
 
     void RaiseLadderTop(RE::TESObjectREFR* insideHatch, float openShare)

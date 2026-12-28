@@ -1,9 +1,67 @@
 #include "EngineBindings.h"
 #include "Trace.h"
 
+#include "CrashNotes.h"
+
+#include <algorithm>
+#include <unordered_map>
+
 namespace
 {
     using namespace OSF::Seamless;
+
+    // A ladder hatch can face any way in its bay, so its direction is the one to the ramp.
+    [[nodiscard]] float FindYawToRamp(RE::TESObjectREFR& hatch, RE::TESObjectREFR& ship)
+    {
+        const auto        found = Engine::FindBayRamp(hatch, &ship);
+        const auto* const ramp = found ? RE::TESForm::LookupByID<RE::TESObjectREFR>(found->refFormId) : nullptr;
+        if (!ramp) {
+            return hatch.GetAngleZ();
+        }
+        const auto away = ramp->GetPosition() - hatch.GetPosition();
+        return Forward2DToYaw({ away.x, away.y });
+    }
+
+    [[nodiscard]] Vec2 GetWayOut(const Bench::Capture& capture)
+    {
+        return IsLandingHatch(capture.base) ? YawToForward2D(capture.yaw) :
+                                              DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
+    }
+
+    // The mod moves the lid of a hatch itself, and the game never hears of it. So this goes by where its pieces are, against
+    // where they were when this hatch was first seen, at rest.
+    [[nodiscard]] DoorOpenState ReadDoor(RE::TESObjectREFR& door)
+    {
+        const auto base = door.GetBaseObject();
+        if (!base || !IsLandingHatch(base->GetFormID())) {
+            return Engine::GetDoorOpenState(&door);
+        }
+        constexpr float                                  kAjarMeters = 0.05f;
+        static std::unordered_map<std::uint32_t, float> shutPoses;
+        const float                                      pose = Engine::MeasureDoorPose(door);
+        if (pose == 0.0f) {
+            return DoorOpenState::kClosed;  // not loaded
+        }
+        const float shutPose = shutPoses.try_emplace(door.GetFormID(), pose).first->second;
+        return std::abs(pose - shutPose) > kAjarMeters ? DoorOpenState::kOpen : DoorOpenState::kClosed;
+    }
+
+    // What a mod adds to a bay to be used, such as the console of a ramp. The host finds it in the log by its base form.
+    void LogModdedSwitches(const RE::TESObjectREFR& door, RE::TESObjectREFR& ship)
+    {
+        constexpr float     kBayMeters = 10.0f;
+        const auto          pos = door.GetPosition();
+        const RE::NiPoint3A center{ pos.x, pos.y, pos.z };
+        for (const auto* const cell : Engine::CollectLandedShipCells(&ship, door.parentCell->cellWorldspace, door.parentCell)) {
+            cell->ForEachReferenceInRange(center, kBayMeters, [](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+                const auto base = ref->IsDisabled() || ref->IsDeleted() ? nullptr : ref->GetBaseObject();
+                if (base && base->Is(RE::FormType::kACTI) && base->GetFormID() >> 24 != 0u) {
+                    REX::INFO("Switch 0x{:08X} base=0x{:08X}", ref->GetFormID(), base->GetFormID());
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+    }
 
     // Requested once during setup, outside the measurement windows. Resolve the
     // generated door pair from the current home ship even with the mod absent.
@@ -47,6 +105,17 @@ namespace
                 result.y = info.doorPos.y;
                 result.z = info.doorPos.z;
                 result.yaw = info.doorRot.z;
+                result.seat = 0;
+                if (IsLandingHatch(info.baseFormId)) {
+                    const auto       ramp = Engine::FindBayRamp(*ref, home.get());
+                    const auto       in = linked->GetPosition();
+                    const auto&      landing = info.destPos;
+                    result.yaw = FindYawToRamp(*ref, *home);
+                    REX::INFO("Hatch ramp=0x{:08X} inside=({:.3f},{:.3f},{:.3f}) landing=({:.3f},{:.3f},{:.3f}) turned={:.4f}",
+                        ramp ? ramp->refFormId : 0u, in.x, in.y, in.z, landing.x, landing.y, landing.z,
+                        ref->GetAngleZ() - linked->GetAngleZ());
+                }
+                LogModdedSwitches(*ref, *home);
                 found = true;
                 return kStop;
             });
@@ -113,6 +182,170 @@ namespace
         InterlockedExchange(&capture.request, 5);
     }
 
+    // During a stationary bay comparison the tick's otherwise unused duration
+    // holds the observed state. Never infer an unload from a missing cell.
+    std::uint32_t ReadBayState(const Bench::Capture& capture)
+    {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(capture.cell);
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        if (!player || !player->parentCell || player->parentCell->IsInterior() || !cell || !door ||
+            !camera || !camera->IsInFirstPerson()) {
+            return 0;
+        }
+        const auto pos = player->GetPosition();
+        static const auto origin = pos;
+        static const auto yaw = player->GetAngleZ();
+        static const auto pitch = player->GetAngleX();
+        if (pos.GetDistance(origin) > 0.05f || std::abs(WrapAnglePi(player->GetAngleZ() - yaw)) > 0.01f ||
+            std::abs(player->GetAngleX() - pitch) > 0.01f) {
+            return 0;
+        }
+        const auto state = Engine::GetDoorOpenState(door);
+        const bool mounted = Engine::CellHasMountedSubScene(cell);
+        if (state == DoorOpenState::kOpen && mounted) {
+            return 1;
+        }
+        return state == DoorOpenState::kClosed ? (mounted ? 2 : 3) : 0;
+    }
+
+    // For a moving player the tick stores the door state, mount bit and two signed
+    // centimetre coordinates in the bay's frame. Keep the ordinary DLL unmodified.
+    // Request 11 only watches, 12 walks the player aboard and 15 back out.
+    std::uint32_t ReadCourse(Bench::Capture& capture, LONG request)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(capture.cell);
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        const bool valid = player && player->parentCell && cell && door && !Engine::IsWorldGoingAway();
+        const bool inside = valid && player->parentCell == cell;
+        const bool outside = valid && !player->parentCell->IsInterior();
+        std::atomic_ref(capture.stackDepth).store(outside && player->crosshairRef == door ? 1u : 0u);
+        // Background course uses the game's auto-move, just as on the approach to a ladder.
+        static bool walking = false;
+        static double deadline = 0.0;
+        const bool    move = request != 11;
+        if (!move) {
+            deadline = 0.0;
+        } else if (deadline == 0.0) {
+            deadline = Engine::NowMs() + 16000.0;
+        }
+        const bool walk = move && (request == 15 ? inside : outside) && Engine::NowMs() < deadline;
+        if (walking != walk) {
+            Engine::SetPlayerAutoMove(walk);
+            walking = walk;
+        }
+        if (!outside) {
+            return inside ? 7u : 0u;
+        }
+        const auto pos = player->GetPosition();
+        const auto out = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
+        const float x = pos.x - capture.x;
+        const float y = pos.y - capture.y;
+        const auto cm = [](float meters) {
+            return static_cast<std::uint32_t>(std::clamp(std::lround(meters * 100) + 8192L, 0L, 16383L));
+        };
+        return (cm(x * out.x + y * out.y) << 18) | (cm(x * out.y - y * out.x) << 4) |
+               (Engine::CellHasMountedSubScene(cell) ? 8u : 0u) |
+               static_cast<std::uint32_t>(Engine::GetDoorOpenState(door));
+    }
+
+    // The test ships land in good air. This gives the game's own rule for breathable air the terms of one that does not hold
+    // there, so to everything that asks, the air is unsafe.
+    void SetGoodAir(bool isGood)
+    {
+        auto* const breathable = RE::TESForm::LookupByID<RE::BGSConditionForm>(0x23C7B8);  // ENV_CND_InBreathableAtmosphere_Any
+        const auto* const never = RE::TESForm::LookupByID<RE::BGSConditionForm>(0x4787B);  // ENV_CND_OnExtremePlanet_Corrosive
+        if (breathable && never) {
+            static auto* const own = breathable->conditions.head;
+            breathable->conditions.head = isGood ? own : never->conditions.head;
+        }
+    }
+
+    [[nodiscard]] std::uint32_t Pack(float meters, float unit, long half)
+    {
+        return static_cast<std::uint32_t>(std::clamp(std::lround(meters / unit) + half, 0L, 2 * half - 1));
+    }
+
+    // Where Sarah is while she follows the player outdoors. 11 bits for how far out from the door in 2 cm, then 8 for how far
+    // to the side in 4 cm. Small numbers say why she cannot be seen.
+    [[nodiscard]] std::uint32_t ReadCompanion(const RE::Actor* sarah, const Bench::Capture& capture, Vec2 axis)
+    {
+        if (!sarah || sarah->IsDisabled() || !sarah->parentCell || sarah->parentCell->IsInterior()) {
+            return !sarah ? 1u : sarah->IsDisabled() ? 2u : !sarah->parentCell ? 3u : 4u;
+        }
+        const auto  pos = sarah->GetPosition();
+        const float x = pos.x - capture.x;
+        const float y = pos.y - capture.y;
+        return Pack(x * axis.x + y * axis.y, 0.02f, 1024L) | Pack(x * axis.y - y * axis.x, 0.04f, 128L) << 11;
+    }
+
+    // For a bay that is used as an airlock. Three bits each for the ramp, the outside and the inside door. Then whether the
+    // player counts as inside an airlock, is aboard, whether the air at the door is unsafe and whether all this could be
+    // read. Aboard one bit for whether Sarah is still outside. Outdoors 11 bits for how far the player is out from the door
+    // in 2 cm, and 8 bits for how high in 4 cm.
+    std::uint32_t ReadAirlock(Bench::Capture& capture, bool isAirGood)
+    {
+        SetGoodAir(isAirGood);
+        auto* const player = RE::PlayerCharacter::GetSingleton();
+        auto* const outside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        auto* const inside = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.inside);
+        if (!player || !player->parentCell || !outside || !inside || Engine::IsWorldGoingAway()) {
+            return 0u;
+        }
+        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship))) {
+            capture.seat = found->refFormId;
+            // Sarah only if nobody else is there
+            auto onRamp = Engine::FindBayVisitors(*found).onRamp;
+            std::ranges::partition(onRamp, [](const auto& visitor) { return visitor.formId != 0x5986u; });
+            std::atomic_ref(capture.stackTop).store(onRamp.empty() ? 0u : onRamp.front().formId);
+        }
+        auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
+        if (!ramp) {
+            return 0u;
+        }
+        const auto axis = GetWayOut(capture);
+        // The mod asks about the air at the door. This is to compare it with the air around the player.
+        auto* const                sarah = RE::TESForm::LookupByID<RE::Actor>(0x5986);
+        const std::uint32_t        companion = ReadCompanion(sarah, capture, axis);
+        static std::uint32_t       lastPlace = 0u;
+        if (const std::uint32_t place = (std::min)(companion, 5u); std::exchange(lastPlace, place) != place) {
+            REX::INFO("Sarah is now {}", place == 5u ? "outside" : place == 4u ? "indoors" : "gone");
+        }
+        // The highest bit but one says whether Sarah counts as inside an airlock.
+        std::atomic_ref(capture.stackDepth).store((Engine::IsAirUnsafeAt(*player) ? 1u : 0u) | companion << 1 |
+                                                  (sarah && Engine::IsInsideAirlock(*sarah) ? 0x40000000u : 0u));
+        std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
+                               static_cast<std::uint32_t>(ReadDoor(*outside)) << 3 |
+                               static_cast<std::uint32_t>(ReadDoor(*inside)) << 6 |
+                               (Engine::IsInsideAirlock(*player) ? 0x200u : 0u) | (Engine::IsAirUnsafeAt(*outside) ? 0x800u : 0u) | 0x1000u;
+        if (player->parentCell->IsInterior()) {
+            return sample | 0x400u | (companion > 4u ? 0x2000u : 0u);
+        }
+        const auto pos = player->GetPosition();
+        sample |= Pack((pos.x - capture.x) * axis.x + (pos.y - capture.y) * axis.y, 0.02f, 1024L) << 13;
+        return sample | Pack(pos.z - capture.z, 0.04f, 128L) << 24;
+    }
+
+    // Everyone else who uses a door of the bay, and when Sarah goes in or out. For the log only.
+    struct WatchDoors
+    {
+        static bool Modified(void* door, Engine::DoorActivateParamsView* params)
+        {
+            const auto* const ref = params ? params->doorRef : nullptr;
+            const auto* const who = params ? params->activator : nullptr;
+            if (ref && who && who != RE::PlayerCharacter::GetSingleton() &&
+                (ref->GetFormID() == Bench::g_capture->outside || ref->GetFormID() == Bench::g_capture->inside)) {
+                REX::INFO("0x{:08X} uses bay door 0x{:08X} from {}", who->GetFormID(), ref->GetFormID(),
+                    who->parentCell && who->parentCell->IsInterior() ? "indoors" : "outside");
+            }
+            return Original(door, params);
+        }
+
+        static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[11], Engine::Offsets::kDoorActivateVtableSlot, Modified };
+    };
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -129,9 +362,21 @@ namespace
                 if (Queue::GetDrainOwnerThreadID() != GetCurrentThreadId()) {
                     return;
                 }
-                Bench::Record({ Bench::Now(), 0, Bench::Kind::kTick });
+                const auto now = Bench::Now();
                 auto& capture = *Bench::g_capture;
                 const auto request = InterlockedCompareExchange(&capture.request, 2, 1);
+                if (request == 11 || request == 12 || request == 15) {
+                    const auto sample = ReadCourse(capture, request);
+                    Bench::Record({ now, sample, Bench::Kind::kTick });
+                    std::atomic_ref(capture.camera).store(sample);
+                    return;
+                }
+                const auto state = request == 10 ? ReadBayState(capture) : request == 13 || request == 14 ? ReadAirlock(capture, request == 13) : 0u;
+                Bench::Record({ now, state, Bench::Kind::kTick });
+                if (request == 10 || request == 13 || request == 14) {
+                    std::atomic_ref(capture.camera).store(state);
+                    return;
+                }
                 if (request == 4) {
                     ReadCamera(capture);
                     return;
@@ -168,6 +413,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     if (!Bench::Start(L"ShipObserver")) {
         return false;
     }
+    Bench::CrashNotes::Start();
     const auto* messaging = SFSE::GetMessagingInterface();
     return messaging && messaging->RegisterListener([](SFSE::MessagingInterface::Message* message) {
         if (message && message->type == SFSE::MessagingInterface::kPostPostDataLoad) {

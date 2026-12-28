@@ -1,5 +1,6 @@
 #include "BayHullSearch.h"
 #include "DoorwayMath.h"
+#include "LandedApproach.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
 
@@ -50,6 +51,11 @@ void TestDoorwayFrameAndSampling()
     const auto s2 = SamplePlayerAtDoorA(frame, Vec3{ 0.0f, 0.67f, 0.0f });
     CHECK(Near(s2.signedDist, -0.1f));
 
+    // Without a shared seam the crossing plane is already at the door.
+    constexpr OpenBayDoors doors{ 1u, 2u };
+    CHECK(doors.PlayerPress(1u, frame, { 0.0f, 0.57f, 0.0f }) == BayDoorPress::kKeepOpen);
+    CHECK(doors.PlayerPress(1u, frame, { 0.0f, 0.0f, 0.0f }) == BayDoorPress::kClose);
+
     // Hatches and doors that are not in the table have no doorway, on either side
     for (const std::uint32_t baseFormId : { 0x00144F86u, 0x00144F85u, 0x00012345u }) {
         DoorEndpoint noDoorway = epA;
@@ -63,7 +69,9 @@ void TestDoorwayFrameAndSampling()
 
 namespace
 {
-    // Simulate Stroud in medium slot 5 and Matilija in full slot 6.
+    constexpr float kPi = 3.14159265359f;
+
+    // Simulate Stroud in medium slot 5 and the others in full slots 6 to 8.
     constexpr auto kInstalledHulls = [] {
         BayHullCatalog catalog;
         for (std::size_t i = 0; i < kHorizontalBayHulls.size(); ++i) {
@@ -72,6 +80,10 @@ namespace
                 catalog.baseFormIds[i] = 0xFD050000u | spec.localFormId;
             } else if (spec.plugin == "MatilijasAerospace.esm") {
                 catalog.baseFormIds[i] = 0x06000000u | spec.localFormId;
+            } else if (spec.plugin == "VaruunTechnicalInstituteShipHabs.esm") {
+                catalog.baseFormIds[i] = 0x07000000u | spec.localFormId;
+            } else if (spec.plugin == "dpaerospace.esm") {
+                catalog.baseFormIds[i] = 0x08000000u | spec.localFormId;
             }
         }
         return catalog;
@@ -144,8 +156,7 @@ namespace
 
 void TestCrossingAtSeam()
 {
-    constexpr float kPi = 3.14159265359f;
-    const Vec3      ship{ -915.095f, 1617.187f, -154.43f };
+    const Vec3 ship{ -915.095f, 1617.187f, -154.43f };
 
     // Taiyo Ship Bed 200 Fore as measured on a landed ship, a Stroud port bay, and a Nova cabin, whose door sits furthest in.
     const BayDoorPair bays[] = {
@@ -169,16 +180,32 @@ void TestCrossingAtSeam()
         CHECK(bay.Align(boarding, true));
         CHECK(boarding.atSeam);
 
+        // Walk in along the measured floor of each bay with the ship rotated on the pad.
+        const auto door = bay.Outside();
+        const LandedApproach::Entrance entrance{ 1, 2, bay.bayDoorBase, door.pos, door.rot.z };
+        LandedApproach path;
+        CHECK(!path.WantsInterior(entrance, bay.ToWorld(seam(-10, 0.5f)), 0, false, false));
+        CHECK(!path.WantsInterior(entrance, bay.ToWorld(seam(-9, 0.5f)), 100, false, false));
+        CHECK(path.WantsInterior(entrance, bay.ToWorld(seam(-8, 0.5f)), 200, false, false));
+
         // Off-centre and just past the seam: the player stays at the same spot on the ship, looking the same way.
         const Vec3 inSeam = seam(0.08f, 0.55f);
         const Vec3 outside = bay.ToWorld(inSeam);
         const float headingOutside = 1.0f;
-        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true).action == WalkThroughAction::kCommit);
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, outside, DoorOpenState::kOpen, true, BaySide::kExterior).action == WalkThroughAction::kCommit);
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.30f, 0.0f)), DoorOpenState::kOpen, true, BaySide::kExterior).action ==
               WalkThroughAction::kWait);
         // Between leaf and seam, too.
-        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true).action ==
+        CHECK(EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(-0.60f, 0.0f)), DoorOpenState::kOpen, true, BaySide::kExterior).action ==
               WalkThroughAction::kWait);
+        // A sprint catches the swinging door before reaching the seam. Clearing it must not commit the crossing early.
+        const auto opening = [&](float past, float side) {
+            return EvaluateWalkThroughStep(boarding, bay.ToWorld(seam(past, side)), DoorOpenState::kOpening, true, BaySide::kExterior).action;
+        };
+        CHECK(opening(-1.70f, 0.0f) == WalkThroughAction::kWait);
+        CHECK(opening(-1.20f, 1.70f) == WalkThroughAction::kWait);
+        CHECK(opening(-1.20f, 0.0f) == WalkThroughAction::kClearSwing);
+        CHECK(opening(0.08f, 0.0f) == WalkThroughAction::kCommit);
         const auto inside = ComputeContinuousArrival(boarding, outside, headingOutside);
         CHECK(Near(inside.position.x, inSeam.x, 0.03f));
         CHECK(Near(inside.position.y, inSeam.y, 0.03f));
@@ -243,8 +270,24 @@ void TestCrossingAtSeam()
         CHECK(Near(WrapAnglePi(back.heading - headingOutside), 0.0f, 0.01f));
         DoorwayFrame leaving{};
         CHECK(bay.Align(leaving, false));
+        CHECK(EvaluateWalkThroughStep(leaving, seam(1.20f, 0.0f), DoorOpenState::kOpening, true, BaySide::kInterior).action ==
+              WalkThroughAction::kWait);
         const auto out = ComputeContinuousArrival(leaving, leavingFrom, inside.heading);
         CHECK(Near(out.position.x, outsideAgain.x, 0.01f) && Near(out.position.y, outsideAgain.y, 0.01f));
+
+        // A press in the gap must leave both doors open. Once clear, the player can close the door on their side.
+        const auto checkPress = [](OpenBayDoors doors, const DoorwayFrame& frame, Vec3 between, Vec3 beyond) {
+            using enum BayDoorPress;
+            CHECK(doors.PlayerPress(doors.nearDoor, frame, between) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.farDoor, frame, between) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.farDoor, frame, beyond) == kKeepOpen);
+            CHECK(doors.PlayerPress(doors.nearDoor, frame, beyond) == kClose);
+        };
+        using enum OpenBayDoors::Phase;
+        checkPress({ 1u, 2u, kBeforeCrossing }, boarding, at(-0.10f, 0.0f), at(-1.70f, 0.0f));
+        checkPress({ 2u, 1u, kAfterCrossing }, walkBack, inside.position, seam(1.70f, 0.0f));
+        checkPress({ 2u, 1u, kBeforeCrossing }, leaving, seam(0.10f, 0.0f), seam(1.70f, 0.0f));
+        checkPress({ 1u, 2u, kAfterCrossing }, FlipDoorwayFrame(leaving), out.position, at(-1.70f, 0.0f));
 
         // A bay door that shuts behind the player leaves them well outside it.
         const Vec3 clear = MoveClearOfShutDoor(leaving, out.position);
@@ -282,7 +325,7 @@ void TestCrossingAtSeam()
     // Look up each installed hull in both directions on a rotated ship, including Nova habs
     // (1.25 m deep) and Matilija habs (at the seam).
     using enum HorizontalBayHullKind;
-    struct ModdedBayCase
+    struct BayHullCase
     {
         std::uint32_t         hullBaseId;
         HorizontalBayHullKind expectedKind;
@@ -294,30 +337,45 @@ void TestCrossingAtSeam()
         float                 expectedSeamOffset;
         float                 expectedSeamCoord;  // along Y in ship coordinates
     };
-    const ModdedBayCase moddedCases[] = {
+    const BayHullCase hullCases[] = {
+        // Taiyo Ship Bed 200 Fore (-3.40 -> -4.00) and Aft (+3.40 -> +4.00), each paired with a Nova hab
+        { 0x00224812u, kOpenDoorway,
+            { 0.0f, -3.40f, -1.20f }, 0.0f, { 0.0f, -5.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -4.00f },
+        { 0x00224808u, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 5.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
         // Stroud SPE 134LSE Bay A Fore (-7.20 -> -8.00) paired with a Nova hab (door 1.25 m past seam at -9.25)
-        { 0xFD053BB9u, kUncutOuterShell,
+        { 0xFD053BB9u, kUncutInteriorWall,
             { 0.0f, -7.20f, -1.25f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.80f, -8.00f },
         // Stroud SPE 134LSE Bay A Aft (+7.20 -> +8.00) paired with a Stroud hab (door 0.25 m past seam at +8.25)
-        { 0xFD050B51u, kUncutOuterShell,
+        { 0xFD050B51u, kUncutInteriorWall,
             { 0.0f, 7.20f, -1.25f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.80f, 8.00f },
+        // Matilija LB500 Fore and Aft and MT54 (±3.40 -> ±4.00), each paired with a Matilija hab (door right at the seam)
+        { 0x06001C4Cu, kOpenDoorway,
+            { 0.0f, -3.40f, -1.20f }, 0.0f, { 0.0f, -4.00f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -4.00f },
+        { 0x06001C4Bu, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 4.00f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
+        { 0x06000882u, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 4.00f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
         // Matilija RVB1000 lower Fore door (-11.75, z=+2.25 -> -12.00) paired with a Matilija hab (door right at -12.00)
-        { 0x06002A5Cu, kCustomSeamOnly,
+        { 0x06002A5Cu, kOpenDoorway,
             { 0.0f, -11.75f, 2.25f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
-        { 0x06002A5Cu, kCustomSeamOnly,
+        { 0x06002A5Cu, kOpenDoorway,
             { 0.0f, 11.75f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.25f, 12.00f },
-        { 0x060033B7u, kCustomSeamOnly,
+        { 0x060033B7u, kOpenDoorway,
             { 0.0f, -11.75f, 2.20f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
         // Matilija LVB1000 upper Aft door (+11.70, z=+5.75 -> +12.00) paired with a Matilija hab (door right at +12.00)
-        { 0x060033B7u, kCustomSeamOnly,
+        { 0x060033B7u, kOpenDoorway,
             { 0.0f, 11.70f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.30f, 12.00f },
+        // DP Aerospace Rev8 Hab (-7.40 -> -8.00) paired with a Nova hab
+        { 0x0800368Au, kOpenDoorway,
+            { 0.0f, -7.40f, -1.20f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -8.00f },
         // Matilija LB750 / CLB30 Aft (+7.375 -> +8.00) matches its uncut interior wall at halfExtent 8.0 m
         { 0x060020EBu, kUncutInteriorWall,
             { 0.0f, 7.375f, -1.30f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.625f, 8.00f },
         { 0x06000F54u, kUncutInteriorWall,
             { 0.0f, -7.40f, -1.20f }, 0.0f, { 0.0f, -8.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -8.00f },
     };
-    for (const auto& tc : moddedCases) {
+    for (const auto& tc : hullCases) {
         BayDoorPair bay{
             0x001721E1u, tc.bayDoorOnShip, tc.bayDoorRot,
             0x001FCA00u, tc.cabinDoor, tc.cabinDoorRot,
@@ -374,17 +432,17 @@ void TestBayHullSearch()
 
     // Even repeated misses must stay within the three cells. An unrelated base, a hull
     // one metre to the side and a hull outside the search radius cannot own this door.
-    HullCell outside{ 1u, 0xFD063BB9u, {} };
-    HullCell ship{ 2u, 0xFD053BB9u, { 1.0f, 0.0f, 0.0f } };
-    HullCell persistent{ 3u, 0xFD053BB9u, { 0.0f, 100.0f, 0.0f } };
+    HullCell outside{ 1u, 0x0900368Au, {} };
+    HullCell ship{ 2u, 0x0800368Au, { 1.0f, 0.0f, 0.0f } };
+    HullCell persistent{ 3u, 0x0800368Au, { 0.0f, 100.0f, 0.0f } };
     for (int i = 0; i < 100; ++i) {
         CHECK(!find(&outside, &ship, &persistent));
     }
     CHECK(outside.visits == 100 && ship.visits == 100 && persistent.visits == 100);
     CHECK(!find(nullptr, nullptr, nullptr));
 
-    // A ship across a cell boundary can supply the only shell. Missing and aliased
-    // cells require no extra visits. A later, closer shell of the same kind wins.
+    // A ship across a cell boundary can supply the only hull. Missing and aliased
+    // cells require no extra visits. A later, closer hull of the same kind wins.
     ship.position = {};
     auto match = find(nullptr, &ship, &ship);
     CHECK(ship.visits == 101);
@@ -399,19 +457,36 @@ void TestBayHullSearch()
         CHECK(result && result->kind == HorizontalBayHullKind::kUncutInteriorWall && result->refFormId == outside.refId);
     }
 
-    // Vanilla Stroud hulls still resolve from the persistent cell alone.
-    const DoorEndpoint stroud{
-        .pos = { -3.8f, 0.0f, -1.25f },
-        .archetype = GetShipDoorArchetypeGeometry(0x0016C025u)
+    // Stability Pro hulls resolve from the persistent cell alone, Stroud's own and the Va'ruun Technical Institute's.
+    struct StabilityProCase
+    {
+        std::uint32_t hullBaseId;
+        float         doorX;  // along the way out of the bay
+        float         doorRot;
     };
-    HullCell shell{ 4u, 0x001A1D8Eu, {} };
-    match = FindMatchingBayHull(BayHullCatalog{}, stroud, { -1.0f, 0.0f }, &ship, &ship, &shell, kScanCell);
-    CHECK(match && match->refFormId == shell.refId && Near(match->seamOffsetLocal, -0.20f));
-    CHECK(shell.visits == 1);
+    const StabilityProCase stabilityProCases[] = {
+        { 0x001A1D8Eu, -3.8f, 0.0f },
+        { 0x001A1D8Fu, 3.8f, kPi },
+        { 0x0700AA8Du, -3.8f, 0.0f },
+        { 0x0700AA8Bu, 3.8f, kPi },
+    };
+    for (const auto& tc : stabilityProCases) {
+        const DoorEndpoint bayDoor{
+            .pos = { tc.doorX, 0.0f, -1.25f },
+            .rot = { 0.0f, 0.0f, tc.doorRot },
+            .archetype = GetShipDoorArchetypeGeometry(0x0016C025u)
+        };
+        HullCell shell{ 4u, tc.hullBaseId, {} };
+        match = FindMatchingBayHull(kInstalledHulls, bayDoor, { tc.doorX, 0.0f }, &ship, &ship, &shell, kScanCell);
+        CHECK(match && match->refFormId == shell.refId && match->kind == HorizontalBayHullKind::kUncutOuterShell &&
+              Near(match->seamOffsetLocal, -0.20f));
+        CHECK(shell.visits == 1);
+    }
 }
 
 void TestWalkThroughStepAndContinuousArrival()
 {
+    using enum BaySide;
     DoorEndpoint      epA{};
     epA.pos = { 0.0f, 0.0f, 0.0f };
     epA.interiorSidePoint = { 0.0f, -2.0f, 0.0f };
@@ -426,27 +501,31 @@ void TestWalkThroughStepAndContinuousArrival()
     CHECK(frame.valid);
 
     // Waiting while standing 1.2 m back from shifted leaf plane (y = 0.57 - 1.2 = -0.63)
-    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true);
+    auto step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -0.63f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kWait);
 
     // Commit when crossing shifted leaf plane (y = 0.58) while open & ready
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.15f, 0.58f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kCommit);
 
     // Fail-closed cancel if destination is not ready (e.g. async ship mount failed/timed out)
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, 0.58f, 0.0f }, DoorOpenState::kOpen, false, kExterior);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kDestinationNotReady);
 
-    // Cancel only if the player walks further away than the bay stays open
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -28.0f, 0.0f }, DoorOpenState::kOpen, true);
+    // Backing out before crossing closes the exterior door sooner than the interior one.
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -5.0f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
     CHECK(step.action == WalkThroughAction::kWait);
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -31.0f, 0.0f }, DoorOpenState::kOpen, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -6.0f, 0.0f }, DoorOpenState::kOpen, true, kExterior);
+    CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -28.0f, 0.0f }, DoorOpenState::kOpen, true, kInterior);
+    CHECK(step.action == WalkThroughAction::kWait);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -31.0f, 0.0f }, DoorOpenState::kOpen, true, kInterior);
     CHECK(step.action == WalkThroughAction::kCancelAndCloseDoor);
     CHECK(step.reason == WalkThroughCancelReason::kPlayerWalkedAway);
 
     // External door closure cancels without re-closing
-    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true);
+    step = EvaluateWalkThroughStep(frame, Vec3{ 0.0f, -1.0f, 0.0f }, DoorOpenState::kClosed, true, kExterior);
     CHECK(step.action == WalkThroughAction::kCancelKeepDoorState);
     CHECK(step.reason == WalkThroughCancelReason::kDoorClosedByExternal);
 
@@ -472,11 +551,11 @@ void TestArrivalDoorAutoCloseAndCameraTransform()
     const Vec3        doorB{ 10.0f, 20.0f, 0.0f };
 
     // Too early (below minOpenMs)
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 500.0));
-    // It stays open for as long as the player is within kBayKeepOpenRadiusMeters
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 26.0f, 0.0f }, 15000.0));
-    CHECK(!ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 45.0f, 0.0f }, 60000.0));
-    CHECK(ShouldAutoCloseArrivalDoor(doorB, Vec3{ 10.0f, 51.0f, 0.0f }, 2000.0));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 51.0f, 0.0f }, 500.0, BaySide::kExterior));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 25.9f, 0.0f }, 15000.0, BaySide::kExterior));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 26.0f, 0.0f }, 2000.0, BaySide::kExterior));
+    CHECK(!ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 45.0f, 0.0f }, 60000.0, BaySide::kInterior));
+    CHECK(ShouldAutoCloseArrivalDoor(doorB, { 10.0f, 51.0f, 0.0f }, 2000.0, BaySide::kInterior));
 
     // Camera transform across doorway (zero-offset endpoints)
     DoorEndpoint epA{};

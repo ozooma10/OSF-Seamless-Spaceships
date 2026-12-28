@@ -1,5 +1,6 @@
 #include "LadderHatch.h"
 
+#include "BayAirlock.h"
 #include "Config.h"
 #include "EngineBindings.h"
 #include "HatchChanges.h"
@@ -67,8 +68,9 @@ namespace OSF::Seamless::LadderHatch
             bool              isBayClear{ false };
             bool              isRoofOpen{ false };
 
-            double lastFrameMs{ 0.0 };
-            float  sinceCrossingSec{ 1.0e6f };
+            double            lastFrameMs{ 0.0 };
+            float             sinceCrossingSec{ 1.0e6f };
+            AirlockHatchWatch airlockWatch{};
 
             [[nodiscard]] Lid&          LidOn(bool isInside) noexcept { return isInside ? insideLid : outsideLid; }
             [[nodiscard]] std::uint32_t HatchOn(bool isInside) const noexcept { return isInside ? pair.insideFormId : pair.outsideFormId; }
@@ -195,6 +197,12 @@ namespace OSF::Seamless::LadderHatch
             ShowLid(true);
         }
 
+        // A lid that has to rise as well takes longer, so it never waits for the other one.
+        [[nodiscard]] float SecondLidDelay(const Lid& lid) noexcept
+        {
+            return lid.motion.Rises() ? 0.0f : kSecondLidDelaySec;
+        }
+
         // The one on the player's side goes first.
         void OpenLids()
         {
@@ -205,7 +213,7 @@ namespace OSF::Seamless::LadderHatch
                 return;
             }
             nearLid.motion.Open();
-            farLid.motion.Open(kSecondLidDelaySec);
+            farLid.motion.Open(SecondLidDelay(farLid));
             nearLid.isShown = farLid.isShown = false;
             // On the way down the cells change before the sound is over, and it would stay behind with the hatch.
             Engine::PlayDoorOpenSound(FindRef(g_hatch->HatchOn(isInside)), isInside ? RE::PlayerCharacter::GetSingleton() : nullptr);
@@ -221,7 +229,7 @@ namespace OSF::Seamless::LadderHatch
             auto& nearLid = hatch.LidOn(hatch.isPlayerInside);
             auto& farLid = hatch.LidOn(!hatch.isPlayerInside);
             farLid.motion.Close();
-            nearLid.motion.Close(kSecondLidDelaySec);
+            nearLid.motion.Close(SecondLidDelay(nearLid));
             nearLid.isShown = farLid.isShown = false;
             Engine::PlayDoorCloseSound(FindRef(hatch.HatchOn(hatch.isPlayerInside)));
 
@@ -365,10 +373,8 @@ namespace OSF::Seamless::LadderHatch
             }
             for (const auto& [ref, hull] : hulls) {
                 g_hatch->hulls.push_back({ ref->GetFormID(), hull.collision });
-                for (const auto roof : hull.roof) {
-                    if (!roof.empty()) {
-                        (void)changes.HideNode(*ref, roof, Until::kLidsShut);
-                    }
+                for (const auto part : hull.roof) {
+                    (void)changes.HideNode(*ref, part, Until::kLidsShut);
                 }
             }
             const RE::NiPoint3 roomOffset{ foot.ahead.x * kRoomHullTowardsLadderMeters + foot.right.x * kRoomHullSidewaysMeters,
@@ -425,7 +431,7 @@ namespace OSF::Seamless::LadderHatch
         void StepAside(RE::PlayerCharacter& player)
         {
             const auto& landing = g_hatch->shaft.End(IsInside(g_hatch->pair, player)).landing;
-            (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(landing));
+            (void)Engine::SetActorPosition(&player, ToNiPoint3(landing));
         }
 
         // Has the game change the cells. That happens in one of the next frames.
@@ -446,11 +452,13 @@ namespace OSF::Seamless::LadderHatch
         }
 
         // To the same place of the shaft on the other side. The player keeps moving and looking the way they do.
-        void CarryOn(RE::PlayerCharacter& player, bool toInside, const Vec3& target)
+        // fallStartZ: somebody in the air stays there, and fell from this height on that side.
+        void CarryOn(RE::PlayerCharacter& player, bool toInside, const Vec3& target, std::optional<float> fallStartZ = std::nullopt)
         {
             const auto frame = BuildHatchFrame(g_hatch->shaft, toInside);
             auto       crossing = ShipTransitionController::StartCrossing(player, player.GetPosition(), frame);
             crossing.velocity = RotateVelocityXY(Engine::GetActorVelocity(player).value_or(Vec3{}), frame.deltaYawRad);
+            crossing.fallStartZ = fallStartZ;
             Cross(player, crossing, toInside, target);
         }
 
@@ -479,6 +487,7 @@ namespace OSF::Seamless::LadderHatch
         {
             auto& hatch = *g_hatch;
             OpenLids();
+            hatch.airlockWatch = {};
             hatch.climbWhenOpen = climb;
             if (hatch.isPlayerInside) {
                 Enter(HatchOpenState::kOpening);
@@ -548,7 +557,13 @@ namespace OSF::Seamless::LadderHatch
                 return false;
             }
             SetRoofOpen(true);
-            CarryOn(player, !hatch.isPlayerInside, *target);
+            const auto fallStartZ = Engine::GetFallStartZ(player).transform([&](float z) {
+                return CarryAcrossShaft(hatch.shaft, { pos.x, pos.y, z }, !hatch.isPlayerInside).z;
+            });
+            if (!fallStartZ) {
+                REX::DEBUG("[Ladder] The game has no height that the player fell from, so their fall starts over");
+            }
+            CarryOn(player, !hatch.isPlayerInside, *target, fallStartZ);
             return true;
         }
 
@@ -567,6 +582,7 @@ namespace OSF::Seamless::LadderHatch
             OpenHatch hatch{};
             hatch.pair = *pair;
             hatch.shaft = *shaft;
+            hatch.outsideLid.motion = HatchLidMotion{ FindShaftModel(shaft->height).value_or(ShaftModel{}).lidRiseMeters };
             hatch.shipHandle = way.shipHandle;
             hatch.shipFormId = way.shipFormId;
             hatch.worldSpaceFormId = way.resolvedWs ? way.resolvedWs->GetFormID() : pair->worldSpaceFormId;
@@ -576,8 +592,35 @@ namespace OSF::Seamless::LadderHatch
             return hatch;
         }
 
-        [[nodiscard]] bool Open(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+        // Raises the ramp first where the bay is an airlock.
+        [[nodiscard]] bool StartAirlock(const OpenHatch& hatch)
         {
+            auto* const outside = FindRef(hatch.pair.outsideFormId);
+            if (!ConfigManager::GetSingleton().Get().ship.bayAirlock || !outside) {
+                return false;
+            }
+            const auto ramp = BayAirlock::FindUsableRamp(
+                *outside, Engine::ResolveLinkedDoor(hatch.shipHandle).get(), !hatch.isPlayerInside);
+            if (!ramp) {
+                return false;
+            }
+            BayAirlock::Start({ .doorId = hatch.HatchOn(hatch.isPlayerInside),
+                                  .otherDoorId = hatch.HatchOn(!hatch.isPlayerInside),
+                                  .shipId = hatch.shipFormId,
+                                  .isBoarding = !hatch.isPlayerInside },
+                *ramp);
+            return true;
+        }
+
+        enum class Airlock
+        {
+            kStart,
+            kReady
+        };
+
+        [[nodiscard]] bool Open(RE::TESObjectREFR& door, RE::PlayerCharacter& player, Airlock airlock)
+        {
+            constexpr float kFarthestClimbMeters = 2.6f;
             Engine::DoorInfo info{};
             if (!Engine::InspectDoor(&door, info)) {
                 return false;
@@ -590,7 +633,8 @@ namespace OSF::Seamless::LadderHatch
                 }
                 return false;
             }
-            ShipTransitionController::GetSingleton().ShutOpenBaysAtOnce("a hatch opens");
+            constexpr auto kReason = "a hatch opens";
+            ShipTransitionController::GetSingleton().ShutOpenDoorsAtOnce(kReason);
             if (way.isBoard && !ships.PromoteOrPreMountForBayHold(way.shipHandle, way.shipFormId, info.destCell)) {
                 return false;
             }
@@ -602,13 +646,22 @@ namespace OSF::Seamless::LadderHatch
                 }
                 return false;
             }
+            if (airlock == Airlock::kStart) {
+                if (StartAirlock(*hatch)) {
+                    return true;
+                }
+                BayAirlock::Abort(kReason);
+            }
             g_isCellGone.store(false);
             g_hatch = std::move(hatch);
             const bool autoClimb = ConfigManager::GetSingleton().Get().ship.ladderHatchAutoClimb;
             REX::DEBUG("[Ladder] Hatch OPEN from={} outside=0x{:08X} inside=0x{:08X} ship=0x{:08X} height={:.2f} autoClimb={}",
                 g_hatch->isPlayerInside ? "inside" : "outside", g_hatch->pair.outsideFormId, g_hatch->pair.insideFormId,
                 g_hatch->shipFormId, g_hatch->shaft.height, autoClimb);
-            StartHatch(autoClimb);
+            // They may have stepped back while the ramp came up, and a climb must not pull them in from there. On the way down
+            // that is checked once the lid is open.
+            const float metersAway = MetersFromHatch(g_hatch->shaft, ToVec3(player.GetPosition()), g_hatch->isPlayerInside);
+            StartHatch(autoClimb && (g_hatch->isPlayerInside || metersAway <= kFarthestClimbMeters));
             return true;
         }
 
@@ -706,7 +759,7 @@ namespace OSF::Seamless::LadderHatch
     {
         const auto        view = GetView();
         const auto* const actor = other.As<RE::Actor>();
-        return view && actor && !actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate) &&
+        return view && actor && !Engine::IsCompanion(*actor) &&
                (doorId == view->pair.insideFormId || view->pair.isInsideLandingClear);
     }
 
@@ -725,7 +778,34 @@ namespace OSF::Seamless::LadderHatch
             Shut("another hatch is used", false);
         }
         const bool isClimbSkipped = HatchPrompt::IsClimbSkipped(door.GetFormID());
-        return g_hatch ? UseAgain(player, isClimbSkipped) : !isClimbSkipped && Open(door, player);
+        if (g_hatch) {
+            return UseAgain(player, isClimbSkipped);
+        }
+        if (isClimbSkipped) {
+            return false;
+        }
+        return BayAirlock::IsRampRising(door.GetFormID()) || Open(door, player, Airlock::kStart);
+    }
+
+    bool OpenInAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
+    {
+        DropIfForgotten();
+        return !g_hatch && Open(door, player, Airlock::kReady);
+    }
+
+    void TurnBack(RE::PlayerCharacter& player)
+    {
+        DropIfForgotten();
+        if (!g_hatch || g_hatch->state != HatchOpenState::kOpen || IsPlayerOnTheWay()) {
+            return;
+        }
+        // The ladder turns solid at once, and so does the lid in the floor inside.
+        const bool isInside = IsInside(g_hatch->pair, player);
+        const auto pos = ToVec3(player.GetPosition());
+        if (!IsClearOfLadder(g_hatch->shaft, pos, isInside) || (isInside && IsInHatchsWay(g_hatch->shaft, pos, true))) {
+            StepAside(player);
+        }
+        StartShutting("the player turns back", true);
     }
 
     void OnFrame(double nowMs)
@@ -804,7 +884,11 @@ namespace OSF::Seamless::LadderHatch
         if ((!hatch.isPlayerInside && ServeClimb(*player, pos)) || ServeFreeWay(*player, pos)) {
             return;
         }
-        if (!hatch.isRoofOpen && ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside)) {
+        const bool isClear = !IsInHatchsWay(hatch.shaft, pos, hatch.isPlayerInside) &&
+                             IsClearOfLadder(hatch.shaft, pos, hatch.isPlayerInside);
+        const bool isDoneWithAirlock = BayAirlock::IsSealed() &&
+            hatch.airlockWatch.ShouldShut(isClear, MetersFromHatch(hatch.shaft, pos, hatch.isPlayerInside), elapsedSec * 1000.0);
+        if (!hatch.isRoofOpen && (isDoneWithAirlock || ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside))) {
             StartShutting("the player has left it", true);
         }
     }
@@ -832,6 +916,7 @@ namespace OSF::Seamless::LadderHatch
         hatch.isPlayerInside = IsInside(hatch.pair, player);
         hatch.ownsInterior = isInsideKept;
         hatch.sinceCrossingSec = 0.0f;
+        hatch.airlockWatch.OnCrossed();
         hatch.lastFrameMs = Engine::NowMs();
         SetCrossing(false);
         // The game may have loaded a model anew in the meantime.

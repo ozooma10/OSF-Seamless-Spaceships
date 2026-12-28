@@ -675,10 +675,30 @@ namespace OSF::Seamless::LadderClimb
             wayUp[kCanStepOff] = std::byte{ 1 };
         }
 
+        // On the game's own ladders nobody fights, sneaks or changes the view. A weapon used on one could be left in the middle
+        // of what it was doing. The end of the climb (ID 102670) gives the controls back. The game also gives them back seven
+        // seconds after the use of a door such as the hatch, and a climb can take longer. So this runs in every frame of it.
+        void HoldControls(RE::PlayerCharacter& player)
+        {
+            using Flags = RE::USER_EVENT_FLAG;
+            constexpr auto                                                             kHeld = Flags::POVSwitch | Flags::Fighting | Flags::Sneaking;
+            static const REL::Relocation<void(RE::TESObjectREFR*, const char*, Flags)> disable{ REL::ID(IDs::Ref_DisableUserEvents) };
+            static const REL::Relocation<void(RE::TESObjectREFR*)>                     release{ REL::ID(IDs::Ref_ReleaseUserEvents) };
+            const auto* const                                                          input = RE::BSInputEnableManager::GetSingleton();
+            if (!input || (input->m_cachedUserEventFlags & kHeld) == Flags{}) {
+                return;
+            }
+            disable(&player, "ActivateTraversal", kHeld);
+            if (player.unk10A8 == 0u) {
+                release(&player);  // the climb has ended just now, and nothing else would
+            }
+        }
+
         // Asks the game to take the player onto the ladder, which it only does from close by. Says why it has not, or nothing.
         [[nodiscard]] std::string_view StartClimb(RE::PlayerCharacter& player, RE::TESObjectREFR* hatch, float height)
         {
             static const REL::Relocation<bool(RE::PlayerCharacter*, RE::TESObjectREFR*)> startTraversal{ REL::ID(IDs::Player_StartTraversal) };
+            static const REL::Relocation<void(bool)>                                     showClimbingLadder{ REL::ID(IDs::HUD_ShowClimbingLadder) };
             if (!hatch || !player.parentCell) {
                 return "the hatch is gone";
             }
@@ -689,6 +709,9 @@ namespace OSF::Seamless::LadderClimb
                 RemoveRoutes();
                 return "the game would not start it";
             }
+            // The game does these two after starting a climb, not as part of it (ID 102689). Its end undoes both.
+            HoldControls(player);
+            showClimbingLadder(true);
             SetTop(player, hatch->GetPosition().z + height);
             return {};
         }
@@ -800,6 +823,7 @@ namespace OSF::Seamless::LadderClimb
         const bool isClimbing = player.unk10A8 != 0u;
         const bool hasSteppedOff = g_climb->track.HasSteppedOffAtTop(fromFoot);
         if (isClimbing && !hasSteppedOff) {
+            HoldControls(player);
             HoldCamera(player, ComputeCameraPlace(fromFoot.z, g_climb->ladder), nowMs);
             return Progress::kUnderWay;
         }
@@ -824,7 +848,7 @@ namespace OSF::Seamless::LadderClimb
             foot = climb->foot;
         }
         if (foot) {
-            (void)Engine::SetPlayerPositionSafe(player, *foot);
+            (void)Engine::SetActorPosition(player, *foot);
         }
         if (climb) {
             RemoveRoutes();

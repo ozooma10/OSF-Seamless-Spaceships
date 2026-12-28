@@ -32,6 +32,16 @@ namespace OSF::Seamless::Engine
             return function;
         }
 
+        [[nodiscard]] float* FindFallStartZ(const RE::Actor& actor) noexcept
+        {
+            void* const controller = GetCharController(actor);
+            if (!controller) {
+                return nullptr;
+            }
+            const auto address = reinterpret_cast<std::uintptr_t>(controller) + Offsets::kBhkCharCtrlFallStartZ;
+            return ProbeReadable(address, sizeof(float)) ? reinterpret_cast<float*>(address) : nullptr;
+        }
+
         [[nodiscard]] bool IsFinite(float x, float y, float z) noexcept
         {
             return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
@@ -65,13 +75,28 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept
+    std::optional<float> GetFallStartZ(const RE::Actor& actor) noexcept
     {
-        if (!player || !IsFinite(pos.x, pos.y, pos.z)) {
+        const auto* const fallStartZ = FindFallStartZ(actor);
+        // 0 stands for no height.
+        return fallStartZ && *fallStartZ != 0.0f && std::isfinite(*fallStartZ) ? std::optional{ *fallStartZ } : std::nullopt;
+    }
+
+    void SetFallStartZ(RE::Actor& actor, float z) noexcept
+    {
+        auto* const fallStartZ = FindFallStartZ(actor);
+        if (fallStartZ && std::isfinite(z)) {
+            *fallStartZ = z;
+        }
+    }
+
+    bool SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept
+    {
+        if (!actor || !IsFinite(pos.x, pos.y, pos.z)) {
             return false;
         }
         static REL::Relocation<void (*)(RE::Actor*, const RE::NiPoint3*, bool)> setPosition{ REL::ID(IDs::Actor_SetPosition) };
-        setPosition(player, &pos, true);
+        setPosition(actor, &pos, true);
         return true;
     }
 

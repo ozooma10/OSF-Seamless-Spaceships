@@ -2,6 +2,38 @@
 
 lets you board and leave ships without a loading screen.
 
+## When a landed ship loads
+
+Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
+
+If you stand in the way of a walk-in bay's door while it swings open, it passes through you instead of pushing you. You still cross at the threshold. If you walk through before the door is all the way open, it finishes opening behind you.
+
+While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
+
+Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
+
+Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.
+
+## Landing bays as airlocks
+
+`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
+
+- **Walk-in:** Taiyo Ship Bed 200 and Stroud Stability Pro. Needs `bHorizontalBayWalkThrough`.
+- **Ladder:** Nova NG-6, Deimos 120LD and Hope 4. Needs `bLadderHatchClimb`. "Jump through" at a closed hatch skips the airlock.
+
+Then, where the air is unsafe:
+
+- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
+- Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
+- If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so use "Lower ramp" on R (the reload key) instead, or step back for three seconds. The ramp goes down once the door or hatch has shut.
+- While you are in the bay, the bells of the game's own airlock doors ring as the ramp starts to come up, and as the door shuts before it goes down.
+
+While the ramp is up on your way in, you and the companions in the bay count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open. That includes turning back at the open door, or coming back out before it has shut.
+
+Companions who are on the ramp or below it while it moves come into the bay, and everyone who follows you stands still in there until it has stopped. On your way out the ramp stays up until your companions have followed you.
+
+The bay works as it does without the setting in a fight, on worlds with safe air and when anybody else stands on the ramp. If they step on it while it comes up, it goes back down and the door opens without the airlock. Before it comes down it waits up to three seconds for them to walk out from below it. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
+
 ## Building
 
 You need Visual Studio 2022 with C++ and [xmake](https://xmake.io).
@@ -35,14 +67,99 @@ python tools/profiling/score.py <candidate-capture> --baseline artifacts/before/
 
 ## Checking horizontal landing bays
 
-Run `xmake test --output-on-failure` without the game. `TestBayDoorCallbacks` checks both ways the game opens a door. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding and leaving a rotated ship with simulated plugin IDs.
+Run `xmake test -v` without the game. `TestBayDoorCallbacks` checks both opening callbacks and repeated presses during a crossing. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding, leaving and closing the doors on a rotated ship.
+
+The mod holds a bay open only if its hull is in `kHorizontalBayHulls` (`src/ShipPolicy.h`). Any other bay keeps its door shut and takes you through at once, because many modded bays have a wall behind the door. To support another walk-through bay, check its doorway, both what you see and what stops you, and add its hull there.
+
+These modded bays were checked in the packs' own files:
+
+- **Added to the table:** both Stability Pro bays of the Va'ruun Technical Institute, the Rev8 Hab of DP Aerospace, and the LB500, MT54, RVB1000 and LVB1000 bays of Matilija Aerospace.
+- **No entry needed, because they use the game's own hulls:** Immersive Landing Ramps, All In One Ship Upgrades, Multiple Landing Bays, the Taiyo bay of LuxuryLines, and the Stroud Fore and Aft bays of DekCorp.
+- **Wall behind the door, so they pass you at once:** Stroud Premium Edition 134LSE A, the LB750 and CLB30 bays of Matilija Aerospace, the Hope, Deimos and Stroud side-door bays of DekCorp, Dekzon Hope-4X, the Narwhal bay of OwlTech Echoes, OwlTech Nautilus, and the Hope X hangar of DP Aerospace.
 
 For a live check, use a disposable save with Horizontal Bay Walk-Through enabled and a landed ship with the bay under test. Start outside the closed door. Activate it once, then repeat from inside.
 
-- Matilija LB750 and CLB30 should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
-- Stroud Stability Pro, Stroud Premium Edition 134LSE A and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
+- At a walk-through bay, stop between the two doors and try to close each one. Both should stay open, with no shove or extra trip. Walk through, step clear and press the door on your side again. Both should close. Repeat on the way out.
+- Stroud Premium Edition 134LSE A, Matilija LB750 and CLB30, and any bay whose hull is not in the table, should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
+- Taiyo Ship Bed 200, Stroud Stability Pro and its Va'ruun Technical Institute version, the DP Aerospace Rev8 Hab, Matilija LB500 and MT54, and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
 
-Check the development log for `UncutBayInteriorWall` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
+Check the development log for `UncutBayInteriorWall` or `UnknownBayHull` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
+
+The `PackBays` route does this live check for installed ship packs, without desktop input. `pack_ships.py` copies vanilla ships into a private plugin and swaps only their landing bay, as listed in [PackBays.json](tools/profiling/PackBays.json). At a bay that should open, the player walks through both ways with the game's own auto-move and shuts the doors behind them. At a bay with a wall, they have to arrive at the first press and stay there. Look for walls and gaps in the screenshots.
+
+Some packs have a console that moves the ramp, so `PackBays.json` names it by its local form ID. There the run also raises the ramp first, moves it while the door is open, and checks the bay with `bBayAirlock=1` in safe and unsafe air. For each bay, `result.json` says whether the ramp was up after landing and whether it stayed up after an airlock passage that began with it up. At a ladder hatch the player is put through instead of climbing. For the Immersive Landing Ramps bays, use `'-With','Immersive Landing Ramps','-Bays','ILR NG-6,ILR Hope 4'`.
+
+```powershell
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','PackBays','-SkipBuild','-With',"Matilija's Aerospace,Stroud Premium Edition" -Payload "$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -TimeoutMinutes 50 -Purpose 'Walk through the modded landing bays' -Wait
+```
+
+`-With` takes the names of MO2 mods, and full paths of folders with a pack that is not in MO2. `-Bays` limits the run to some names from the list. To add a bay, give its plugin, module, ship and how far to move it, so that its door meets the ship where the vanilla one did. The private plugin holds data of the game. Do not share it.
+
+## Measuring the cost of a landed interior
+
+Build the private probes with `pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build`. For a requested local run, use the [game queue](../OSF%20Test%20Harness/GAME_QUEUE.md) with the game closed. This route uses the disposable fixture and sends no desktop input.
+
+```powershell
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Profile','-Route','Residency','-ShipList','00055FBC','-Rounds','3','-Seconds','8','-SkipBuild' -Purpose 'Measure the Narwhal bay' -Wait
+python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
+```
+
+Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedOnly'` to the argument array. Its inner door takes the player straight aboard, so it only supports the two closed-door measurements.
+
+The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
+
+## Checking a lap and fast boarding on walk-in bays
+
+The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. The first run must cross into the ship without moving more than 10 cm backward or off the doorway centerline. A successful retry from 4 m still counts as a failed first run.
+
+Choose one ship per run with `-ShipList`. The driver and observer measure the path relative to the exterior door. The [course definitions](tools/profiling/BayCourses.json) set the lap corners and expected ship and door forms.
+
+Ship | Bay | Ship list
+---|---|---
+Marathon (default) | Taiyo Ship Bed 200 Fore | `00055FBF`
+Narwhal | Taiyo Ship Bed 200 Aft | `00055FBC`
+Warwolf | Stroud Stability Pro Port | `00055FBA`
+Vanquisher | Stroud Stability Pro Starboard | `001EAA02`
+
+With permission for desktop input, add `'-Interactive'` to the script arguments and `(Resolve-Path 'tools\profiling\MarathonInput.cs').Path` to the payload. The driver holds W, sprints with Shift and presses E when the crosshair targets the door. It releases its keys on focus loss. The background command below uses the game's auto-move at 165% speed for the approach and activates the door by script.
+
+Use the standalone `OSFRFrameProbe.dll` and adjacent build receipt from [OSF Rendering](../OSF%20Rendering/tools/character-snow/Build-FrameProbe.ps1). The probe records engine Present calls on Steam 1.16.244. The course checks the probe and the loaded mod against their build hashes.
+
+```powershell
+pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
+$probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<frame-probe-run>\OSFRFrameProbe.dll').Path
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+$list = '00055FBF'
+$courses = (Resolve-Path 'tools\profiling\BayCourses.json').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Marathon','-ShipList',$list,'-Rounds','1','-Seconds','4','-FrameProbe',$probe,'-SkipBuild' -Payload $courses,$probe,"$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json" -Purpose "Check lap and fast boarding on $list" -Wait
+python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/metrics/<new-directory>
+```
+
+Score the capture even when the runner reports success. The scorer requires a detached lap, at least 7 m/s from 12 to 4 m, an interior mounted before the door starts opening, and a direct crossing without a loading screen. It reports the peak offset for the whole sprint and the separate movement after opening starts. It flags Present gaps above 33.3 ms for review and fails gaps above 50 ms.
+
+For loading hitches, compare the logged request distance and call time with the first mounted sample. The scorer fails a request beyond 12 m. It reports the game update gap ending at that sample and the Present interval containing it. Check the full approach and crossing windows too, since a shorter mount frame can leave a stall a few frames later.
+
+To check for drift on the ramp itself, use the same keyboard setup with `-Mode Control`. This omits the mod and sprints from 16 m to the activation distance without pressing E. The control measures the approach only.
+
+## Checking landing bays as airlocks
+
+The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so the observer makes the game's own rule `ENV_CND_InBreathableAtmosphere_Any` fail while it runs.
+
+It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, before it moves and while it rises, and checks that they come off it and that the ramp stays up until they have followed, both ways. It also puts a stranger there and checks that the ramp goes back down and the door opens without it. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. It saves with `Game.RequestSave`, which runs in the game's main update like quicksaves and autosaves. Do not use the console's `save` command while the game runs on. It saves from a background worker, and 5 of 186 such saves hung or crashed the game. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
+
+```powershell
+pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+$route = (Resolve-Path 'tools\profiling\AirlockRoute.ps1','tools\profiling\BayCourses.json').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Airlock','-SkipBuild' -Payload ($route + "$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json") -Purpose 'Check the landing bay airlock' -Wait
+```
+
+Add `'-With','Suit Protocol,OSF Animation,OSF Settings 1.4.0'` to load other MO2 mods as well. With Suit Protocol the player wears a suit, and the run also checks that the helmet comes off only once the ramp is up and goes on before the ramp comes down. Look at the `ramp-up` and `in-bay` screenshots for how much room is left in the bay.
+
+The `LadderAirlock` route checks the ladder bays the same way, one after the other: Nova NG-6, Deimos 120LD Fore and Aft, and Hope 4. For fewer, add `'-Bays','Nova NG-6,Hope 4'`. Replace `AirlockRoute.ps1` and `BayCourses.json` in the payload with `LadderAirlockRoute.ps1`. The mod moves the lid of a hatch itself, so the observer goes by where the lid's pieces are. The player is put up through the open hatch and falls back down. The run does not climb the ladder, because that needs the keyboard.
+
+If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
 
 ## Checking the camera after takeoff
 
@@ -50,8 +167,8 @@ The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harne
 
 For each boarding method, submit `OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1` through `Submit-GameRun.ps1` with `-Route Takeoff -Interactive -SkipBuild -FlightPlugins <plugins directory> -Boarding <method>`. Pin the observer and both flight DLLs with `-Payload`.
 
-1. Use `-Mode Control` to fly without Seamless Spaceships.
-2. Use `-Mode Release -PackageRoot <unpacked mod directory>` for each Seamless Spaceships build to compare. Pin its DLL too.
+1. Use `-Mode Control` to fly without OSF Seamless Spaceships.
+2. Use `-Mode Release -PackageRoot <unpacked mod directory>` for each OSF Seamless Spaceships build to compare. Pin its DLL too.
 
 | Method | Starting view | Boarding action |
 | --- | --- | --- |
@@ -60,7 +177,7 @@ For each boarding method, submit `OSF Seamless Spaceships\tools\Test-ShipPerform
 | `Walk` | First person | Open the Stroud bay and walk through. |
 | `Ladder` | First person | Open the Nova hatch and climb. The observer must see a ladder traversal. |
 
-For Walk and Ladder the control uses the game's Board action at the same entrance. With Seamless Spaceships the runner can activate the open hatch again to begin climbing. After recording the player on foot inside, it moves them near the pilot seat in the same cell and activates the chair. Check the boarding pictures before comparing flights.
+For Walk and Ladder the control uses the game's Board action at the same entrance. With OSF Seamless Spaceships the runner can activate the open hatch again to begin climbing. After recording the player on foot inside, it moves them near the pilot seat in the same cell and activates the chair. Check the boarding pictures before comparing flights.
 
 The runner takes off, waits for Max-Q to finish and holds Get Up. The check uses Max-Q's debug log to verify the player piloted the ship and left the seat in the same interior. On this fixture the controls use first person (0) in the pilot seat and in orbit. Getting up restores the initial on-foot view, including third person (20). The camera stack should be empty at all three points. This route does not fly a landing.
 

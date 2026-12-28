@@ -29,6 +29,7 @@ void TestDockedShipEligibility();
 void TestShipDoorGeometryAndWalkThroughPolicy();
 void TestBayDoorCallbacks();
 void TestApproachPreMountAndHysteresis();
+void TestLandedBoardingIntent();
 void TestLandedApproachKinds();
 void TestAutosaveNpcAndVisualSnapPolicies();
 void TestLightingBlend();
@@ -45,10 +46,18 @@ void TestHatchShaft();
 void TestOpenHatch();
 void TestHatchPartsAndHulls();
 void TestHatchLidMotion();
+void TestRisingHatchLid();
 void TestHatchLidPlacement();
 void TestLadderRoutes();
 void TestLadderApproach();
 void TestLadderCamera();
+
+void TestAirlockCycle();
+void TestTakenRamp();
+void TestSafeBay();
+void TestAirlockWarning();
+void TestAirlockHatch();
+void TestBayRamps();
 
 void TestConfigParsing();
 void TestShippedIniDefaultParity();

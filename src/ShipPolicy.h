@@ -65,6 +65,7 @@ namespace OSF::Seamless
         bool landedEnabled{ true };
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
+        bool bayAirlock{ false };
         bool ladderHatchClimb{ true };
         bool ladderHatchAutoClimb{ false };
         bool ladderHatchJumpPrompt{ true };
@@ -75,9 +76,11 @@ namespace OSF::Seamless
     // The physical memory that has to be free before a ship interior is loaded ahead.
     inline constexpr std::uint64_t kPreMountMinFreeMB = 1024u;
 
-    // The player's own ship loads when they are this near its door, and unloads when they are this far from it.
-    inline constexpr float kApproachPreMountRadiusMeters = 18.0f;
-    inline constexpr float kApproachCancelRadiusMeters = 28.0f;
+    // The landed radius only selects candidates. Movement toward the entrance decides when to load.
+    inline constexpr float kLandedPreMountRadiusMeters = 12.0f;
+    inline constexpr float kLandedCancelRadiusMeters = 34.0f;  // immediate cleanup after moving far away
+    inline constexpr float kDockedHomePreMountRadiusMeters = 18.0f;
+    inline constexpr float kDockedHomeCancelRadiusMeters = 28.0f;
 
     // The same for the starstation that the player's own ship is docked to.
     inline constexpr float kDockedPartnerPreMountRadiusMeters = 45.0f;
@@ -664,10 +667,10 @@ namespace OSF::Seamless
     {
         kNotApplicable,
         kHeld,
-        kUncutInteriorWall
+        kPassAtOnce
     };
 
-    // Ordinary activation waits for HandleOpen. A solid wall needs the same immediate, closed-door
+    // Ordinary activation waits for HandleOpen. A bay that nobody can walk through needs the same immediate, closed-door
     // passage whichever callback first sees it. An existing crossing must never start a second hold.
     template <class TryHold, class ShutDoor>
     [[nodiscard]] bool PrepareDoorTransition(DoorUse use, TryHold tryHold, ShutDoor shutDoor)
@@ -676,7 +679,7 @@ namespace OSF::Seamless
             return true;
         }
         const auto hold = tryHold();
-        if (hold == BayHoldResult::kUncutInteriorWall) {
+        if (hold == BayHoldResult::kPassAtOnce) {
             shutDoor();
             return true;
         }
@@ -685,15 +688,21 @@ namespace OSF::Seamless
 
     enum class HorizontalBayHullKind : std::uint8_t
     {
-        kNone = 0,
+        // Not in the table. Many modded bays have a wall right behind the door: skip walk-through and stay instant.
+        kUnknown = 0,
         // Solid outer shell backwall only (single-sided outward, separate interior floor): suppress collision while
         // open and hide visually when viewed from the cabin side.
         kUncutOuterShell,
-        // Doorway is open in visuals and collision, but sits at a non-vanilla distance from the bay's snap seam.
-        kCustomSeamOnly,
+        // Doorway is open in visuals and collision.
+        kOpenDoorway,
         // Solid interior backwall and floor-coupled collision right behind the door: skip walk-through and stay instant.
         kUncutInteriorWall
     };
+
+    [[nodiscard]] constexpr bool CanWalkThroughBay(HorizontalBayHullKind kind) noexcept
+    {
+        return kind == HorizontalBayHullKind::kUncutOuterShell || kind == HorizontalBayHullKind::kOpenDoorway;
+    }
 
     enum class BayHullFormKind : std::uint8_t
     {
@@ -706,22 +715,33 @@ namespace OSF::Seamless
         std::string_view      plugin{};  // empty for Starfield.esm
         std::uint32_t         localFormId{ 0u };
         BayHullFormKind       formKind{ BayHullFormKind::kMovableStatic };
-        HorizontalBayHullKind kind{ HorizontalBayHullKind::kNone };
+        HorizontalBayHullKind kind{ HorizontalBayHullKind::kUnknown };
         float                 halfExtentMeters{ 0.0f };  // bay origin to snap seam along outward doorway normal
         float                 minDoorDeltaZ{ -2.5f };
         float                 maxDoorDeltaZ{ 2.5f };
     };
 
-    // Known horizontal landing bays whose outer hull, interior wall, or door-to-seam distance differs from vanilla Taiyo.
+    // Every horizontal landing bay whose doorway has been checked. Only these can be held open.
     inline constexpr auto kHorizontalBayHulls = std::to_array<HorizontalBayHullSpec>({
+        { "", 0x00224812u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },      // SMOD_Bay_Taiyo_ShipBed-200_Fore
+        { "", 0x00224808u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },      // SMOD_Bay_Taiyo_ShipBed-200_Aft
         { "", 0x001A1D8Eu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Stbd
         { "", 0x001A1D8Fu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Port
-        // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (solid outward backwall at ±8.0 m, door at ±7.2 m)
-        { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
-        { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
+        // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (the game's uncut Deimos 120LD interior is right behind the door)
+        { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        // Matilija Aerospace: Ship Bed LB500 Fore/Aft and MT54 (open like the Taiyo bay they are made from)
+        { "MatilijasAerospace.esm", 0x1C4Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
+        { "MatilijasAerospace.esm", 0x1C4Bu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
+        { "MatilijasAerospace.esm", 0x0882u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
         // Matilija Aerospace: Hangar RVB1000 & LVB1000 (open dual doors at ±11.70..11.75 m, snap seams at ±12.0 m)
-        { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
-        { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
+        { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
+        { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
+        // Va'ruun Technical Institute: Stability Pro Stbd/Port (copies of the Stroud shell with the doors in the same place)
+        { "VaruunTechnicalInstituteShipHabs.esm", 0xAA8Du, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },
+        { "VaruunTechnicalInstituteShipHabs.esm", 0xAA8Bu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },
+        // DP Aerospace: Rev8 Hab (open doorway, door at -7.4 m, snap seam at -8.0 m)
+        { "dpaerospace.esm", 0x368Au, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 8.0f },
         // Matilija Aerospace: Ship Bed LB750 & CLB30 (reuse uncut Deimos 120LD interior backwall + floor-coupled collision)
         { "MatilijasAerospace.esm", 0x20EDu, BayHullFormKind::kStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
         { "MatilijasAerospace.esm", 0x20EBu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
@@ -873,15 +893,20 @@ namespace OSF::Seamless
         return distMeters >= 0.0f && distMeters <= radiusMeters;
     }
 
+    [[nodiscard]] constexpr float ShipApproachRadius(ShipApproachPreMountKind kind) noexcept
+    {
+        if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
+            return kDockedPartnerPreMountRadiusMeters;
+        }
+        return IsLandedApproach(kind) ? kLandedPreMountRadiusMeters : kDockedHomePreMountRadiusMeters;
+    }
+
     [[nodiscard]] constexpr float EffectiveShipApproachCancelRadius(ShipApproachPreMountKind kind) noexcept
     {
         if (kind == ShipApproachPreMountKind::kDockedBoardPartner) {
             return kDockedPartnerCancelRadiusMeters;
         }
-        if (IsLandedApproach(kind)) {
-            return kBayKeepOpenRadiusMeters + 4.0f;  // further away than the bay door shuts
-        }
-        return kApproachCancelRadiusMeters;
+        return IsLandedApproach(kind) ? kLandedCancelRadiusMeters : kDockedHomeCancelRadiusMeters;
     }
 
     [[nodiscard]] constexpr ShipApproachPreMountResult EvaluateShipApproachPreMount(
@@ -907,10 +932,7 @@ namespace OSF::Seamless
             return { false, ShipApproachRejectReason::kAlreadyMounted };
         }
 
-        const float triggerRadius = (input.kind == ShipApproachPreMountKind::kDockedBoardPartner)
-                                        ? kDockedPartnerPreMountRadiusMeters
-                                        : kApproachPreMountRadiusMeters;
-        if (!IsWithinMeters(input.distMeters, triggerRadius)) {
+        if (!IsWithinMeters(input.distMeters, ShipApproachRadius(input.kind))) {
             return { false, ShipApproachRejectReason::kOutOfTriggerRadius };
         }
         if (input.destAlreadyMounted) {
@@ -1031,6 +1053,9 @@ namespace OSF::Seamless
         }
     };
 
+    // Loaded ahead, a transition takes less than 30 ms. One that takes this long says why, in release builds too.
+    inline constexpr double kSlowTransitionMs = 250.0;
+
     // What an exit does while the world outside is still loading.
     enum class ExitWaitAction : std::uint8_t
     {
@@ -1052,17 +1077,47 @@ namespace OSF::Seamless
         return waitedMs < kExitWaitForGroundMs ? ExitWaitAction::kWait : ExitWaitAction::kUseGameWait;
     }
 
-    // Both sides of a landing bay that the plugin holds open, 0 where there is none.
+    enum class BayDoorPress : std::uint8_t
+    {
+        kOtherDoor,
+        kKeepOpen,
+        kClose
+    };
+
+    // The two references trade places when the player crosses. During the move neither can be used.
     struct OpenBayDoors
     {
-        std::uint32_t ahead{ 0 };          // the open door in front of the player
-        std::uint32_t aheadFarSide{ 0 };
-        std::uint32_t behind{ 0 };         // the open door the player came out of
-        std::uint32_t behindFarSide{ 0 };
+        enum class Phase : std::uint8_t
+        {
+            kBeforeCrossing,
+            kCrossing,
+            kAfterCrossing
+        };
+
+        std::uint32_t nearDoor{ 0 };
+        std::uint32_t farDoor{ 0 };
+        Phase         phase{ Phase::kBeforeCrossing };
 
         [[nodiscard]] constexpr bool Contains(std::uint32_t doorId) const noexcept
         {
-            return doorId != 0u && (doorId == ahead || doorId == aheadFarSide || doorId == behind || doorId == behindFarSide);
+            return doorId != 0u && (doorId == nearDoor || doorId == farDoor);
+        }
+
+        [[nodiscard]] constexpr bool HeldForOthers(std::uint32_t doorId) const noexcept
+        {
+            return phase != Phase::kCrossing && Contains(doorId);
+        }
+
+        [[nodiscard]] BayDoorPress PlayerPress(std::uint32_t doorId, const DoorwayFrame& frame, Vec3 playerPos) const noexcept
+        {
+            if (!Contains(doorId)) {
+                return BayDoorPress::kOtherDoor;
+            }
+            // The far door belongs to another cell. Letting the game activate it can start a second trip.
+            if (phase == Phase::kCrossing || doorId == farDoor || !frame.valid || IsInBayDoorway(frame, playerPos)) {
+                return BayDoorPress::kKeepOpen;
+            }
+            return BayDoorPress::kClose;
         }
     };
 
@@ -1071,7 +1126,7 @@ namespace OSF::Seamless
     [[nodiscard]] constexpr bool CanOthersPassOpenBay(
         const OpenBayDoors& doors, std::uint32_t doorId, bool isActor, bool isCompanion) noexcept
     {
-        return doorId == doors.behindFarSide || (isActor && !isCompanion);
+        return (doors.phase == OpenBayDoors::Phase::kAfterCrossing && doorId == doors.farDoor) || (isActor && !isCompanion);
     }
 
     // Where someone who follows the player is.

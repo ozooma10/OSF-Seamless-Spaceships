@@ -8,7 +8,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <format>
 #include <optional>
+#include <string_view>
 #include <thread>
 
 namespace OSF::Seamless::ArrivalWaits
@@ -23,8 +25,11 @@ namespace OSF::Seamless::ArrivalWaits
             const RE::TESObjectCELL* ship{ nullptr };
             RE::TESWorldSpace*       worldSpace{ nullptr };
             RE::NiPoint3             position{};
-            Clock::duration          ownWait{};
-            std::uint32_t            gameWaits{ 0 };
+            Clock::time_point        begin{ Clock::now() };
+            std::string_view         stateAtFirst{ "unknown" };
+            Clock::duration          ownWait{};      // for the place itself
+            Clock::duration          loadingWait{};  // the game's, for everything it is loading anywhere
+            Clock::duration          pathingWait{};  // the game's, for every path search
         };
 
         [[nodiscard]] double ToMs(Clock::duration duration)
@@ -42,6 +47,55 @@ namespace OSF::Seamless::ArrivalWaits
         {
             return g_arrival->ship ? Engine::IsCellFullyLoaded(g_arrival->ship) :
                                      Engine::AreCellsAroundFullyLoaded(g_arrival->worldSpace, g_arrival->position);
+        }
+
+        [[nodiscard]] std::string_view DescribeArrivalPlace()
+        {
+            if (IsArrivalPlaceLoaded()) {
+                return "loaded";
+            }
+            return g_arrival->ship && !Engine::CellHasMountedSubScene(g_arrival->ship) ? "not loaded ahead" : "still loading";
+        }
+
+        // Adds the time until the end of the scope to one of the waits of a seamless transition.
+        class WaitTimer
+        {
+        public:
+            explicit WaitTimer(Clock::duration Arrival::* wait) :
+                m_wait(wait)
+            {}
+
+            ~WaitTimer()
+            {
+                if (g_arrival) {
+                    (*g_arrival).*m_wait += Clock::now() - m_begin;
+                }
+            }
+
+            WaitTimer(const WaitTimer&) = delete;
+            WaitTimer& operator=(const WaitTimer&) = delete;
+
+        private:
+            Clock::duration Arrival::* m_wait;
+            Clock::time_point          m_begin{ Clock::now() };
+        };
+
+        void LogWaits(const Arrival& arrival)
+        {
+            const double totalMs = ToMs(Clock::now() - arrival.begin);
+            const bool   isSlow = totalMs >= kSlowTransitionMs;
+            if (!isSlow && arrival.ownWait + arrival.loadingWait + arrival.pathingWait < 1ms) {
+                return;
+            }
+            const auto text = std::format(
+                "[Arrival] Moving the player {} took {:.0f} ms. State at first: {}. Waited {:.0f} ms for that place, {:.0f} ms for everything the game was loading and {:.0f} ms for path searches. Free memory: {} MB",
+                arrival.ship ? "inside" : "outside", totalMs, arrival.stateAtFirst, ToMs(arrival.ownWait),
+                ToMs(arrival.loadingWait), ToMs(arrival.pathingWait), Engine::QueryAvailablePhysicalMemoryMB());
+            if (isSlow) {
+                REX::WARN("{}", text);
+            } else {
+                REX::DEBUG("{}", text);
+            }
         }
 
         // Sleeps for about 1 ms. An ordinary sleep of 1 ms takes 2 ms or more.
@@ -111,21 +165,8 @@ namespace OSF::Seamless::ArrivalWaits
             return action == ExitWaitAction::kArrive;
         }
 
-        // Whether the player can arrive now, so that waiting would only be for things elsewhere.
-        template <class IsReady>
-        [[nodiscard]] bool CanLeaveOutWait(IsReady isReady)
-        {
-            if (!g_arrival) {
-                return false;
-            }
-            const bool ready = isReady();
-            if (!ready) {
-                ++g_arrival->gameWaits;
-            }
-            return ready;
-        }
-
-        // Everything the game is loading. One type per call site, so each keeps the call it replaced.
+        // Everything the game is loading. Left out when the player can arrive now, so that waiting would only be for things
+        // elsewhere. One type per call site, so each keeps the call it replaced.
         template <std::uint64_t Caller, std::ptrdiff_t Offset>
         struct LoadingWait
         {
@@ -137,10 +178,11 @@ namespace OSF::Seamless::ArrivalWaits
                 }
 #endif
                 // A ship that was not loaded ahead only starts loading after the first of these waits.
-                if (!CanLeaveOutWait([&] { return g_arrival->worldSpace ? FinishLoadingOutside(loader) : IsArrivalPlaceLoaded(); })) {
+                if (!g_arrival || !(g_arrival->worldSpace ? FinishLoadingOutside(loader) : IsArrivalPlaceLoaded())) {
 #ifdef OSF_SHIP_PROFILE
                     const Bench::Scope waitTime{ Bench::Kind::kGameWait };
 #endif
+                    const WaitTimer timer{ &Arrival::loadingWait };
                     Original(loader, priority);
                 }
             }
@@ -156,7 +198,8 @@ namespace OSF::Seamless::ArrivalWaits
 #ifdef OSF_SHIP_PROFILE
                 Bench::EndPart(Bench::Kind::kMoveToPaths);
 #endif
-                if (!CanLeaveOutWait(IsArrivalPlaceLoaded)) {
+                if (!g_arrival || !IsArrivalPlaceLoaded()) {
+                    const WaitTimer timer{ &Arrival::pathingWait };
                     Original(pathingManager);
                 }
             }
@@ -213,9 +256,8 @@ namespace OSF::Seamless::ArrivalWaits
         if (m_navMeshWait) {
             m_navMeshWait->SetBool(true);
         }
-        if (g_arrival && (g_arrival->gameWaits != 0 || g_arrival->ownWait >= 1ms)) {
-            REX::DEBUG("[Arrival] The destination was still loading: waited {:.0f} ms for it, and for everything in {} of the game's waits",
-                ToMs(g_arrival->ownWait), g_arrival->gameWaits);
+        if (g_arrival) {
+            LogWaits(*g_arrival);
         }
         g_arrival.reset();
     }
@@ -224,6 +266,7 @@ namespace OSF::Seamless::ArrivalWaits
     {
         if (g_arrival) {
             g_arrival->ship = ship;
+            g_arrival->stateAtFirst = DescribeArrivalPlace();
             g_boardedShip = ship;
         }
     }
@@ -233,6 +276,7 @@ namespace OSF::Seamless::ArrivalWaits
         if (g_arrival) {
             g_arrival->worldSpace = worldSpace;
             g_arrival->position = position;
+            g_arrival->stateAtFirst = DescribeArrivalPlace();
         }
     }
 

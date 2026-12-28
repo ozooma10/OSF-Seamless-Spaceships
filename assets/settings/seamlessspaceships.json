@@ -24,6 +24,15 @@
         "disabledHint": "Turn on the mod first."
       },
       {
+        "key": "bayAirlock",
+        "type": "bool",
+        "label": "Use landing bays as airlocks",
+        "hint": "Where the air is unsafe, the ramp rises before the bay door or ladder hatch opens. Does nothing where you go straight through.",
+        "default": false,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on the mod first."
+      },
+      {
         "key": "ladderClimb",
         "type": "bool",
         "label": "Open ladder hatches",

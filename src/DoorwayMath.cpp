@@ -76,8 +76,7 @@ namespace OSF::Seamless
 
         [[nodiscard]] Vec2 ThinAxisOf(const DoorEndpoint& door) noexcept
         {
-            const Vec2 localY = YawToForward2D(door.rot.z);
-            return door.archetype.thinAxis == DoorThinAxis::kLocalX ? RightOf(localY) : localY;
+            return DoorThinAxis2D(door.archetype.thinAxis, door.rot.z);
         }
 
         [[nodiscard]] Vec3 OffsetAlongThinAxis(const DoorEndpoint& door, float offset) noexcept
@@ -154,6 +153,12 @@ namespace OSF::Seamless
     Vec2 YawToForward2D(float yawRad) noexcept
     {
         return Vec2{ std::sin(yawRad), std::cos(yawRad) };
+    }
+
+    Vec2 DoorThinAxis2D(DoorThinAxis axis, float yawRad) noexcept
+    {
+        const Vec2 localY = YawToForward2D(yawRad);
+        return axis == DoorThinAxis::kLocalX ? RightOf(localY) : localY;
     }
 
     float Forward2DToYaw(Vec2 forward) noexcept
@@ -371,7 +376,8 @@ namespace OSF::Seamless
         const DoorwayFrame&      frame,
         Vec3                     playerPos,
         DoorOpenState            openState,
-        bool                     destinationReady) noexcept
+        bool                     destinationReady,
+        BaySide                  side) noexcept
     {
         WalkThroughStepResult res{};
         res.sample = SamplePlayerAtDoorA(frame, playerPos);
@@ -386,7 +392,7 @@ namespace OSF::Seamless
             res.reason = WalkThroughCancelReason::kDestinationNotReady;
             return res;
         }
-        if (res.sample.dist3D > kBayKeepOpenRadiusMeters) {
+        if (res.sample.dist3D >= BayCloseDistance(side)) {
             res.action = WalkThroughAction::kCancelAndCloseDoor;
             res.reason = WalkThroughCancelReason::kPlayerWalkedAway;
             return res;
@@ -397,7 +403,10 @@ namespace OSF::Seamless
             return res;
         }
 
-        res.action = WalkThroughAction::kWait;
+        if (side == BaySide::kExterior && openState == DoorOpenState::kOpening && frame.atSeam &&
+            IsInOpening(res.sample, ShutDoorClearanceMeters(frame.atSeam))) {
+            res.action = WalkThroughAction::kClearSwing;
+        }
         return res;
     }
 
@@ -422,15 +431,17 @@ namespace OSF::Seamless
         return AtLeastPastDoorB(frame, arrival, ShutDoorClearanceMeters(frame.atSeam));
     }
 
+    bool IsInBayDoorway(const DoorwayFrame& frame, Vec3 playerPos) noexcept
+    {
+        return frame.valid && IsFiniteVec3(playerPos) &&
+               IsInOpening(SamplePlayerAtDoorA(frame, playerPos), ShutDoorClearanceMeters(frame.atSeam));
+    }
+
     std::optional<Vec3> StepOutOfDoorway(
         const DoorwayFrame& frame,
         Vec3                playerPos) noexcept
     {
-        if (!frame.valid || !IsFiniteVec3(playerPos)) {
-            return std::nullopt;
-        }
-        const auto sample = SamplePlayerAtDoorA(frame, playerPos);
-        if (!IsInOpening(sample, ShutDoorClearanceMeters(frame.atSeam))) {
+        if (!IsInBayDoorway(frame, playerPos)) {
             return std::nullopt;
         }
         return MoveClearOfShutDoor(FlipDoorwayFrame(frame), playerPos);
@@ -464,7 +475,8 @@ namespace OSF::Seamless
     bool ShouldAutoCloseArrivalDoor(
         Vec3                     doorBPos,
         Vec3                     playerPos,
-        double                   elapsedMs) noexcept
+        double                   elapsedMs,
+        BaySide                  side) noexcept
     {
         if (!std::isfinite(elapsedMs) || !IsFiniteVec3(doorBPos) || !IsFiniteVec3(playerPos)) {
             return false;
@@ -476,7 +488,7 @@ namespace OSF::Seamless
         const float dx = playerPos.x - doorBPos.x;
         const float dy = playerPos.y - doorBPos.y;
         const float dz = playerPos.z - doorBPos.z;
-        return std::hypot(dx, dy, dz) >= kBayKeepOpenRadiusMeters;
+        return std::hypot(dx, dy, dz) >= BayCloseDistance(side);
     }
 
     DoorwayCameraTransform TransformPointAcrossDoorway(const DoorwayFrame& frame, Vec3 pointA) noexcept

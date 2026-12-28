@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BayAirlockPolicy.h"
 #include "DoorwayMath.h"
 #include "HatchLid.h"
 #include "HatchMath.h"
@@ -65,6 +66,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t MainUpdate = 99406;                          // RVA 0x1888410
         inline constexpr std::uint64_t MovePlayerToInteriorCell = 102642;           // RVA 0x1A25420
         inline constexpr std::uint64_t PlaceFollowersBehind = 100875;               // RVA 0x191C960
+        inline constexpr std::uint64_t NavObstacles_Update = 39699;                 // RVA 0x3BF2F0
         inline constexpr std::uint64_t TES_UpdateCellQueue = 46021;                 // RVA 0x5774B0
         inline constexpr std::uint64_t SwitchExteriorGrid = 46038;                  // RVA 0x57B7F0
         inline constexpr std::uint64_t AttachFinishedLoads = 127113;                // RVA 0x24259F0 (within the time one frame has for it)
@@ -88,6 +90,10 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t AudioPlayParamsFreeVec = 37286;              // RVA 0x31A780
         inline constexpr std::uint64_t BSFixedStringRelease = 139340;               // RVA 0x28CAEA0
 
+        // The bay as an airlock
+        inline constexpr std::uint64_t RefSetOpenState = 47129;                     // RVA 0x5CC6A0
+        inline constexpr std::uint64_t ConditionIsTrue = 71422;                     // RVA 0xE466F0
+
         // Collision of doors and bay hulls
         inline constexpr std::uint64_t ExtraDataListGetHavokWorld = 44831;          // RVA 0x005105C0
         inline constexpr std::uint64_t ExteriorHavokWorldPtrPtr = 938080;           // RVA 0x061DF6E8
@@ -105,6 +111,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t NiObjectClone = 147157;                      // RVA 0x2BD0010
         inline constexpr std::uint64_t Player_UpdateCrosshairPick = 102684;         // RVA 0x1A34F30
         inline constexpr std::uint64_t Prompt_PlaceOnScreen = 86172;                // RVA 0x1468DB0
+        inline constexpr std::uint64_t Prompt_GetChangeEventSource = 86098;         // RVA 0x1462930
 
         // The game's own ladder climbs, which it calls traversals
         inline constexpr std::uint64_t TraversalManagerPtr = 937620;                // RVA 0x5FD9C80
@@ -120,9 +127,14 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t PathingResolveLocation = 133634;             // RVA 0x2675230
         inline constexpr std::uint64_t PathingDestroyLocation = 133599;             // RVA 0x2671980
         inline constexpr std::uint64_t NavMeshInfoMapsPtr = 937521;                 // RVA 0x5FD8180 (+0x78)
+        inline constexpr std::uint64_t Player_ActivateRef = 102689;                 // RVA 0x1A368A0
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
+        inline constexpr std::uint64_t Actor_SetRestrained = 100871;                // RVA 0x191C2F0
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
+        inline constexpr std::uint64_t Ref_DisableUserEvents = 63646;               // RVA 0xB6E030
+        inline constexpr std::uint64_t Ref_ReleaseUserEvents = 63647;               // RVA 0xB6E400
+        inline constexpr std::uint64_t HUD_ShowClimbingLadder = 91179;              // RVA 0x15CA320
         inline constexpr std::uint64_t ThirdPersonPlaceCamera = 113493;             // RVA 0x1E964B0
 
         // Landed & docked spaceship helpers and sub-scene attach/detach
@@ -154,6 +166,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::size_t    kDoorHandleOpenVtableSlot = 3;              // ID 411721 slot 3 -> ID 61401 (DoorHandleOpen)
         inline constexpr std::size_t    kDoorActivateVtableSlot = 84;               // ID 411733 slot 84 -> ID 61390 (DoorActivate)
         inline constexpr std::ptrdiff_t kDoorActivateSetOpenStateCall = 0x0746;     // ID 61390 + 0x0746 -> ID 47130 (DoorSetOpenState)
+        inline constexpr std::ptrdiff_t kPlayerActivateRefLockCall = 0x07F5;        // ID 102689 + 0x07F5 -> ID 63646 (Ref_DisableUserEvents)
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::size_t    kFadeNodeUpdateVtableSlot = 73;             // ID 472039 slot 73 -> ID 126944 (FadeNode_Update)
@@ -162,6 +175,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
         inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;    // ID 471419 slot 78 -> ID 125855 (BhkCharProxyGetLinearVelocity)
         inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;    // ID 471419 slot 79 -> ID 125854 (BhkCharProxySetLinearVelocity)
+        inline constexpr std::uintptr_t kBhkCharCtrlFallStartZ = 0x348;             // field; written at ID 126402 + 0x0655, read for fall damage at ID 101218 + 0x0572
 
         inline constexpr std::ptrdiff_t kDoorTeleportSwapCall = 0x11B4;             // ID 61403 + 0x11B4 -> ID 102937 (SwapTeleportRequest)
         inline constexpr std::ptrdiff_t kMainUpdateWaitPumpCall = 0x030F;           // ID 99406 + 0x030F -> ID 99489 (MainWaitPumpMessages)
@@ -174,6 +188,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kPosPlayerEndLoadingCall = 0x2ED5;          // ID 102632 + 0x2ED5 -> ID 46056 (EndLoadingScreen)
         inline constexpr std::ptrdiff_t kMoveIntSetAimPitchCall = 0x0676;           // ID 102642 + 0x0676 -> ID 101069 (Actor_SetAimPitch)
         inline constexpr std::ptrdiff_t kMoveIntSwitchCellCall = 0x124C;            // ID 102642 + 0x124C -> ID 46037 (SwitchInteriorCell)
+        inline constexpr std::ptrdiff_t kNavObstaclesAddCall = 0x01D9;              // ID 39699 + 0x01D9 -> ID 39708 (NavObstacles_Add)
         inline constexpr std::ptrdiff_t kCellQueueFinishAllCall = 0x01E2;           // ID 46021 + 0x01E2 -> ID 48998 (CellAttachDetachQueue_Step)
         inline constexpr std::ptrdiff_t kSwitchExtLoadingWaitCall1 = 0x060D;        // ID 46038 + 0x060D -> ID 127112 (SyncStreamingFlush)
         inline constexpr std::ptrdiff_t kSwitchExtLoadingWaitCall2 = 0x064F;        // ID 46038 + 0x064F -> ID 127112 (SyncStreamingFlush)
@@ -310,6 +325,15 @@ namespace OSF::Seamless::Engine
     };
     static_assert(offsetof(DoorPromptView, doorHandle) == 0x48);
 
+    // From a part of the prompt that has something else to show. The HUD's only sink (ID 86152) compares the pointer with the
+    // part it shows now, without a look at what is there, and marks the prompt to be filled in again.
+    struct PromptChangeEvent
+    {
+        const DoorPromptView* listener;       // 00
+        bool                  isOtherTarget;  // 08, picks the part anew as well
+    };
+    static_assert(sizeof(PromptChangeEvent) == 0x10);
+
     struct DoorInfo
     {
         RE::TESObjectREFR*    doorRef{ nullptr };
@@ -341,7 +365,7 @@ namespace OSF::Seamless::Engine
         DoorwayFrame          frame{};
         std::uint32_t         linkedDoorFormId{ 0 };
         std::uint32_t         uncutOuterHullFormId{ 0 };
-        HorizontalBayHullKind bayHullKind{ HorizontalBayHullKind::kNone };
+        HorizontalBayHullKind bayHullKind{ HorizontalBayHullKind::kUnknown };
     };
 
     // The two hatches of a landing bay's ladder
@@ -446,6 +470,8 @@ namespace OSF::Seamless::Engine
     void                       WriteGlobalLoadingMenuSpinnerOnly(std::uint8_t value) noexcept;
     [[nodiscard]] std::uint8_t ReadGlobalAllowDeferredHavokAdd() noexcept;
     void                       WriteGlobalAllowDeferredHavokAdd(std::uint8_t value) noexcept;
+    // The game sets this wait when the player uses a door that leads elsewhere, and does not save until it is over.
+    void                       EndDoorUseWait(RE::TESObjectREFR& player) noexcept;
     [[nodiscard]] bool         ClearPlayerPendingTravelAutosaveBit(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool         IsSaveLoadManagerAutosavePending() noexcept;
     [[nodiscard]] bool         ClearSaveLoadManagerPendingAutosave() noexcept;
@@ -480,6 +506,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
     // Whether the game turns away whoever uses the door: it is locked, on either side, or a quest has blocked it.
     [[nodiscard]] bool                             IsDoorBarred(const RE::TESObjectREFR& door);
+    // Has the HUD fill in the buttons at a door again. Without effect once it shows something else. The listener may be gone.
+    void RefreshDoorPrompt(const DoorPromptView* listener);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;
@@ -517,6 +545,50 @@ namespace OSF::Seamless::Engine
         RE::TESWorldSpace* ws,
         RE::TESObjectCELL* extraExtCell = nullptr);
 
+    [[nodiscard]] inline bool IsCompanion(const RE::Actor& actor)
+    {
+        return actor.boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+    }
+
+    // The bay as an airlock (EngineAirlockHelpers.cpp)
+    struct BayRamp
+    {
+        std::uint32_t refFormId{ 0 };
+        BayRampSpec   spec{};
+        Vec3          doorPos{};  // of the outside door
+        Vec3          rampPos{};
+    };
+    // Everyone alive except the player
+    struct BayVisitors
+    {
+        struct Visitor
+        {
+            std::uint32_t formId;
+            Vec3          pos;
+        };
+
+        std::vector<Visitor> onRamp;  // or below it, or right at its foot
+        std::vector<Visitor> inBay;
+    };
+    [[nodiscard]] std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
+    [[nodiscard]] BayVisitors            FindBayVisitors(const BayRamp& ramp);
+    // As when the activator uses the door or a script opens it, with sound, events and pathing. It needs an animation graph.
+    void                                 SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator = nullptr);
+    // Without the way there. The state follows with the next update of the ramp's animation.
+    void                                 SetRampAtOnce(RE::TESObjectREFR& ramp, bool open);
+    // What makes the game show the spacesuit, except that it does not ask whether that place is sealed.
+    [[nodiscard]] bool                   IsAirUnsafeAt(RE::TESObjectREFR& outdoorRef);
+    // The game keeps everyone who is inside an airlock in an alias of a quest, which gives them a keyword. That makes the
+    // air around them safe. A script does it, so it takes a few frames.
+    [[nodiscard]] bool                   IsInsideAirlock(RE::Actor& actor);
+    void                                 SetInsideAirlock(RE::Actor& actor, bool isInside);
+    // Someone restrained stands still, but still breathes and looks around. Saves keep it.
+    [[nodiscard]] bool                   IsRestrained(const RE::Actor& actor);
+    void                                 SetRestrained(RE::Actor& actor, bool isRestrained);
+    // The player and their companions, as far as they count as inside an airlock while they are at a landing bay or aboard the
+    // player's ship.
+    [[nodiscard]] std::vector<std::uint32_t> FindLeftInsideAirlock(RE::PlayerCharacter& player);
+
     // Ladder hatches (EngineHatchHelpers.cpp). A collision without a name is that of the model's root. All of these are for
     // the game thread and return false when the ref has no 3D, or no such part.
     [[nodiscard]] std::optional<HatchPair>     InspectHatchPair(const DoorInfo& hatch, const RE::TESObjectREFR& ship);
@@ -538,12 +610,15 @@ namespace OSF::Seamless::Engine
     void               RemoveHatchParts(RE::TESObjectREFR* insideHatch);
 
     // The player's walking speed and place (EnginePlayerHelpers.cpp)
-    [[nodiscard]] std::optional<Vec3> GetActorVelocity(const RE::Actor& actor) noexcept;
-    [[nodiscard]] bool                SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
+    [[nodiscard]] std::optional<Vec3>  GetActorVelocity(const RE::Actor& actor) noexcept;
+    [[nodiscard]] bool                 SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
+    // The height that somebody in the air fell from, which the game takes the damage of a landing from. Nothing when it has none.
+    [[nodiscard]] std::optional<float> GetFallStartZ(const RE::Actor& actor) noexcept;
+    void                               SetFallStartZ(RE::Actor& actor, float z) noexcept;
     // Moves the body along and stops the player where they are put.
-    [[nodiscard]] bool                SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept;
+    [[nodiscard]] bool                 SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept;
     // The key that keeps the player walking the way they look.
-    void                              SetPlayerAutoMove(bool isOn) noexcept;
+    void                               SetPlayerAutoMove(bool isOn) noexcept;
 
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
     [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
