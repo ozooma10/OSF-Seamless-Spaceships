@@ -67,7 +67,7 @@ namespace
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     // This also puts in the hooks. Each one is a static that has registered itself by now.
-    SFSE::Init(sfse, { .logLevel = kLogLevel, .trampoline = true });
+    SFSE::Init(sfse, { .logLevel = kLogLevel, .logName = "Seamless Spaceships", .trampoline = true });
 #ifdef OSF_SHIP_PROFILE
     if (!Bench::Start(L"ShipProfile")) {
         REX::ERROR("[Bench] Cannot create timing buffer");

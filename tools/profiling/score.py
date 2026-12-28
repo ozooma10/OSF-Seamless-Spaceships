@@ -19,6 +19,7 @@ KINDS = ("tick frame walk arrival scene approach landed_scan docked_scan hull op
 BAY_STATES = {"openBay": 1, "closed": 2, "detached": 3}
 STEADY = {"idle", "near", "far", "interior", "hold", "arrival", "docked", *BAY_STATES}
 MOD = "OSF Seamless Spaceships"
+LOG = "Seamless Spaceships.log"
 EVENT = struct.Struct("<qII")
 COMPLETE = re.compile(
     r"Transition #(\d+) COMPLETE landedExit=(\w+) totalMs=([\d.]+) moveIntMs=([\d.]+) "
@@ -334,7 +335,7 @@ def score_course(path, bench, events):
         problems.append("Straight run strayed over 10 cm from the doorway centerline")
     if pushback > 0.10:
         problems.append("Straight run moved backward over 10 cm")
-    log = (path / "logs" / (MOD+".log")).read_text(encoding="utf-8-sig")
+    log = (path / "logs" / LOG).read_text(encoding="utf-8-sig")
     moves = transitions(log)
     if (recovery or board)[-1][3] == 7:
         require(len(moves) == 1 and not moves[0]["exit"] and "Bay CROSSED dir=BoardDoor atSeam=true" in log,
@@ -479,7 +480,7 @@ def score(path):
                     f"Poor OnFrame coverage in {key}")
         rows[key] = m
 
-    log = (path / "logs" / (plugin+".log")).read_text(encoding="utf-8-sig") if plugin else ""
+    log = (path / "logs" / (LOG if plugin == MOD else plugin+".log")).read_text(encoding="utf-8-sig") if plugin else ""
     if plugin:
         require("[Hook] Installed" in log and "[Config] Loaded" in log and "Registered BSService" in log,
                 "Missing hook, configuration or frame-pump evidence")

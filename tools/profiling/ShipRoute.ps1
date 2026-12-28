@@ -66,7 +66,7 @@ function Get-ShipMarker {
 }
 
 function Wait-ShipLog([string]$Pattern,[int]$Occurrence = 1) {
-    $name = if ($Mode -eq 'Profile') { 'ShipProfile' } else { $modName }
+    $name = if ($Mode -eq 'Profile') { 'ShipProfile' } else { $modLog }
     $path = Join-Path $Run.logs "$name.log"
     $line = Wait-Observed "Ship event $Pattern" {
         if (!(Test-Path -LiteralPath $path) -or (Get-Item $path).LastWriteTimeUtc -lt [DateTime]::Parse($Run.startedAt).ToUniversalTime()) { return }
@@ -140,7 +140,7 @@ function Invoke-ShipClimb([bool]$Up,[int]$Round) {
     $direction = if ($Up) { 'up' } else { 'down' }
     $key = if ($Up) { 0x57 } else { 0x53 }
     $side = if ($Up) { 'inside' } else { 'outside' }
-    $log = Join-Path $Run.logs "$(if ($Mode -eq 'Profile') { 'ShipProfile' } else { $modName }).log"
+    $log = Join-Path $Run.logs "$(if ($Mode -eq 'Profile') { 'ShipProfile' } else { $modLog }).log"
     $number = 2*$Round - [int]$Up
     Send-ShipCommand "$door.activate player 1"
     $null = Wait-ShipLog "\[Ladder\] Climbing $direction at hatch" $Round

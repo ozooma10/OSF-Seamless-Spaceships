@@ -22,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $project 'build\windows\x64\releasedbg'
 $modName = 'OSF Seamless Spaceships'
+$modLog = 'Seamless Spaceships'
 if (!$ShipList) {
     $ShipList = switch ($Route) {
         Bay { '00055FBF' }

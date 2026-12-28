@@ -10,7 +10,7 @@ If you reach a walk-in bay while the door is swinging toward you, the mod hides 
 
 Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
 
-Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both.
+Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.
 
 ## Landing bays as airlocks
 
@@ -108,7 +108,7 @@ It boards, leaves and changes its mind at the door. Then it puts Sarah on the ra
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build
 $bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
 $route = (Resolve-Path 'tools\profiling\AirlockRoute.ps1','tools\profiling\BayCourses.json').Path
-& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Airlock','-SkipBuild' -Payload ($route + "$bin\ShipObserver.dll","$bin\Seamless Spaceships.dll","$bin\benchmark.json") -Purpose 'Check the landing bay airlock' -Wait
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1' -ScriptArgs '-Mode','Release','-Route','Airlock','-SkipBuild' -Payload ($route + "$bin\ShipObserver.dll","$bin\OSF Seamless Spaceships.dll","$bin\benchmark.json") -Purpose 'Check the landing bay airlock' -Wait
 ```
 
 Add `'-With','Suit Protocol,OSF Animation,OSF Settings 1.4.0'` to load other MO2 mods as well. With Suit Protocol the player wears a suit, and the run also checks that the helmet comes off only once the ramp is up and goes on before the ramp comes down. Look at the `ramp-up` and `in-bay` screenshots for how much room is left in the bay.
@@ -121,8 +121,8 @@ The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harne
 
 For each boarding method, submit `OSF Seamless Spaceships\tools\Test-ShipPerformance.ps1` through `Submit-GameRun.ps1` with `-Route Takeoff -Interactive -SkipBuild -FlightPlugins <plugins directory> -Boarding <method>`. Pin the observer and both flight DLLs with `-Payload`.
 
-1. Use `-Mode Control` to fly without Seamless Spaceships.
-2. Use `-Mode Release -PackageRoot <unpacked mod directory>` for each Seamless Spaceships build to compare. Pin its DLL too.
+1. Use `-Mode Control` to fly without OSF Seamless Spaceships.
+2. Use `-Mode Release -PackageRoot <unpacked mod directory>` for each OSF Seamless Spaceships build to compare. Pin its DLL too.
 
 | Method | Starting view | Boarding action |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ For each boarding method, submit `OSF Seamless Spaceships\tools\Test-ShipPerform
 | `Walk` | First person | Open the Stroud bay and walk through. |
 | `Ladder` | First person | Open the Nova hatch and climb. The observer must see a ladder traversal. |
 
-For Walk and Ladder the control uses the game's Board action at the same entrance. With Seamless Spaceships the runner can activate the open hatch again to begin climbing. After recording the player on foot inside, it moves them near the pilot seat in the same cell and activates the chair. Check the boarding pictures before comparing flights.
+For Walk and Ladder the control uses the game's Board action at the same entrance. With OSF Seamless Spaceships the runner can activate the open hatch again to begin climbing. After recording the player on foot inside, it moves them near the pilot seat in the same cell and activates the chair. Check the boarding pictures before comparing flights.
 
 The runner takes off, waits for Max-Q to finish and holds Get Up. The check uses Max-Q's debug log to verify the player piloted the ship and left the seat in the same interior. On this fixture the controls use first person (0) in the pilot seat and in orbit. Getting up restores the initial on-foot view, including third person (20). The camera stack should be empty at all three points. This route does not fly a landing.
 

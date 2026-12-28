@@ -16,7 +16,7 @@ class Scoring(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name)
-        self.log = self.path / "logs" / (score.MOD + ".log")
+        self.log = self.path / "logs" / score.LOG
         self.log.parent.mkdir()
         self.ini = self.path / (score.MOD + ".ini")
         self.ini.write_bytes(b"default")

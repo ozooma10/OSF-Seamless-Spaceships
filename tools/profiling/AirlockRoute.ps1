@@ -36,9 +36,9 @@ function Wait-AirlockAtRest([string]$What) {
 }
 
 # A mod's log from here on
-function Get-AirlockLogMark([string]$Log = $modName) { (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$Log.log")).Length }
+function Get-AirlockLogMark([string]$Log = $modLog) { (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$Log.log")).Length }
 
-function Wait-AirlockLog([int]$Mark,[string]$Pattern,[string]$Log = $modName) {
+function Wait-AirlockLog([int]$Mark,[string]$Pattern,[string]$Log = $modLog) {
     $path = Join-Path $Run.logs "$Log.log"
     $text = Wait-Observed "Log $Pattern" { (Get-Content -Raw -LiteralPath $path).Substring($Mark) } { param($t) $t -match $Pattern } 15
     [regex]::Match($text,$Pattern)
