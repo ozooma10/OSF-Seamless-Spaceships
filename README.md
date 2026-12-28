@@ -16,6 +16,21 @@ python tools/audit-hygiene.py
 
 If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
 
+## Comparing ship performance
+
+`pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build` builds the observer, the instrumented plugin and the normal development DLL in private staging. For each revision, copy the three DLLs and `benchmark.json` from `build/windows/x64/releasedbg` into a separate directory with its `assets` folder. Use the same observer, settings and models on both sides. Record their actual SHA-256 hashes in the two manifests. For the single-activation Ladder route, set `bLadderHatchAutoClimb=1` in both test INIs before hashing.
+
+For the shipping comparison, replace the normal DLL in each private directory with the verified release DLL, update its hash in `hashes` and set `"target": "release"` in `benchmark.json`. Use this DLL only for `-Mode Release -Route Hatch`. The runner disables climbing for this route. The shipping log records transfers and loading screens. Only the external observer measures recovery because the shipping DLL omits the debug settling and approach records.
+
+With permission for live tests, submit `tools/Test-ShipPerformance.ps1` through the game queue with `-SkipBuild -PinnedBuild <directory>` and pin the files with `-Payload`. Use `-Mode Profile -Route Bay -Rounds 1` for the walk-through and `-Mode Profile -Route Ladder -Interactive` for climbing. Ladder requires permission for foreground input. Use identical rounds and durations for each pair.
+
+Score the resulting captures in fresh directories. Inspect review flags even when the exit code is zero. Tick gaps measure game-thread queue cadence and can include missed callbacks. They do not measure displayed FPS.
+
+```powershell
+python tools/profiling/score.py <baseline-capture> --out artifacts/before
+python tools/profiling/score.py <candidate-capture> --baseline artifacts/before/metrics.json --out artifacts/after
+```
+
 ## Checking horizontal landing bays
 
 Run `xmake test --output-on-failure` without the game. `TestBayDoorCallbacks` checks both ways the game opens a door. `TestBayHullSearch` limits each lookup to one visit per distinct exterior door, ship and persistent cell, including repeated misses. Only references within 15 m of the door need a base form lookup. `TestCrossingAtSeam` checks boarding and leaving a rotated ship with simulated plugin IDs.

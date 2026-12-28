@@ -79,7 +79,8 @@ def details(run, previous):
     b = run["bench"]
     directions = ("station", "return") if b["route"] == "Dock" else ("board", "exit")
     flag = " <strong>Failed</strong>" if run["problems"] else (" · Review" if run["review"] else "")
-    out = [f'<details><summary><div>{escape(b["mode"])}{flag}<br><small>{timestamp(run)}'
+    mode = "Packaged" if score.packaged_hatch(b) else b["mode"]
+    out = [f'<details><summary><div>{escape(mode)}{flag}<br><small>{timestamp(run)}'
            f' · {escape(b["build"]["revision"][:7])}</small></div>',
            *(peak(run, direction) for direction in directions), "</summary><section>"]
     if run["problems"]:
@@ -109,7 +110,8 @@ def details(run, previous):
     if run["moves"]:
         out.append("<h3>Transfer and recovery in ms</h3>")
         out.append(table(["Direction", "Total", "Interior move", "Exterior move", "Worst settling", "Load or fade"],
-                         [(m["direction"], m["totalMs"], m["insideMs"], m["outsideMs"], m["settleMs"],
+                         [(m["direction"], m["totalMs"], m["insideMs"], m["outsideMs"],
+                           m["settleMs"] if m["settleMs"] is not None else "—",
                            "Yes" if m["loading"] else "No") for m in run["moves"]]))
     out.append("<h3>Game-thread intervals in ms and process costs</h3>")
     out.append(table(["Window", "N", "Median", "p95", "p99", "Max", ">50", "Cores", "Private MiB", "Resident MiB"],
@@ -132,6 +134,7 @@ def history(runs):
 <p>Each bar shows the median of the longest game-thread intervals in each action window.
 Bars stop at 50 ms. The maximum includes four seconds of recovery. Lower is better.</p>
 <p>Control runs omit the mod. Release uses the normal DLL. Profile adds private timers.
+Packaged uses the shipping DLL, which omits settling diagnostics.
 Intervals can include missed callbacks and do not measure displayed FPS.</p>
 <p>Expand a run for transfer times, process costs and changes from the earliest compatible record.
 Compare within a matching mode, workload and environment. Timed scopes overlap.</p>"""]

@@ -150,12 +150,42 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "settling"):
             score.score(self.path)
 
+    def test_packaged_hatch(self):
+        normal = score.score(self.path)
+        log = "[Config] Loaded ladderClimb=false\n[Hook] Installed\n" + "\n".join(
+            line for line in self.log.read_text().splitlines() if " COMPLETE " in line)
+        self.log.write_text(log)
+        with self.assertRaisesRegex(ValueError, "frame-pump"):
+            score.score(self.path)
+        self.bench["build"]["target"] = "release"
+        self.json_file("result.json", dict(outcome="passed", message="", temporaryCleanup=dict(status="removed"),
+                                           bench=self.bench))
+        run = score.score(self.path)
+        self.assertEqual(run["timing"]["exit.totalMs"]["p50"], 20)
+        self.assertIsNone(run["moves"][0]["settleMs"])
+        self.assertNotIn("board.settleMs", run["timing"])
+        self.assertIn("omits", score.report(run))
+        with self.assertRaisesRegex(ValueError, "release target"):
+            score.comparison(run, normal)
+        self.log.write_text(log.replace("totalMs=20.00", "totalMs=105.00"))
+        self.assertEqual(score.score(self.path)["problems"], ["Over 100 ms on #2"])
+        self.log.write_text(log.replace("#2 COMPLETE", "#3 COMPLETE"))
+        with self.assertRaisesRegex(ValueError, "completion"):
+            score.score(self.path)
+
     def test_comparison(self):
         old, new = score.score(self.path), score.score(self.path)
+        new["bench"]["loaded"]["ShipObserver"] = "other"
+        with self.assertRaisesRegex(ValueError, "ShipObserver"):
+            score.comparison(new, old)
+        new = score.score(self.path)
         new["windows"]["far.0"]["tickMs"]["p95"] = 12
-        delta = score.comparison(new, old)["far.0.tickP95Ms"]
+        new["comparison"] = score.comparison(new, old)
+        new["baseline"] = old["id"]
+        delta = new["comparison"]["far.0.tickP95Ms"]
         self.assertEqual(delta["percent"], 20)
         self.assertTrue(delta["review"])
+        self.assertIn("Review far.0.tickP95Ms", score.report(new))
         new["bench"]["cpu"] = "other"
         with self.assertRaisesRegex(ValueError, "cpu"):
             score.comparison(new, old)

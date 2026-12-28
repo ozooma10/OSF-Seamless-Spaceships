@@ -63,14 +63,23 @@ def verify_workload(path, bench):
             bench["scenario"] = hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def transitions(log):
+def transitions(log, *, packaged=False):
     moves = COMPLETE.findall(log)
     settled = SETTLED.findall(log)
-    require([m[0] for m in moves] == [m[0] for m in settled] == [str(n+1) for n in range(len(moves))],
-            "Missing, duplicate or unordered completion/settling records")
+    ids = [str(n+1) for n in range(len(moves))]
+    require([m[0] for m in moves] == ids, "Missing, duplicate or unordered completion records")
+    # The shipping DLL writes COMPLETE at Info. SETTLED and the approach details are Debug.
+    require([m[0] for m in settled] == ([] if packaged else ids), "Unexpected or missing settling records")
     return [dict(id=int(n), exit=exit_flag == "true", totalMs=float(total), insideMs=float(inside),
-                 outsideMs=float(outside), settleMs=float(frame), loading=menu != "false" or fade != "false")
-            for (n, exit_flag, total, inside, outside, menu, fade), (_, frame) in zip(moves, settled)]
+                 outsideMs=float(outside), settleMs=None if packaged else float(settled[i][1]),
+                 loading=menu != "false" or fade != "false")
+            for i, (n, exit_flag, total, inside, outside, menu, fade) in enumerate(moves)]
+
+
+def packaged_hatch(bench):
+    # An explicit pinned target distinguishes the shipping DLL from the normal
+    # debug-logging DLL, which also runs under -Mode Release.
+    return bench["mode"] == "Release" and bench["build"].get("target") == "release"
 
 
 def verify_input(events, bench):
@@ -174,6 +183,8 @@ def score(path):
     require(result["temporaryCleanup"]["status"] == "removed", "Unconfirmed cleanup")
     bench = result["bench"]
     mode, route = bench["mode"], bench["route"]
+    packaged = packaged_hatch(bench)
+    require(not packaged or route == "Hatch", "Only the direct Hatch route supports the packaged target")
     require(bench["schema"] == 2 and bench["runtime"] == "1.16.244.0", "Unsupported schema or runtime")
     verify_workload(path, bench)
     require(bench["session"] == read_json("session.json")["pid"], "Session identity mismatch")
@@ -229,9 +240,12 @@ def score(path):
 
     log = (path / "logs" / (plugin+".log")).read_text(encoding="utf-8-sig") if plugin else ""
     if plugin:
-        require("[Hook] Installed" in log and "[Config] Loaded" in log and "Registered BSService" in log,
-                "Missing hook, configuration or frame-pump evidence")
-        if route != "Dock":
+        require("[Hook] Installed" in log and "[Config] Loaded" in log, "Missing hook or configuration evidence")
+        if packaged:
+            require("Registered BSService" not in log, "Unexpected debug log for the shipping target")
+        else:
+            require("Registered BSService" in log, "Missing frame-pump evidence")
+        if not packaged and route != "Dock":
             require(log.count("Approach PREMOUNT_OK kind=Landed") >= 2 and
                     re.search(r"DETACH_MANAGED .*ok=true .*reason='approach walk-away'", log),
                     "Unconfirmed approach cycle")
@@ -247,9 +261,9 @@ def score(path):
                     re.findall(r"Climbing (up|down) at hatch", log) == ["up", "down"]*count and
                     log.count("[Ladder] Climb ended") == 2*count and "Hatch SHUT" in log,
                     "Incomplete ladder evidence")
-        if route == "Hatch" and "models" in bench["build"]:
+        if route == "Hatch" and (packaged or "models" in bench["build"]):
             require("ladderClimb=false" in log, "Direct hatch route attempted a climb")
-    moves = transitions(log)
+    moves = transitions(log, packaged=packaged)
     if plugin:
         rounds = 1 if route == "Bay" else bench["rounds"]
         require(len(moves) == 2 * rounds, "Unexpected transition count")
@@ -265,9 +279,10 @@ def score(path):
     for move in moves:
         if move["loading"]:
             problems.append(f"Load/fader on #{move['id']}")
-        if max(move["totalMs"], move["settleMs"]) > 100:
+        worst = move["totalMs"] if packaged else max(move["totalMs"], move["settleMs"])
+        if worst > 100:
             problems.append(f"Over 100 ms on #{move['id']}")
-        elif max(move["totalMs"], move["settleMs"]) > 50:
+        elif worst > 50:
             review.append(f"Over 50 ms on #{move['id']}")
     for key, m in rows.items():
         if m["over50"]:
@@ -281,6 +296,8 @@ def score(path):
         group = [m for m in moves if m["direction"] == direction]
         if group:
             for metric in ("totalMs", "settleMs", "outsideMs" if direction == "exit" else "insideMs"):
+                if packaged and metric == "settleMs":
+                    continue
                 timed[f"{direction}.{metric}"] = summary([m[metric] for m in group])
     for label, pattern in [("mountMs", r"PREMOUNT_OK .*?attachMs=([\d.]+)"),
                            ("detachMs", r"DETACH_MANAGED .*?ok=true ms=([\d.]+)"),
@@ -306,10 +323,12 @@ def comparison(run, baseline):
     keys = ("schema", "mode", "route", "rounds", "seconds", "cpu", "ram", "gpu", "prefs", "clientPx",
             "address", "fixture", "runtime", "scenario")
     differences = [key for key in keys if old[key] != new[key]]
+    if packaged_hatch(old) != packaged_hatch(new):
+        differences.append("release target")
     for key in ("doorBase", "base"):
         if old["ship"][key] != new["ship"][key]:
             differences.append("ship." + key)
-    for key in ("OSFTestHarness", "AutoStartSFSE"):
+    for key in ("OSFTestHarness", "AutoStartSFSE", "ShipObserver"):
         if old["loaded"][key] != new["loaded"][key]:
             differences.append(key)
     if old["build"]["ini"] != new["build"]["ini"]:
@@ -382,7 +401,11 @@ def report(run):
         for key, d in run["comparison"].items():
             lines.append(f"{key} | {d['previous']} | {d['current']} | {d['delta']:+} | {'Review' if d['review'] else ''}")
     lines.extend(["", "## Findings", ""])
-    lines.extend("- " + item for item in run["problems"] + run["review"] or ["No threshold exceeded."])
+    changes = [f"Review {key} against the baseline" for key, d in run.get("comparison", {}).items() if d["review"]]
+    lines.extend("- " + item for item in run["problems"] + run["review"] + changes or ["No threshold exceeded."])
+    if packaged_hatch(b):
+        lines.append("\nThe shipping DLL omits approach and settling diagnostics. "
+                     "Recovery is covered by the observer's tick gaps only.")
     lines.extend(["", "Tick gaps measure game-thread queue cadence and can include missed callbacks. "
                   "CPU and memory are for the entire game. "
                   "Scopes overlap and include engine calls. Short series have p95 and p99 equal to the maximum."])
