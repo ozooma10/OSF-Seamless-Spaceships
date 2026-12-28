@@ -44,6 +44,11 @@ namespace OSF::Seamless::BayAirlock
             return g_session;
         }
 
+        [[nodiscard]] bool IsForDoor(const Session& session, std::uint32_t doorId)
+        {
+            return doorId != 0u && (doorId == session.passage.doorId || doorId == session.passage.otherDoorId);
+        }
+
         [[nodiscard]] RE::TESObjectREFR* FindLoadedRef(std::uint32_t formId)
         {
             auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(formId);
@@ -121,11 +126,16 @@ namespace OSF::Seamless::BayAirlock
         }
     }
 
+    bool IsRampRising(std::uint32_t doorId)
+    {
+        const auto session = GetSession();
+        return session && session->cycle.GetPhase() == Phase::kRaising && IsForDoor(*session, doorId);
+    }
+
     bool Holds(std::uint32_t doorId)
     {
         const auto session = GetSession();
-        return session && session->cycle.IsBusy() && doorId != 0u &&
-               (doorId == session->passage.doorId || doorId == session->passage.otherDoorId);
+        return session && session->cycle.IsBusy() && IsForDoor(*session, doorId);
     }
 
     bool IsBusy()

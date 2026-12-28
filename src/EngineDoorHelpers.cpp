@@ -164,6 +164,13 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
+    void RefreshDoorPrompt(const DoorPromptView* listener)
+    {
+        using getEventSource_t = RE::BSTEventSource<PromptChangeEvent>* (*)();
+        static REL::Relocation<getEventSource_t> getEventSource{ REL::ID(IDs::Prompt_GetChangeEventSource) };
+        getEventSource()->Notify({ .listener = listener, .isOtherTarget = false });
+    }
+
     RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept
     {
         if (handle == 0u) {

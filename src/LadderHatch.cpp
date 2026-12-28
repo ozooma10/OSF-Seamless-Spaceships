@@ -771,14 +771,28 @@ namespace OSF::Seamless::LadderHatch
         if (isClimbSkipped) {
             return false;
         }
-        const bool isRampOnTheWay = BayAirlock::Holds(door.GetFormID()) && !BayAirlock::IsSealed();
-        return isRampOnTheWay || Open(door, player, Airlock::kStart);
+        return BayAirlock::IsRampRising(door.GetFormID()) || Open(door, player, Airlock::kStart);
     }
 
     bool OpenInAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
     {
         DropIfForgotten();
         return !g_hatch && Open(door, player, Airlock::kReady);
+    }
+
+    void TurnBack(RE::PlayerCharacter& player)
+    {
+        DropIfForgotten();
+        if (!g_hatch || g_hatch->state != HatchOpenState::kOpen || IsPlayerOnTheWay()) {
+            return;
+        }
+        // The ladder turns solid at once, and so does the lid in the floor inside.
+        const bool isInside = IsInside(g_hatch->pair, player);
+        const auto pos = ToVec3(player.GetPosition());
+        if (!IsClearOfLadder(g_hatch->shaft, pos, isInside) || (isInside && IsInHatchsWay(g_hatch->shaft, pos, true))) {
+            StepAside(player);
+        }
+        StartShutting("the player turns back", true);
     }
 
     void OnFrame(double nowMs)

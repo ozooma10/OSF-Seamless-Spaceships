@@ -13,7 +13,9 @@
 // The controller opens and shuts a bay door, and LadderHatch a hatch. This only says when.
 namespace OSF::Seamless::BayAirlock
 {
-    // For any thread. The first two are about a door that has to wait for the ramp, or stands open while the ramp is up.
+    // For any thread. The first is about a door that has to wait for the ramp, and the next two also about one that stands open
+    // while the ramp is up.
+    [[nodiscard]] bool IsRampRising(std::uint32_t doorId);
     [[nodiscard]] bool Holds(std::uint32_t doorId);
     [[nodiscard]] bool IsBusy();
     [[nodiscard]] bool IsSealed();

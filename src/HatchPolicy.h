@@ -55,11 +55,14 @@ namespace OSF::Seamless
     {
         const char* activateLabel{ nullptr };  // null leaves the game's own Board/Exit text
         bool        showJumpPrompt{ false };
+        bool        showLowerRamp{ false };
+
+        [[nodiscard]] bool operator==(const HatchPromptState&) const = default;
     };
 
-    // What an eligible, unbarred landing hatch shows outside combat.
+    // What an eligible, unbarred landing hatch shows outside combat. isInAirlock: the ramp stays up for as long as it is open.
     [[nodiscard]] constexpr HatchPromptState EvaluateHatchPrompt(
-        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg, HatchOpenState state) noexcept
+        std::uint32_t baseFormId, bool isPluginEnabled, const ShipTransitionConfig& cfg, HatchOpenState state, bool isInAirlock) noexcept
     {
         if (!HasHatchClimb(baseFormId, isPluginEnabled, cfg)) {
             return {};
@@ -71,8 +74,9 @@ namespace OSF::Seamless
                 .showJumpPrompt = cfg.ladderHatchJumpPrompt
             };
         case HatchOpenState::kOpening:
+            return { .activateLabel = "Climb" };
         case HatchOpenState::kOpen:
-            return { .activateLabel = "Climb", .showJumpPrompt = false };
+            return { .activateLabel = "Climb", .showLowerRamp = isInAirlock };
         case HatchOpenState::kShutting:
             return {
                 .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",

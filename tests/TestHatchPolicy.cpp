@@ -18,6 +18,9 @@ void TestHatchPartsAndHulls()
     const auto                     sameLabel = [](const char* a, const char* b) {
         return (!a && !b) || (a && b && std::string_view{ a } == b);
     };
+    const auto evaluate = [](std::uint32_t base, bool isEnabled, const ShipTransitionConfig& cfg, HatchOpenState state, bool isInAirlock = false) {
+        return EvaluateHatchPrompt(base, isEnabled, cfg, state, isInAirlock);
+    };
     for (const auto hatch : { kFormIdOutsideHatch, kFormIdInsideHatch }) {
         CHECK(HasHatchClimb(hatch, true, kDefault));
         CHECK(HasHatchClimb(hatch, true, { .dockedEnabled = false }));
@@ -26,34 +29,43 @@ void TestHatchPartsAndHulls()
         CHECK(!HasHatchClimb(hatch, true, { .landedEnabled = false }));
 
         // Closed: "Open" when auto-climb is off, game's own label when on; Jump through follows its setting.
-        const auto closed = EvaluateHatchPrompt(hatch, true, kDefault, HatchOpenState::kClosed);
+        const auto closed = evaluate(hatch, true, kDefault, HatchOpenState::kClosed);
         CHECK(sameLabel(closed.activateLabel, "Open") && closed.showJumpPrompt);
-        const auto closedNoJump = EvaluateHatchPrompt(hatch, true, { .ladderHatchJumpPrompt = false }, HatchOpenState::kClosed);
+        const auto closedNoJump = evaluate(hatch, true, { .ladderHatchJumpPrompt = false }, HatchOpenState::kClosed);
         CHECK(sameLabel(closedNoJump.activateLabel, "Open") && !closedNoJump.showJumpPrompt);
-        const auto closedAuto = EvaluateHatchPrompt(hatch, true, kAutoClimb, HatchOpenState::kClosed);
+        const auto closedAuto = evaluate(hatch, true, kAutoClimb, HatchOpenState::kClosed);
         CHECK(sameLabel(closedAuto.activateLabel, nullptr) && closedAuto.showJumpPrompt);
 
         // Opening or open: "Climb" in both modes, and Jump stays free for jumping/boosting through the hatch.
         for (const auto openState : { HatchOpenState::kOpening, HatchOpenState::kOpen }) {
             for (const auto& cfg : { kDefault, kAutoClimb }) {
-                const auto prompt = EvaluateHatchPrompt(hatch, true, cfg, openState);
-                CHECK(sameLabel(prompt.activateLabel, "Climb") && !prompt.showJumpPrompt);
+                const auto prompt = evaluate(hatch, true, cfg, openState);
+                CHECK(sameLabel(prompt.activateLabel, "Climb") && !prompt.showJumpPrompt && !prompt.showLowerRamp);
+            }
+        }
+
+        // As E climbs, an open hatch has its own button to let the ramp down again. No other one takes the key to the cockpit.
+        for (const auto& cfg : { kDefault, kAutoClimb }) {
+            const auto prompt = evaluate(hatch, true, cfg, HatchOpenState::kOpen, true);
+            CHECK(sameLabel(prompt.activateLabel, "Climb") && !prompt.showJumpPrompt && prompt.showLowerRamp);
+            for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpening, HatchOpenState::kShutting }) {
+                CHECK(evaluate(hatch, true, cfg, state, true) == evaluate(hatch, true, cfg, state));
             }
         }
 
         // Shutting: matches what pressing E will do, without hijacking Jump.
-        const auto shutting = EvaluateHatchPrompt(hatch, true, kDefault, HatchOpenState::kShutting);
+        const auto shutting = evaluate(hatch, true, kDefault, HatchOpenState::kShutting);
         CHECK(sameLabel(shutting.activateLabel, "Open") && !shutting.showJumpPrompt);
-        const auto shuttingAuto = EvaluateHatchPrompt(hatch, true, kAutoClimb, HatchOpenState::kShutting);
+        const auto shuttingAuto = evaluate(hatch, true, kAutoClimb, HatchOpenState::kShutting);
         CHECK(sameLabel(shuttingAuto.activateLabel, nullptr) && !shuttingAuto.showJumpPrompt);
 
         // Disabled mod, landed transitions, or ladder hatches leave the prompt alone.
         for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpen }) {
-            const auto off = EvaluateHatchPrompt(hatch, false, kDefault, state);
+            const auto off = evaluate(hatch, false, kDefault, state);
             CHECK(!off.activateLabel && !off.showJumpPrompt);
-            const auto noClimb = EvaluateHatchPrompt(hatch, true, { .ladderHatchClimb = false }, state);
+            const auto noClimb = evaluate(hatch, true, { .ladderHatchClimb = false }, state);
             CHECK(!noClimb.activateLabel && !noClimb.showJumpPrompt);
-            const auto noLanded = EvaluateHatchPrompt(hatch, true, { .landedEnabled = false }, state);
+            const auto noLanded = evaluate(hatch, true, { .landedEnabled = false }, state);
             CHECK(!noLanded.activateLabel && !noLanded.showJumpPrompt);
         }
     }
@@ -61,7 +73,7 @@ void TestHatchPartsAndHulls()
         CHECK(!HasHatchClimb(door, true, kDefault));
         CHECK(!HasHatchClimb(door, true, { .landedEnabled = false }));
         for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpen }) {
-            const auto prompt = EvaluateHatchPrompt(door, true, kDefault, state);
+            const auto prompt = evaluate(door, true, kDefault, state);
             CHECK(!prompt.activateLabel && !prompt.showJumpPrompt);
         }
     }

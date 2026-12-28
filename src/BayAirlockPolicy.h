@@ -147,8 +147,8 @@ namespace OSF::Seamless
         return isPlayerClear && elapsedMs >= (isCameraClear ? kShortestMs : kCameraMs);
     }
 
-    // An open ladder hatch while the ramp is up. It shuts as soon as the player is through. Before that they can only change
-    // their mind by stepping back, because E climbs. There is no room to walk away as far as they would otherwise have to.
+    // An open ladder hatch while the ramp is up. It shuts as soon as the player is through. Before that they can turn back with
+    // the prompt's own button, or by stepping back. There is no room to walk away as far as they would otherwise have to.
     class AirlockHatchWatch
     {
     public:

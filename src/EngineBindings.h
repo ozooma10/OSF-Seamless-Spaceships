@@ -111,6 +111,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t NiObjectClone = 147157;                      // RVA 0x2BD0010
         inline constexpr std::uint64_t Player_UpdateCrosshairPick = 102684;         // RVA 0x1A34F30
         inline constexpr std::uint64_t Prompt_PlaceOnScreen = 86172;                // RVA 0x1468DB0
+        inline constexpr std::uint64_t Prompt_GetChangeEventSource = 86098;         // RVA 0x1462930
 
         // The game's own ladder climbs, which it calls traversals
         inline constexpr std::uint64_t TraversalManagerPtr = 937620;                // RVA 0x5FD9C80
@@ -320,6 +321,15 @@ namespace OSF::Seamless::Engine
     };
     static_assert(offsetof(DoorPromptView, doorHandle) == 0x48);
 
+    // From a part of the prompt that has something else to show. The HUD's only sink (ID 86152) compares the pointer with the
+    // part it shows now, without a look at what is there, and marks the prompt to be filled in again.
+    struct PromptChangeEvent
+    {
+        const DoorPromptView* listener;       // 00
+        bool                  isOtherTarget;  // 08, picks the part anew as well
+    };
+    static_assert(sizeof(PromptChangeEvent) == 0x10);
+
     struct DoorInfo
     {
         RE::TESObjectREFR*    doorRef{ nullptr };
@@ -490,6 +500,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
     // Whether the game turns away whoever uses the door: it is locked, on either side, or a quest has blocked it.
     [[nodiscard]] bool                             IsDoorBarred(const RE::TESObjectREFR& door);
+    // Has the HUD fill in the buttons at a door again. Without effect once it shows something else. The listener may be gone.
+    void RefreshDoorPrompt(const DoorPromptView* listener);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;
     [[nodiscard]] DoorOpenState                    GetDoorOpenState(RE::TESObjectREFR* doorRef) noexcept;
     [[nodiscard]] bool                             HasDoorAnimGraph(RE::TESObjectREFR* doorRef) noexcept;

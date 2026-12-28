@@ -664,6 +664,7 @@ namespace OSF::Seamless
         GiveUpStaleCrossing(nowMs);
         ServiceAirlock(nowMs);
         LadderHatch::OnFrame(nowMs);
+        HatchPrompt::OnFrame();
         OpenedDoors::OnFrame();
         ServiceDeferredTravelAutosave(nowMs);
         if (CompanionArrival::IsWaiting() && !IsInMenuOrLoading() && !LadderHatch::IsPlayerOnTheWay()) {
@@ -1312,8 +1313,8 @@ namespace OSF::Seamless
     {
         const std::uint32_t doorId = door.GetFormID();
         const auto          state = Engine::GetDoorOpenState(&door);
-        if (BayAirlock::Holds(doorId) && state == DoorOpenState::kClosed && !BayAirlock::IsSealed()) {
-            return true;  // the ramp is still on its way
+        if (BayAirlock::IsRampRising(doorId)) {
+            return true;
         }
         Engine::DoorInfo info{};
         // LadderHatch has had its turn with a hatch, so the game takes the player straight through this one.
