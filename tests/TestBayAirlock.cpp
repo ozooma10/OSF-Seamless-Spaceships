@@ -2,6 +2,8 @@
 #include "TestHarness.h"
 
 #include <array>
+#include <initializer_list>
+#include <utility>
 
 using namespace OSF::Seamless;
 
@@ -176,19 +178,44 @@ void TestAirlockCycle()
 
 void TestSafeBay()
 {
-    // Up to the ramp being up nobody is safe, and on the way out not even then.
-    AirlockCycle cycle;
-    cycle.Start(true);
-    CHECK(!IsBaySafe(cycle, false, true));
-    CHECK(cycle.Update(At(DoorOpenState::kClosed)) == Action::kOpenDoor);
-    CHECK(IsBaySafe(cycle, false, true));
-    CHECK(!IsBaySafe(cycle, true, true));  // the player changes their mind
-    CHECK(IsBaySafe(cycle, true, false));  // companions still wait to follow
+    // Whether the bay is safe at each of these moments, while the ramp is up and the door in use
+    struct Moment
+    {
+        bool isDoorShutting;
+        bool isPlayerInBay;
+    };
+    constexpr Moment kWaiting{ false, true };
+    constexpr Moment kDoorShuts{ true, true };
+    constexpr Moment kDoorIsShut = kWaiting;  // the ramp starts to come down more than half a second later
+    constexpr Moment kAboard{ false, false };
+    constexpr Moment kDoorShutsBehind{ true, false };
 
-    cycle.Start(false);
-    CHECK(cycle.Update(At(DoorOpenState::kClosed)) == Action::kOpenDoor);
-    CHECK(cycle.IsSealed());
-    CHECK(!IsBaySafe(cycle, false, true));
+    const auto check = [](bool isBoarding, std::initializer_list<std::pair<Moment, bool>> moments) {
+        AirlockCycle cycle;
+        cycle.Start(isBoarding);
+        CHECK(!cycle.IsBaySafe());
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+        CHECK(cycle.IsSealed() && cycle.IsBaySafe() == isBoarding);
+        for (const auto& [moment, isSafe] : moments) {
+            auto input = BayInUse(kClosed);
+            input.isDoorShutting = moment.isDoorShutting;
+            input.isPlayerInBay = moment.isPlayerInBay;
+            CHECK(cycle.Update(input) == Action::kNone);
+            CHECK(cycle.IsBaySafe() == isSafe);
+        }
+        CHECK(cycle.Update(At(kClosed)) == Action::kNone);
+        CHECK(cycle.GetPhase() == Phase::kLowering && !cycle.IsBaySafe());
+        // The next time starts anew.
+        cycle.Start(true);
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+        CHECK(cycle.IsBaySafe());
+    };
+    // The player goes aboard, and companions wait to follow.
+    check(true, { { kWaiting, true }, { kAboard, true }, { kDoorShutsBehind, true }, { kAboard, true } });
+    // They change their mind in the bay, or come back out before the door has shut. Suits go on once, and stay on.
+    check(true, { { kWaiting, true }, { kDoorShuts, false }, { kDoorIsShut, false } });
+    check(true, { { kWaiting, true }, { kAboard, true }, { kWaiting, false }, { kDoorShuts, false }, { kDoorIsShut, false } });
+    check(false, { { kAboard, false }, { kWaiting, false }, { kDoorShuts, false }, { kDoorIsShut, false } });
 }
 
 void TestAirlockWarning()

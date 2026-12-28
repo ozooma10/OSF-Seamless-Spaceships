@@ -108,7 +108,7 @@ namespace OSF::Seamless::BayAirlock
             }
         }
 
-        // A teleport takes the keyword away again, and the player may turn back in the doorway. So this keeps asking.
+        // The game's scripts can be slow, or take the keyword away again. So this keeps asking.
         void UpdateMarks(bool isBaySafe, bool isCycleOver, double nowMs)
         {
             constexpr double kAskAgainMs = 500.0;
@@ -286,19 +286,21 @@ namespace OSF::Seamless::BayAirlock
         auto* const door = FindLoadedRef(passage.doorId);
         const auto  rampState = Engine::GetDoorOpenState(ramp);
 
+        const bool isPlayerInBay = !player->parentCell->IsInterior();
+        const bool isDoorShutting = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
+                                    LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
+
         const AirlockCycle::Input input{
             .ramp = rampState,
             // Companions are still in the bay until they come after the player.
             .isBayInUse = isBayInUse || LadderHatch::Holds(passage.doorId) || (passage.isBoarding && CompanionArrival::IsWaiting()),
             .isDoorAjar = IsAjar(passage.doorId) || IsAjar(passage.otherDoorId),
-            .isPlayerWaiting = door && !player->IsDead() && player->parentCell->IsInterior() != passage.isBoarding &&
+            .isDoorShutting = isDoorShutting,
+            .isPlayerInBay = isPlayerInBay,
+            .isPlayerWaiting = door && !player->IsDead() && isPlayerInBay == passage.isBoarding &&
                                player->GetPosition().GetDistance(door->GetPosition()) <= before->waitMeters,
             .dtMs = dtMs,
         };
-
-        const bool isPlayerInBay = !player->parentCell->IsInterior();
-        const bool isDoorShutting = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
-                                    LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
 
         AirlockCycle cycle{};
         Action       action = Action::kNone;
@@ -326,7 +328,7 @@ namespace OSF::Seamless::BayAirlock
             RingBells();
         }
 
-        UpdateMarks(IsBaySafe(cycle, isDoorShutting, isPlayerInBay), false, nowMs);
+        UpdateMarks(cycle.IsBaySafe(), false, nowMs);
 
         switch (action) {
         case Action::kRaiseRamp:

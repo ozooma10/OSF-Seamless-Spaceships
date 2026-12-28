@@ -212,6 +212,8 @@ namespace OSF::Seamless
             DoorOpenState ramp{ DoorOpenState::kNone };
             bool          isBayInUse{ false };  // one of its doors is held open or still shutting
             bool          isDoorAjar{ false };
+            bool          isDoorShutting{ false };
+            bool          isPlayerInBay{ false };
             bool          isPlayerWaiting{ false };
             double        dtMs{ 0.0 };
         };
@@ -255,6 +257,8 @@ namespace OSF::Seamless
                 return Action::kNone;
 
             case Phase::kDoorInUse:
+                m_hasPlayerBoarded = m_hasPlayerBoarded || !input.isPlayerInBay;
+                m_isPlayerLeaving = m_isPlayerLeaving || (input.isPlayerInBay && (input.isDoorShutting || m_hasPlayerBoarded));
                 if (input.isBayInUse) {
                     m_waitedMs = 0.0;
                 } else if (!input.isDoorAjar || m_waitedMs >= kDoorStuckMs) {
@@ -288,6 +292,11 @@ namespace OSF::Seamless
         [[nodiscard]] bool  IsBoarding() const noexcept { return m_isBoarding; }
         // The bay is shut off from the outside, and the door may open.
         [[nodiscard]] bool  IsSealed() const noexcept { return m_isSealed; }
+        // Whether everyone in the bay counts as inside an airlock. Their suits have to be on before the ramp comes down, and that
+        // takes them seconds. So they do not on the way out, nor from when the door shuts on a player who stays in the bay, or
+        // who comes back out of the ship. It ends for good then, as a suit that changes its mind can be seen and heard. When the
+        // door shuts behind the player, companions may still be waiting to follow, and the ramp stays up for them.
+        [[nodiscard]] bool  IsBaySafe() const noexcept { return m_isSealed && m_isBoarding && !m_isPlayerLeaving; }
         // The door has to stay as the cycle needs it, and the ship's interior has to stay loaded.
         [[nodiscard]] bool  IsBusy() const noexcept { return m_phase == Phase::kRaising || m_phase == Phase::kDoorInUse; }
 
@@ -314,16 +323,10 @@ namespace OSF::Seamless
         bool   m_isBoarding{ false };
         bool   m_hasMovedRamp{ false };
         bool   m_isSealed{ false };
+        bool   m_hasPlayerBoarded{ false };
+        bool   m_isPlayerLeaving{ false };
         double m_waitedMs{ 0.0 };
     };
-
-    // Whether everyone in the bay counts as inside an airlock. Their suits have to be on before the ramp comes down. So they
-    // do not on the way out, or once the door shuts on a player who stays in the bay. When it shuts behind the player,
-    // companions may still be waiting to follow, and the ramp stays up for them.
-    [[nodiscard]] constexpr bool IsBaySafe(const AirlockCycle& cycle, bool isDoorShutting, bool isPlayerInBay) noexcept
-    {
-        return cycle.IsSealed() && cycle.IsBoarding() && !(isDoorShutting && isPlayerInBay);
-    }
 
     // Bells warn whoever is in the bay that the ramp moves. They begin to ring when this turns true. Before the ramp comes down
     // that is as the door shuts, and not again once it starts to move.
