@@ -541,6 +541,11 @@ namespace OSF::Seamless::Engine
         RE::TESWorldSpace* ws,
         RE::TESObjectCELL* extraExtCell = nullptr);
 
+    [[nodiscard]] inline bool IsCompanion(const RE::Actor& actor)
+    {
+        return actor.boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+    }
+
     // The bay as an airlock (EngineAirlockHelpers.cpp)
     struct BayRamp
     {
@@ -550,13 +555,13 @@ namespace OSF::Seamless::Engine
             Vec3          wayOff;
         };
 
-        std::uint32_t        refFormId;
-        BayRampSpec          spec;
-        std::vector<Visitor> visitors;  // everyone who stands on it
+        std::uint32_t              refFormId;
+        BayRampSpec                spec;
+        std::vector<Visitor>       visitors;    // everyone who stands on it
+        std::vector<std::uint32_t> companions;  // in the bay, or on the ramp and about to come in
     };
     [[nodiscard]] std::optional<BayRamp> FindBayRamp(
         const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player);
-    [[nodiscard]] bool                   IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship);
     // As when the activator uses the door or a script opens it, with sound, events and pathing. It needs an animation graph.
     void                                 SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator = nullptr);
     // Without the way there. The state follows with the next update of the ramp's animation.
@@ -567,6 +572,9 @@ namespace OSF::Seamless::Engine
     // air around them safe. A script does it, so it takes a few frames.
     [[nodiscard]] bool                   IsInsideAirlock(RE::Actor& actor);
     void                                 SetInsideAirlock(RE::Actor& actor, bool isInside);
+    // The player and their companions, as far as they count as inside an airlock while they are at a landing bay or aboard the
+    // player's ship.
+    [[nodiscard]] std::vector<std::uint32_t> FindLeftInsideAirlock(RE::PlayerCharacter& player);
 
     // Ladder hatches (EngineHatchHelpers.cpp). A collision without a name is that of the model's root. All of these are for
     // the game thread and return false when the ref has no 3D, or no such part.

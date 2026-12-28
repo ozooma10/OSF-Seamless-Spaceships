@@ -51,6 +51,17 @@ namespace OSF::Seamless::Engine
             params.scopeQuest = form->quest;
             return isTrue(&form->conditions, &params);
         }
+
+        [[nodiscard]] bool IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship)
+        {
+            constexpr float kInsideBayMeters = 8.0f;
+            bool            isNear = false;
+            VisitAroundShip(ref, kInsideBayMeters, ship, [&](RE::TESObjectREFR& other) {
+                const auto base = other.GetBaseObject();
+                isNear = isNear || (base && IsBayRamp(base->GetFormID()));
+            });
+            return isNear;
+        }
     }
 
     std::optional<BayRamp> FindBayRamp(
@@ -85,24 +96,18 @@ namespace OSF::Seamless::Engine
         if (!spec) {
             return std::nullopt;
         }
-        BayRamp ramp{ .refFormId = rampId, .spec = *spec, .visitors = {} };
+        BayRamp ramp{ .refFormId = rampId, .spec = *spec };
         for (const auto& [id, pos] : actors) {
-            if (IsOnBayRamp(*spec, doorPos, rampPos, pos)) {
+            const bool        isOnRamp = IsOnBayRamp(*spec, doorPos, rampPos, pos);
+            const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (actor && IsCompanion(*actor) && (isOnRamp || IsInBay(*spec, doorPos, rampPos, pos))) {
+                ramp.companions.push_back(id);
+            }
+            if (isOnRamp) {
                 ramp.visitors.push_back({ id, FindWayOffBayRamp(*spec, doorPos, rampPos, pos, ToVec3(player.GetPosition())) });
             }
         }
         return ramp;
-    }
-
-    bool IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship)
-    {
-        constexpr float kInsideBayMeters = 8.0f;
-        bool            isNear = false;
-        VisitAroundShip(ref, kInsideBayMeters, ship, [&](RE::TESObjectREFR& other) {
-            const auto base = other.GetBaseObject();
-            isNear = isNear || (base && IsBayRamp(base->GetFormID()));
-        });
-        return isNear;
     }
 
     void SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator)
@@ -169,5 +174,31 @@ namespace OSF::Seamless::Engine
         if (!isSent) {
             REX::WARN("[Airlock] The game refused to set 0x{:08X} inside={}", actor.GetFormID(), isInside);
         }
+    }
+
+    std::vector<std::uint32_t> FindLeftInsideAirlock(RE::PlayerCharacter& player)
+    {
+        const auto ship = GetPlayerHomeShipSafe(&player);
+        if (!ship) {
+            return {};
+        }
+        const auto isLeftInside = [&](RE::Actor& actor) {
+            const auto* const cell = actor.parentCell;
+            return cell && IsInsideAirlock(actor) &&
+                   (cell->IsInterior() ? GetShipOfCell(cell) == ship : IsBayRampNear(actor, ship.get()));
+        };
+
+        std::vector<std::uint32_t> left;
+        if (isLeftInside(player)) {
+            left.push_back(player.GetFormID());
+        }
+        if (const auto* const lists = RE::ProcessLists::GetSingleton()) {
+            for (const auto& handle : lists->highActorHandles) {
+                if (const auto actor = handle.get(); actor && IsCompanion(*actor) && isLeftInside(*actor)) {
+                    left.push_back(actor->GetFormID());
+                }
+            }
+        }
+        return left;
     }
 }

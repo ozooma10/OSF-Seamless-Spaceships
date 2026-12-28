@@ -1534,7 +1534,7 @@ namespace OSF::Seamless
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
                     const auto* const   actor = activator->As<RE::Actor>();
-                    const bool          isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+                    const bool          isCompanion = actor && Engine::IsCompanion(*actor);
                     // Companions in the bay also use its inside door, as if it were in their way.
                     if (actor && IsAcrossTheBay(*doorRef, *actor)) {
                         REX::DEBUG("[Ship] 0x{:08X} cannot use bay door 0x{:08X} from the other side", actor->GetFormID(), doorId);

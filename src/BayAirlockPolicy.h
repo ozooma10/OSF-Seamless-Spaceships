@@ -121,6 +121,18 @@ namespace OSF::Seamless
                out < spec.metersToEnd + kAtFootMeters && std::fabs(side) < spec.halfWidthMeters + kBesideMeters;
     }
 
+    // Whether someone stands on the floor that the ramp shuts in. The ground around the ship is further down.
+    [[nodiscard]] inline bool IsInBay(const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
+    {
+        constexpr float kBehindMeters = 4.0f;  // a ladder stands in the middle of its bay
+        constexpr float kBesideMeters = 1.5f;
+        constexpr float kHeightMeters = 1.0f;
+
+        const auto [side, out] = BayFloor{ doorPos, rampPos }.Find(pos);
+        return std::fabs(pos.z - doorPos.z) <= kHeightMeters && out > -kBehindMeters && out < spec.metersToHinge &&
+               std::fabs(side) < spec.halfWidthMeters + kBesideMeters;
+    }
+
     // Straight in from there to where the floor does not move, but not to where the player stands.
     [[nodiscard]] inline Vec3 FindWayOffBayRamp(
         const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos, const Vec3& playerPos) noexcept
@@ -304,6 +316,14 @@ namespace OSF::Seamless
         bool   m_isSealed{ false };
         double m_waitedMs{ 0.0 };
     };
+
+    // Whether everyone in the bay counts as inside an airlock. Their suits have to be on before the ramp comes down. So they
+    // do not on the way out, or once the door shuts on a player who stays in the bay. When it shuts behind the player,
+    // companions may still be waiting to follow, and the ramp stays up for them.
+    [[nodiscard]] constexpr bool IsBaySafe(const AirlockCycle& cycle, bool isDoorShutting, bool isPlayerInBay) noexcept
+    {
+        return cycle.IsSealed() && cycle.IsBoarding() && !(isDoorShutting && isPlayerInBay);
+    }
 
     // Bells warn whoever is in the bay that the ramp moves. They begin to ring when this turns true. Before the ramp comes down
     // that is as the door shuts, and not again once it starts to move.

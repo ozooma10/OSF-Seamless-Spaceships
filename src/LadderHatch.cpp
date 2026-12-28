@@ -746,7 +746,7 @@ namespace OSF::Seamless::LadderHatch
     {
         const auto        view = GetView();
         const auto* const actor = other.As<RE::Actor>();
-        return view && actor && !actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate) &&
+        return view && actor && !Engine::IsCompanion(*actor) &&
                (doorId == view->pair.insideFormId || view->pair.isInsideLandingClear);
     }
 

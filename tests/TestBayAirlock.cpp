@@ -174,6 +174,23 @@ void TestAirlockCycle()
     }
 }
 
+void TestSafeBay()
+{
+    // Up to the ramp being up nobody is safe, and on the way out not even then.
+    AirlockCycle cycle;
+    cycle.Start(true);
+    CHECK(!IsBaySafe(cycle, false, true));
+    CHECK(cycle.Update(At(DoorOpenState::kClosed)) == Action::kOpenDoor);
+    CHECK(IsBaySafe(cycle, false, true));
+    CHECK(!IsBaySafe(cycle, true, true));  // the player changes their mind
+    CHECK(IsBaySafe(cycle, true, false));  // companions still wait to follow
+
+    cycle.Start(false);
+    CHECK(cycle.Update(At(DoorOpenState::kClosed)) == Action::kOpenDoor);
+    CHECK(cycle.IsSealed());
+    CHECK(!IsBaySafe(cycle, false, true));
+}
+
 void TestAirlockWarning()
 {
     // For somebody in the bay who changes their mind: once as the ramp comes up, and once as the door shuts. A walk-in door is
@@ -276,6 +293,13 @@ void TestBayRamps()
     CHECK(IsOnBayRamp(*stroud, stroudDoor, stroudRamp, { -3.0f, 1.0f, -3.0f }));
     CHECK(!IsOnBayRamp(*stroud, stroudDoor, stroudRamp, { 0.0f, 0.0f, -1.25f }));
 
+    // In the bay, on the ramp, on the ground next to the ship, and on the floor above
+    CHECK(IsInBay(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 52.0f, 10.0f }));
+    CHECK(!IsInBay(*taiyo, taiyoDoor, taiyoRamp, { 101.0f, 56.0f, 9.0f }));
+    CHECK(!IsInBay(*taiyo, taiyoDoor, taiyoRamp, { 101.0f, 52.0f, 7.8f }));
+    CHECK(!IsInBay(*taiyo, taiyoDoor, taiyoRamp, { 104.0f, 52.0f, 10.0f }));
+    CHECK(!IsInBay(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 52.0f, 13.5f }));
+
     // A companion comes straight in, off the ramp, and not to where the player is.
     const auto isAt = [](const Vec3& spot, const Vec3& expected) {
         return std::hypot(spot.x - expected.x, spot.y - expected.y, spot.z - expected.z) < 0.01f;
@@ -288,6 +312,7 @@ void TestBayRamps()
     for (const Vec3& pos : { Vec3{ 98.1f, 54.8f, 10.0f }, Vec3{ 101.0f, 60.0f, 8.0f } }) {
         CHECK(IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos));
         CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
+        CHECK(IsInBay(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
     }
 
     // The ladder bays share one hatch, so the ramp tells them apart. Each is given as in the game's data, from its hatch.
@@ -318,6 +343,9 @@ void TestBayRamps()
         CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, { rampEnd.x, rampEnd.y + outward * 1.5f, rampEnd.z }));
         const Vec3 spot = FindWayOffBayRamp(*spec, hatchPos, rampPos, rampEnd, hatchPos);
         CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, spot));
+        CHECK(IsInBay(*spec, hatchPos, rampPos, spot));
+        CHECK(IsInBay(*spec, hatchPos, rampPos, { 0.0f, hatchPos.y - outward * 1.5f, hatchPos.z }));  // behind the ladder
+        CHECK(!IsInBay(*spec, hatchPos, rampPos, rampEnd));
         CHECK(std::hypot(spot.x - hatchPos.x, spot.y - hatchPos.y) > 1.2f);  // not below the hatch
     }
 

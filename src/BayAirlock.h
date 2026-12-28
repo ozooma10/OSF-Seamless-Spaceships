@@ -8,7 +8,8 @@
 
 // Uses the ramp of a landing bay as the outer door of an airlock wherever the air outside is unsafe. E on the bay door or
 // ladder hatch raises the ramp first, and it comes down again once that door has shut. While the player is sealed in on their
-// way aboard they count as inside one of the game's own airlocks, so whatever goes by those works here as well.
+// way aboard, they and the companions with them count as inside one of the game's own airlocks, so whatever goes by those
+// works here as well.
 //
 // The controller opens and shuts a bay door, and LadderHatch a hatch. This only says when.
 namespace OSF::Seamless::BayAirlock
@@ -44,7 +45,7 @@ namespace OSF::Seamless::BayAirlock
 
     // Before a save, a load, or when the player leaves some other way. Puts the ramp down at once.
     void Abort(const char* reason);
-    // A save from the middle of it can still have the player inside.
+    // A save from the middle of it can still have the player and companions inside.
     void OnLoaded();
     // The world is going away, and nothing in it may be touched any more.
     void Forget();

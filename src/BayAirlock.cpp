@@ -7,6 +7,7 @@
 #include <atomic>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace OSF::Seamless::BayAirlock
 {
@@ -25,20 +26,22 @@ namespace OSF::Seamless::BayAirlock
             bool          isWarning{ false };
         };
 
-        // Whether the player counts as inside an airlock because of this mod. Scripts can be late, so what was asked for may
-        // still happen after it is no longer wanted.
+        // Someone who counts as inside an airlock because of this mod: the player, or a companion in the bay with them. Scripts
+        // can be late, so what was asked for may still happen after it is no longer wanted.
         struct Mark
         {
-            bool   isOurs{ false };
-            double askedMs{ 0.0 };
-            double wantedMs{ 0.0 };
+            std::uint32_t actorId{ 0 };
+            bool          isInBay{ false };  // this time
+            double        askedMs{ 0.0 };
+            double        wantedMs{ 0.0 };
         };
 
         std::mutex             g_mutex;
         std::optional<Session> g_session;
-        Mark                   g_mark;
+        std::vector<Mark>      g_marks;
         double                 g_lastMs{ 0.0 };
-        std::atomic<bool>      g_hasLoaded{ false };
+        std::atomic<int>       g_looksLeft{ 0 };  // for whoever a save still had inside
+        double                 g_lookedMs{ 0.0 };
 
         std::atomic<Sound::AkPlayingID> g_bells{ 0u };
 
@@ -80,7 +83,7 @@ namespace OSF::Seamless::BayAirlock
         {
             const bool canCome = std::ranges::all_of(visitors, [](const auto& visitor) {
                 const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId);
-                return actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate) && !actor->combatController;
+                return actor && Engine::IsCompanion(*actor) && !actor->combatController;
             });
             if (canCome) {
                 for (const auto& [formId, wayOff] : visitors) {
@@ -91,50 +94,75 @@ namespace OSF::Seamless::BayAirlock
             return canCome;
         }
 
+        // For whoever is not in the bay, this only takes back what is left of an earlier time.
+        void SetMarks(const std::vector<std::uint32_t>& inBay, double nowMs)
+        {
+            std::scoped_lock lock{ g_mutex };
+            for (auto& mark : g_marks) {
+                mark.isInBay = std::ranges::contains(inBay, mark.actorId);
+            }
+            for (const auto actorId : inBay) {
+                if (!std::ranges::contains(g_marks, actorId, &Mark::actorId)) {
+                    g_marks.push_back({ .actorId = actorId, .isInBay = true, .wantedMs = nowMs });
+                }
+            }
+        }
+
         // A teleport takes the keyword away again, and the player may turn back in the doorway. So this keeps asking.
-        void UpdateMark(RE::PlayerCharacter& player, bool isWanted, double nowMs)
+        void UpdateMarks(bool isBaySafe, bool isCycleOver, double nowMs)
         {
             constexpr double kAskAgainMs = 500.0;
             constexpr double kScriptsAreLateMs = 10000.0;
 
-            Mark mark{};
+            std::vector<Mark> marks;
             {
                 std::scoped_lock lock{ g_mutex };
+                marks = g_marks;
+            }
+            for (auto& mark : marks) {
+                auto* const actor = RE::TESForm::LookupByID<RE::Actor>(mark.actorId);
+                const bool  isWanted = isBaySafe && mark.isInBay && actor && actor->parentCell && !actor->parentCell->IsInterior();
+                const bool  isDone = !actor || Engine::IsInsideAirlock(*actor) == isWanted;
                 if (isWanted) {
-                    g_mark.isOurs = true;
-                    g_mark.wantedMs = nowMs;
+                    mark.wantedMs = nowMs;
                 }
-                mark = g_mark;
-            }
-            if (!mark.isOurs) {
-                return;
-            }
-            const bool isDone = Engine::IsInsideAirlock(player) == isWanted;
-            const bool isAsking = !isDone && nowMs - mark.askedMs >= kAskAgainMs;
-            if (isAsking) {
-                Engine::SetInsideAirlock(player, isWanted);
-                REX::DEBUG("[Airlock] Asked for the player to count as inside={}", isWanted);
-            }
+                if (!isDone && nowMs - mark.askedMs >= kAskAgainMs) {
+                    Engine::SetInsideAirlock(*actor, isWanted);
+                    REX::DEBUG("[Airlock] Asked for 0x{:08X} to count as inside={}", mark.actorId, isWanted);
+                    mark.askedMs = nowMs;
+                }
 
-            std::scoped_lock lock{ g_mutex };
-            if (isAsking) {
-                g_mark.askedMs = nowMs;
-            }
-            if (!isWanted && isDone && nowMs - g_mark.wantedMs >= kScriptsAreLateMs) {
-                g_mark = {};
+                std::scoped_lock lock{ g_mutex };
+                const auto       found = std::ranges::find(g_marks, mark.actorId, &Mark::actorId);
+                if (found == g_marks.end()) {
+                    continue;  // a load has just begun
+                }
+                if (isCycleOver && isDone && nowMs - mark.wantedMs >= kScriptsAreLateMs) {
+                    g_marks.erase(found);
+                } else {
+                    found->askedMs = mark.askedMs;
+                    found->wantedMs = mark.wantedMs;
+                }
             }
         }
 
-        void ClearLeftoverMark(RE::PlayerCharacter& player, double nowMs)
+        // Companions can take a moment to be there after a load.
+        void ClearLeftoverMarks(RE::PlayerCharacter& player, double nowMs)
         {
-            if (!player.parentCell || !g_hasLoaded.exchange(false) || !Engine::IsInsideAirlock(player)) {
+            constexpr double kLookAgainMs = 500.0;
+
+            if (g_looksLeft == 0 || nowMs - g_lookedMs < kLookAgainMs) {
                 return;
             }
-            const auto ship = Engine::GetPlayerHomeShipSafe(&player);
-            if (ship && Engine::IsBayRampNear(player, ship.get())) {
-                REX::INFO("[Airlock] The save still had the player inside, so that ends now");
-                std::scoped_lock lock{ g_mutex };
-                g_mark = { .isOurs = true, .wantedMs = nowMs };
+            --g_looksLeft;
+            g_lookedMs = nowMs;
+            const auto       leftInside = Engine::FindLeftInsideAirlock(player);
+            std::scoped_lock lock{ g_mutex };
+            for (const auto actorId : leftInside) {
+                if (!std::ranges::contains(g_marks, actorId, &Mark::actorId)) {
+                    REX::INFO("[Airlock] The save still had 0x{:08X} inside, so that ends now", actorId);
+                    g_marks.push_back({ .actorId = actorId, .wantedMs = nowMs });
+                }
             }
         }
     }
@@ -213,6 +241,13 @@ namespace OSF::Seamless::BayAirlock
             std::scoped_lock lock{ g_mutex };
             g_session = session;
         }
+        // The player comes first. Suit Protocol takes a companion who is inside without them for one that the game has forgotten.
+        std::vector<std::uint32_t> inBay;
+        if (passage.isBoarding) {
+            inBay.push_back(RE::PlayerCharacter::GetSingleton()->GetFormID());
+            inBay.append_range(ramp.companions);
+        }
+        SetMarks(inBay, Engine::NowMs());
         if (rampRef && !passage.isBoarding && state != DoorOpenState::kClosed) {
             Engine::SetRampAtOnce(*rampRef, false);
         }
@@ -228,11 +263,11 @@ namespace OSF::Seamless::BayAirlock
         if (!main || main->quitGame || main->resetGame || main->isGameMenuPaused || !player || !player->parentCell) {
             return {};
         }
-        ClearLeftoverMark(*player, nowMs);
+        ClearLeftoverMarks(*player, nowMs);
 
         const auto before = GetSession();
         if (!before) {
-            UpdateMark(*player, false, nowMs);
+            UpdateMarks(false, true, nowMs);
             return {};
         }
 
@@ -291,9 +326,7 @@ namespace OSF::Seamless::BayAirlock
             RingBells();
         }
 
-        // The suit has to be on before the ramp comes down. So the player does not count as inside on the way out, or once
-        // the door shuts and they are still in the bay.
-        UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && isPlayerInBay && !isDoorShutting, nowMs);
+        UpdateMarks(IsBaySafe(cycle, isDoorShutting, isPlayerInBay), false, nowMs);
 
         switch (action) {
         case Action::kRaiseRamp:
@@ -341,13 +374,14 @@ namespace OSF::Seamless::BayAirlock
 
     void OnLoaded()
     {
-        g_hasLoaded = true;
+        constexpr int kLooks = 10;
+        g_looksLeft = kLooks;
     }
 
     void Forget()
     {
         std::scoped_lock lock{ g_mutex };
         g_session.reset();
-        g_mark = {};
+        g_marks.clear();
     }
 }
