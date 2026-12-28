@@ -410,13 +410,19 @@ namespace OSF::Seamless
         const RE::SaveLoadEvent& event,
         RE::BSTEventSource<RE::SaveLoadEvent>*)
     {
-        if (event.status == RE::SaveLoadEvent::Status::kBegin && IsSaveLoad(event.opType)) {
+        if (!IsSaveLoad(event.opType)) {
+            return RE::BSEventNotifyControl::kContinue;
+        }
+        if (event.status == RE::SaveLoadEvent::Status::kBegin) {
             constexpr auto kReason = "save load";
             StepOutOfOpenBay();
             AbandonCrossing(kReason);
             ShutOpenBaysAtOnce(kReason);
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
             ResetRuntimeState(kReason);
+        } else if (event.status == RE::SaveLoadEvent::Status::kFailed) {
+            // For example a quickload without a quicksave. The world is still there, but TESLoadGameEvent does not come.
+            BayAirlock::OnLoadEnded();
         }
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -436,7 +442,7 @@ namespace OSF::Seamless
         RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
         ResetRuntimeState("TESLoadGameEvent");
-        BayAirlock::OnLoaded();
+        BayAirlock::OnLoadEnded();
         return RE::BSEventNotifyControl::kContinue;
     }
 

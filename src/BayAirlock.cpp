@@ -44,7 +44,7 @@ namespace OSF::Seamless::BayAirlock
         std::vector<Mark>          g_marks;
         std::vector<std::uint32_t> g_held;  // companions who stand still while the ramp moves
         double                     g_lastMs{ 0.0 };
-        std::atomic<int>           g_looksLeft{ 0 };  // for whoever a save still had inside
+        std::atomic<int>           g_looksLeft{ 0 };  // for whoever is still inside after a load
         double                     g_lookedMs{ 0.0 };
 
         std::atomic<Sound::AkPlayingID> g_bells{ 0u };
@@ -202,7 +202,8 @@ namespace OSF::Seamless::BayAirlock
         {
             constexpr double kLookAgainMs = 500.0;
 
-            if (g_looksLeft == 0 || nowMs - g_lookedMs < kLookAgainMs) {
+            // Forget can set it to 0 from another thread right before this counts down.
+            if (g_looksLeft <= 0 || nowMs - g_lookedMs < kLookAgainMs) {
                 return;
             }
             --g_looksLeft;
@@ -211,7 +212,7 @@ namespace OSF::Seamless::BayAirlock
             std::scoped_lock lock{ g_mutex };
             for (const auto actorId : leftInside) {
                 if (!std::ranges::contains(g_marks, actorId, &Mark::actorId)) {
-                    REX::INFO("[Airlock] The save still had 0x{:08X} inside, so that ends now", actorId);
+                    REX::INFO("[Airlock] 0x{:08X} still counts as inside after a load, so that ends now", actorId);
                     g_marks.push_back({ .actorId = actorId, .wantedMs = nowMs });
                 }
             }
@@ -470,7 +471,7 @@ namespace OSF::Seamless::BayAirlock
         REX::DEBUG("[Airlock] ABORT ({})", reason ? reason : "");
     }
 
-    void OnLoaded()
+    void OnLoadEnded()
     {
         constexpr int kLooks = 10;
         g_looksLeft = kLooks;
@@ -478,6 +479,7 @@ namespace OSF::Seamless::BayAirlock
 
     void Forget()
     {
+        g_looksLeft = 0;
         std::scoped_lock lock{ g_mutex };
         g_session.reset();
         g_marks.clear();

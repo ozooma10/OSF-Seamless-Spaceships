@@ -48,8 +48,9 @@ namespace OSF::Seamless::BayAirlock
 
     // Before a save, a load, or when the player leaves some other way. Puts the ramp down at once.
     void Abort(const char* reason);
-    // A save from the middle of it can still have the player and companions inside.
-    void OnLoaded();
+    // Whether the load worked or failed. A save from the middle of it can still have the player and companions inside, and so
+    // can the world that stays when a load fails.
+    void OnLoadEnded();
     // The world is going away, and nothing in it may be touched any more.
     void Forget();
 }
