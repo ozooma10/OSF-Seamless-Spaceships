@@ -4,8 +4,8 @@
     Puts the player and Sarah at the foot of the Warwolf's ramp, to try the landing bay as an airlock by hand.
 .DESCRIPTION
     Plays an archived build with Suit Protocol in a private profile with a private save, in air that counts as unsafe.
-    Submit it to the game queue with -Play. It sends no desktop input, but reads two keys while the game has focus.
-    F11 starts over at the foot of the ramp. F10 repeats the saves, loads and moves by console command after which the
+    Submit it to the game queue with -Play. It sends no desktop input, but reads three keys while the game has focus.
+    F8 puts a stranger on the ramp. F11 starts over at the foot of the ramp. F10 repeats the saves, loads and moves by console command after which the
     player could not be moved any more in some runs, and then hands over again, to see whether they can still walk.
     It ends when Starfield is closed.
 #>
@@ -96,7 +96,7 @@ function Enter-Bay {
 
 # Returns the key, or nothing once the game has been closed. The run keeps each state it reads, so it shows where the player went.
 function Read-PlayKey {
-    $keys = @{ next=0x79; again=0x7A }  # F10 and F11
+    $keys = @{ stranger=0x77; next=0x79; again=0x7A }  # F8, F10 and F11
     $sinceState = [Diagnostics.Stopwatch]::StartNew()
     while (!$game.HasExited) {
         foreach ($name in $keys.Keys) {
@@ -110,6 +110,13 @@ function Read-PlayKey {
         }
         Start-Sleep -Milliseconds 30
     }
+}
+
+# They have to be close before they can be put on the ramp.
+function Add-Stranger {
+    Send-ShipCommand "$stranger.moveto player"
+    Start-Sleep -Seconds 1
+    Set-ActorInBay $stranger 6.5 0.3
 }
 
 function Invoke-StuckTry {
@@ -147,11 +154,15 @@ try {
     $null = Edit-ActiveRun $queue $env:OSF_GAME_RUN_ID { param($record) $record['handoffAtMs'] = Get-NowMs }
     $isPlaying = $true
     Publish-TestProgress 'Playing' $Session
-    $hello = 'Walk up the ramp with Sarah close behind you and press E at the bay door. F11 starts over, F10 goes on.'
+    $hello = 'Walk up the ramp with Sarah close behind you and press E at the bay door. F8 stranger on the ramp, F11 start over.'
     Show-Text $hello
     while ($key = Read-PlayKey) {
         try {
-            if ($key -eq 'next') { Invoke-StuckTry } else { Restore-AirlockSave; Show-Text $hello }
+            switch ($key) {
+                'stranger' { Add-Stranger }
+                'next' { Invoke-StuckTry }
+                'again' { Restore-AirlockSave; Show-Text $hello }
+            }
         } catch {
             if ($game.HasExited) { break }
             Write-Warning "$_ $($_.ScriptStackTrace)"
