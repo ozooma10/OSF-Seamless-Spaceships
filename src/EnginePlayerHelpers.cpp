@@ -65,13 +65,13 @@ namespace OSF::Seamless::Engine
         return true;
     }
 
-    bool SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept
+    bool SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept
     {
-        if (!player || !IsFinite(pos.x, pos.y, pos.z)) {
+        if (!actor || !IsFinite(pos.x, pos.y, pos.z)) {
             return false;
         }
         static REL::Relocation<void (*)(RE::Actor*, const RE::NiPoint3*, bool)> setPosition{ REL::ID(IDs::Actor_SetPosition) };
-        setPosition(player, &pos, true);
+        setPosition(actor, &pos, true);
         return true;
     }
 

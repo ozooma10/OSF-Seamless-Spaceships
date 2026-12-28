@@ -824,7 +824,7 @@ namespace OSF::Seamless::LadderClimb
             foot = climb->foot;
         }
         if (foot) {
-            (void)Engine::SetPlayerPositionSafe(player, *foot);
+            (void)Engine::SetActorPosition(player, *foot);
         }
         if (climb) {
             RemoveRoutes();

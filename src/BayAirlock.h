@@ -27,9 +27,10 @@ namespace OSF::Seamless::BayAirlock
         std::uint32_t shipId{ 0 };
         bool          isBoarding{ false };
     };
-    // The ramp that can shut the bay now, if there is one.
-    [[nodiscard]] std::optional<Engine::BayRamp> FindRamp(RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
-    void                                         Start(const Passage& passage, const Engine::BayRamp& ramp);
+    // The ramp that can shut the bay now, if there is one. On the way in, companions who stand on it come into the bay.
+    [[nodiscard]] std::optional<Engine::BayRamp> PrepareRamp(
+        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player, bool isBoarding);
+    void Start(const Passage& passage, const Engine::BayRamp& ramp);
 
     struct Update
     {

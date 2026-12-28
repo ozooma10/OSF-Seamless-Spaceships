@@ -83,7 +83,7 @@ namespace OSF::Seamless
             if (HasSlippedUnderBayFloor(frame, Vec3{ pos.x, pos.y, pos.z })) {
                 const RE::NiPoint3 onFloor{ pos.x, pos.y, frame.doorAPos.z };
                 const Vec3         velocity = ReadWalkingVelocity(player);
-                if (Engine::SetPlayerPositionSafe(player, onFloor)) {
+                if (Engine::SetActorPosition(player, onFloor)) {
                     // Being moved also stops the player.
                     (void)Engine::SetActorVelocity(*player, velocity);
                     REX::DEBUG("[Ship] Bay floor: lifted the player {:.2f} m", onFloor.z - pos.z);
@@ -99,7 +99,7 @@ namespace OSF::Seamless
         {
             const auto pos = player.GetPosition();
             if (const auto clear = StepOutOfDoorway(frame, Vec3{ pos.x, pos.y, pos.z })) {
-                (void)Engine::SetPlayerPositionSafe(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
+                (void)Engine::SetActorPosition(&player, RE::NiPoint3{ clear->x, clear->y, clear->z });
             }
         }
 
@@ -1327,8 +1327,8 @@ namespace OSF::Seamless
             g_unopenableDoors.Contains(linkedDoor->GetFormID())) {
             return false;
         }
-        const auto ramp = BayAirlock::FindRamp(
-            walk.isBoard ? door : *linkedDoor, Engine::ResolveLinkedDoor(walk.shipHandle).get());
+        const auto ramp = BayAirlock::PrepareRamp(
+            walk.isBoard ? door : *linkedDoor, Engine::ResolveLinkedDoor(walk.shipHandle).get(), player, walk.isBoard);
         // The interior gets the time that the ramp takes to load.
         if (!ramp || (walk.isBoard && !ships.PromoteOrPreMountForBayHold(walk.shipHandle, walk.shipFormId, info.destCell))) {
             return false;
@@ -2173,7 +2173,7 @@ namespace OSF::Seamless
         const auto  target = ToNiPoint3(isDoorBOpen ? crossing.target : MoveClearOfShutDoor(crossing.frame, crossing.target));
         // The game's floor check can still leave the player a little above the target, and in front of a door that stayed shut
         // the target is another one.
-        (void)Engine::SetPlayerPositionSafe(&player, target);
+        (void)Engine::SetActorPosition(&player, target);
         if (isDoorBOpen) {
             KeepWalkingSpeed(crossing.velocity);
         } else {
@@ -2189,13 +2189,13 @@ namespace OSF::Seamless
     {
         auto&      ships = ShipSubSceneManager::GetSingleton();
         const bool isInsideKept = !crossing.isBoard && ships.ConsumeExitReturnBayRetained();
-        (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(crossing.target));
+        (void)Engine::SetActorPosition(&player, ToNiPoint3(crossing.target));
         if (LadderHatch::OnCrossed(player, crossing.velocity.z, isInsideKept)) {
             (void)Engine::SetActorVelocity(player, crossing.velocity);  // being moved stops the player
             return;
         }
         // It had to shut, as for a save, so there is no shaft to carry on in.
-        (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(*crossing.hatchLanding));
+        (void)Engine::SetActorPosition(&player, ToNiPoint3(*crossing.hatchLanding));
         if (isInsideKept) {
             (void)ships.DetachManagedSubSceneIfNeeded("the hatch has shut");
         }

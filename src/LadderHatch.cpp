@@ -425,7 +425,7 @@ namespace OSF::Seamless::LadderHatch
         void StepAside(RE::PlayerCharacter& player)
         {
             const auto& landing = g_hatch->shaft.End(IsInside(g_hatch->pair, player)).landing;
-            (void)Engine::SetPlayerPositionSafe(&player, ToNiPoint3(landing));
+            (void)Engine::SetActorPosition(&player, ToNiPoint3(landing));
         }
 
         // Has the game change the cells. That happens in one of the next frames.

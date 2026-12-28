@@ -53,6 +53,37 @@ namespace OSF::Seamless
         return baseFormId == spec.rampBaseFormId && std::fabs(meters - spec.metersToRamp) <= kToleranceMeters;
     }
 
+    // The floor of a bay as seen from its outside door. On it, x is how far to the side something is and y how far out.
+    class BayFloor
+    {
+    public:
+        BayFloor(const Vec3& doorPos, const Vec3& rampPos) noexcept
+            : m_door(doorPos)
+        {
+            const float x = rampPos.x - doorPos.x;
+            const float y = rampPos.y - doorPos.y;
+            if (const float length = std::hypot(x, y); length > 0.0f) {
+                m_outward = { x / length, y / length };
+            }
+        }
+
+        [[nodiscard]] Vec2 Find(const Vec3& pos) const noexcept
+        {
+            const float x = pos.x - m_door.x;
+            const float y = pos.y - m_door.y;
+            return { x * m_outward.y - y * m_outward.x, x * m_outward.x + y * m_outward.y };
+        }
+
+        [[nodiscard]] Vec3 At(Vec2 spot) const noexcept
+        {
+            return { m_door.x + spot.x * m_outward.y + spot.y * m_outward.x, m_door.y - spot.x * m_outward.x + spot.y * m_outward.y, m_door.z };
+        }
+
+    private:
+        Vec3 m_door{};
+        Vec2 m_outward{};
+    };
+
     // Whether someone stands where the ramp moves, or right at its foot.
     [[nodiscard]] inline bool IsOnBayRamp(
         const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
@@ -62,16 +93,26 @@ namespace OSF::Seamless
         constexpr float kHalfWidthMeters = 2.0f;
         constexpr float kHeightMeters = 5.0f;
 
-        const float x = rampPos.x - doorPos.x;
-        const float y = rampPos.y - doorPos.y;
-        const float length = std::hypot(x, y);
-        if (length <= 0.0f || std::fabs(pos.z - doorPos.z) > kHeightMeters) {
-            return false;
+        const auto [side, out] = BayFloor{ doorPos, rampPos }.Find(pos);
+        return std::fabs(pos.z - doorPos.z) <= kHeightMeters && out > spec.metersToHinge - kFootMeters &&
+               out < spec.metersToHinge + kLongestMeters && std::fabs(side) < kHalfWidthMeters;
+    }
+
+    // Straight in from there to where the floor does not move, but not to where the player stands.
+    [[nodiscard]] inline Vec3 FindWayOffBayRamp(
+        const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos, const Vec3& playerPos) noexcept
+    {
+        constexpr float kFromHingeMeters = 0.6f;
+        constexpr float kFromMiddleMeters = 0.9f;  // the sides of the bay are not flat
+        constexpr float kFromPlayerMeters = 1.2f;
+
+        const BayFloor floor{ doorPos, rampPos };
+        const Vec2     player = floor.Find(playerPos);
+        Vec2           spot{ std::clamp(floor.Find(pos).x, -kFromMiddleMeters, kFromMiddleMeters), spec.metersToHinge - kFromHingeMeters };
+        if (std::hypot(spot.x - player.x, spot.y - player.y) < kFromPlayerMeters) {
+            spot.x = player.x + (player.x > 0.0f ? -kFromPlayerMeters : kFromPlayerMeters);
         }
-        const float out = ((pos.x - doorPos.x) * x + (pos.y - doorPos.y) * y) / length;
-        const float side = ((pos.x - doorPos.x) * y - (pos.y - doorPos.y) * x) / length;
-        return out > spec.metersToHinge - kFootMeters && out < spec.metersToHinge + kLongestMeters &&
-               std::fabs(side) < kHalfWidthMeters;
+        return floor.At(spot);
     }
 
     // After a crossing the door shuts behind the player, as there is no use for the ramp before that. In third person the

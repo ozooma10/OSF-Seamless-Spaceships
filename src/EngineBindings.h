@@ -527,11 +527,18 @@ namespace OSF::Seamless::Engine
     // The bay as an airlock (EngineAirlockHelpers.cpp)
     struct BayRamp
     {
-        std::uint32_t refFormId;
-        BayRampSpec   spec;
-        std::uint32_t inTheWayFormId;  // somebody who stands on it, or 0
+        struct Visitor
+        {
+            std::uint32_t formId;
+            Vec3          wayOff;
+        };
+
+        std::uint32_t        refFormId;
+        BayRampSpec          spec;
+        std::vector<Visitor> visitors;  // everyone who stands on it
     };
-    [[nodiscard]] std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
+    [[nodiscard]] std::optional<BayRamp> FindBayRamp(
+        const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player);
     [[nodiscard]] bool                   IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship);
     // As when the activator uses the door or a script opens it, with sound, events and pathing. It needs an animation graph.
     void                                 SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator = nullptr);
@@ -568,7 +575,7 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] std::optional<Vec3> GetActorVelocity(const RE::Actor& actor) noexcept;
     [[nodiscard]] bool                SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
     // Moves the body along and stops the player where they are put.
-    [[nodiscard]] bool                SetPlayerPositionSafe(RE::PlayerCharacter* player, const RE::NiPoint3& pos) noexcept;
+    [[nodiscard]] bool                SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept;
     // The key that keeps the player walking the way they look.
     void                              SetPlayerAutoMove(bool isOn) noexcept;
 

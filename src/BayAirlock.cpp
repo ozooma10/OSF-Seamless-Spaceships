@@ -1,5 +1,7 @@
 #include "BayAirlock.h"
 
+#include "CompanionArrival.h"
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -51,6 +53,23 @@ namespace OSF::Seamless::BayAirlock
         {
             const auto state = Engine::GetDoorOpenState(FindLoadedRef(doorId));
             return state == DoorOpenState::kOpen || IsDoorMoving(state);
+        }
+
+        // They stay on the ramp for as long as the player is at the door, so it is no use to wait. The game leaves companions
+        // outside while they fight, and strangers are not for this mod to move.
+        [[nodiscard]] bool BringCompanionsIn(const std::vector<Engine::BayRamp::Visitor>& visitors)
+        {
+            const bool canCome = std::ranges::all_of(visitors, [](const auto& visitor) {
+                const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId);
+                return actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate) && !actor->combatController;
+            });
+            if (canCome) {
+                for (const auto& [formId, wayOff] : visitors) {
+                    (void)Engine::SetActorPosition(RE::TESForm::LookupByID<RE::Actor>(formId), ToNiPoint3(wayOff));
+                    REX::DEBUG("[Airlock] 0x{:08X} comes off the ramp", formId);
+                }
+            }
+            return canCome;
         }
 
         // A teleport takes the keyword away again, and the player may turn back in the doorway. So this keeps asking.
@@ -125,7 +144,8 @@ namespace OSF::Seamless::BayAirlock
         return GetSession().has_value();
     }
 
-    std::optional<Engine::BayRamp> FindRamp(RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship)
+    std::optional<Engine::BayRamp> PrepareRamp(
+        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player, bool isBoarding)
     {
         const auto doorBase = outsideDoor.GetBaseObject();
         if (!doorBase || !FindBayRampSpec(doorBase->GetFormID())) {
@@ -135,15 +155,16 @@ namespace OSF::Seamless::BayAirlock
         const char*                    skipped = nullptr;
         if (!Engine::IsAirUnsafeAt(outsideDoor)) {
             skipped = "the air outside is safe";
-        } else if (ramp = Engine::FindBayRamp(outsideDoor, ship); !ramp) {
+        } else if (ramp = Engine::FindBayRamp(outsideDoor, ship, player); !ramp) {
             skipped = "it has no ramp of its own";
         } else if (!Engine::HasDoorAnimGraph(FindLoadedRef(ramp->refFormId))) {
             skipped = "the ramp cannot move";
-        } else if (ramp->inTheWayFormId != 0u) {
+        } else if (!ramp->visitors.empty() && !(isBoarding && BringCompanionsIn(ramp->visitors))) {
             skipped = "somebody is on the ramp";
         }
         if (skipped) {
-            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {} (0x{:08X})", outsideDoor.GetFormID(), skipped, ramp ? ramp->inTheWayFormId : 0u);
+            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {} (0x{:08X})", outsideDoor.GetFormID(), skipped,
+                ramp && !ramp->visitors.empty() ? ramp->visitors.front().formId : 0u);
             return std::nullopt;
         }
         return ramp;
@@ -205,7 +226,8 @@ namespace OSF::Seamless::BayAirlock
 
         const AirlockCycle::Input input{
             .ramp = rampState,
-            .isBayInUse = isBayInUse,
+            // Companions are still in the bay until they come after the player.
+            .isBayInUse = isBayInUse || (passage.isBoarding && CompanionArrival::IsWaiting()),
             .isDoorAjar = IsAjar(passage.doorId) || IsAjar(passage.otherDoorId),
             .isPlayerWaiting = door && !player->IsDead() && player->parentCell->IsInterior() != passage.isBoarding &&
                                player->GetPosition().GetDistance(door->GetPosition()) <= before->waitMeters,

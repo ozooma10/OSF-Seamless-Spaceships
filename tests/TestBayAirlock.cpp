@@ -202,6 +202,20 @@ void TestBayRamps()
     CHECK(IsOnBayRamp(*stroud, stroudDoor, stroudRamp, { -3.0f, 1.0f, -3.0f }));
     CHECK(!IsOnBayRamp(*stroud, stroudDoor, stroudRamp, { 0.0f, 0.0f, -1.25f }));
 
+    // A companion comes straight in, off the ramp, and not to where the player is.
+    const auto isAt = [](const Vec3& spot, const Vec3& expected) {
+        return std::hypot(spot.x - expected.x, spot.y - expected.y, spot.z - expected.z) < 0.01f;
+    };
+    const Vec3 atDoor{ 100.0f, 52.2f, 10.0f };
+    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, atDoor), { 100.5f, 53.74f, 10.0f }));
+    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 98.1f, 54.8f, 10.0f }, atDoor), { 99.1f, 53.74f, 10.0f }));
+    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, { 100.4f, 53.74f, 10.0f }), { 99.2f, 53.74f, 10.0f }));
+    CHECK(isAt(FindWayOffBayRamp(*stroud, stroudDoor, stroudRamp, { -2.0f, 0.5f, -2.0f }, { 1.6f, 0.0f, -1.25f }), { -0.24f, 0.5f, -1.25f }));
+    for (const Vec3& pos : { Vec3{ 98.1f, 54.8f, 10.0f }, Vec3{ 101.0f, 60.0f, 8.0f } }) {
+        CHECK(IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos));
+        CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
+    }
+
     CHECK(!ShouldShutAirlockDoor(true, true, 1000.0));
     CHECK(ShouldShutAirlockDoor(true, true, 1300.0));
     CHECK(!ShouldShutAirlockDoor(true, false, 1300.0));

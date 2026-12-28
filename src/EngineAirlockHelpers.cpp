@@ -53,7 +53,8 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship)
+    std::optional<BayRamp> FindBayRamp(
+        const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player)
     {
         constexpr float kReachMeters = 12.0f;  // up to the far end of the ramp
 
@@ -81,8 +82,13 @@ namespace OSF::Seamless::Engine
         if (rampId == 0u) {
             return std::nullopt;
         }
-        const auto inTheWay = std::ranges::find_if(actors, [&](const auto& actor) { return IsOnBayRamp(*spec, doorPos, rampPos, actor.second); });
-        return BayRamp{ rampId, *spec, inTheWay != actors.end() ? inTheWay->first : 0u };
+        BayRamp ramp{ .refFormId = rampId, .spec = *spec, .visitors = {} };
+        for (const auto& [id, pos] : actors) {
+            if (IsOnBayRamp(*spec, doorPos, rampPos, pos)) {
+                ramp.visitors.push_back({ id, FindWayOffBayRamp(*spec, doorPos, rampPos, pos, ToVec3(player.GetPosition())) });
+            }
+        }
+        return ramp;
     }
 
     bool IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship)
