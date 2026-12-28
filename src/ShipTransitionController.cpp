@@ -854,8 +854,10 @@ namespace OSF::Seamless
                 snap.isBoard ? BaySide::kExterior : BaySide::kInterior);
 
             if (step.action == WalkThroughAction::kCommit) {
-                if (openState == DoorOpenState::kOpen) {  // the player can also slip through while it still opens
+                if (openState == DoorOpenState::kOpen) {
                     OpenedDoors::RememberLook(*doorRef);
+                } else {
+                    OpenedDoors::RememberSwing(*doorRef);
                 }
                 auto crossing = StartCrossing(*player, pPos, snap.frame);
                 crossing.isBoard = snap.isBoard;
@@ -888,14 +890,12 @@ namespace OSF::Seamless
                     m_walkThrough = WalkThroughSession{};
                 }
             } else {
-                // Snapping the exterior leaf open against the player can throw them backwards. Let the swing finish
-                // out of sight with collision off. Crossing still waits for the seam.
+                // The exterior leaf can pin a player in its way to the jamb, and opening it at once can throw them backwards.
+                // So it swings through them. Crossing still waits for the seam.
                 if (step.action == WalkThroughAction::kClearSwing && !snap.swingHandled &&
                     shipSubMounted && snap.farDoor.state != FarDoor::State::kShut) {
                     snap.swingHandled = true;
-                    if (g_passableRefs.Add(doorRef)) {
-                        OpenedDoors::HideWhileOpening(*doorRef);
-                    }
+                    (void)g_passableRefs.Add(doorRef);
                 } else if (snap.swingHandled && openState == DoorOpenState::kOpen &&
                            IsClearOfDoorLeaf(snap.frame, ToVec3(doorRef->GetPosition()), ToVec3(pPos), GetCameraPos(*player))) {
                     // The player backed out. Restore the door so they can press it shut.
@@ -1096,7 +1096,7 @@ namespace OSF::Seamless
 
                 if (ret.commit) {
                     if (auto* const openCloseSelf = Engine::GetDoorOpenCloseForm(doorBRef); openCloseSelf) {
-                        // Known already, unless the player slipped through while that one still opened.
+                        // Known already, unless the player slipped through while that one still opened. It may still do so.
                         for (const auto doorId : { snap.doorFormId, snap.partnerDoorFormId }) {
                             if (auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId)) {
                                 OpenedDoors::RememberLook(*door);

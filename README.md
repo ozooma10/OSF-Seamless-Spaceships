@@ -6,7 +6,7 @@ lets you board and leave ships without a loading screen.
 
 Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
 
-If you reach a walk-in bay while the door is swinging toward you, the mod hides the moving door and turns off its collision once the cabin is ready. You still cross at the threshold. Stand back and the door swings open normally.
+If you stand in the way of a walk-in bay's door while it swings open, it passes through you instead of pushing you. You still cross at the threshold. If you walk through before the door is all the way open, it finishes opening behind you.
 
 While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
 
