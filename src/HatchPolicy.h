@@ -193,26 +193,30 @@ namespace OSF::Seamless
     }
 
     // The model that closes the shaft between two hatches which are this far apart. The hatches themselves only cover the
-    // lowest 2.93 m and the highest 0.50 m. There is one for each height of the game's own bays, and null for any other.
-    [[nodiscard]] constexpr const char* FindShaftModel(float shaftMeters) noexcept
+    // lowest 2.93 m and the highest 0.50 m.
+    struct ShaftModel
     {
-        struct ShaftModel
-        {
-            float       meters;
-            const char* path;
-        };
+        float       meters{ 0.0f };
+        const char* path{ nullptr };
+        float       lidRiseMeters{ 0.0f };  // of the lid outside, up to the slot that the model has for it
+    };
+
+    // There is one for each height of the game's own bays, and nothing for any other.
+    [[nodiscard]] constexpr std::optional<ShaftModel> FindShaftModel(float shaftMeters) noexcept
+    {
         constexpr std::array kModels{
-            ShaftModel{ 3.50f, "meshes/osfseamlessspaceships/hatchshaft350.nif" },  // Nova NG-6
-            ShaftModel{ 3.55f, "meshes/osfseamlessspaceships/hatchshaft355.nif" },  // both Deimos 120LD
-            ShaftModel{ 4.05f, "meshes/osfseamlessspaceships/hatchshaft405.nif" }   // Hope 4
+            ShaftModel{ .meters = 3.50f, .path = "meshes/osfseamlessspaceships/hatchshaft350.nif" },  // Nova NG-6
+            ShaftModel{ .meters = 3.55f, .path = "meshes/osfseamlessspaceships/hatchshaft355.nif" },  // both Deimos 120LD
+            // Hope 4. Its ceiling is 22 cm above the lid, which would slide into the open there.
+            ShaftModel{ .meters = 4.05f, .path = "meshes/osfseamlessspaceships/hatchshaft405.nif", .lidRiseMeters = 0.267f }
         };
         constexpr float kToleranceMeters = 0.02f;
-        for (const auto& [meters, path] : kModels) {
-            if (shaftMeters > meters - kToleranceMeters && shaftMeters < meters + kToleranceMeters) {
-                return path;
+        for (const auto& model : kModels) {
+            if (shaftMeters > model.meters - kToleranceMeters && shaftMeters < model.meters + kToleranceMeters) {
+                return model;
             }
         }
-        return nullptr;
+        return std::nullopt;
     }
 
     // What the lid of an open floor hatch collides with: everyone who walks, but not the player. In the game's collision filter

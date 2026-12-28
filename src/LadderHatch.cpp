@@ -197,6 +197,12 @@ namespace OSF::Seamless::LadderHatch
             ShowLid(true);
         }
 
+        // A lid that has to rise as well takes longer, so it never waits for the other one.
+        [[nodiscard]] float SecondLidDelay(const Lid& lid) noexcept
+        {
+            return lid.motion.Rises() ? 0.0f : kSecondLidDelaySec;
+        }
+
         // The one on the player's side goes first.
         void OpenLids()
         {
@@ -207,7 +213,7 @@ namespace OSF::Seamless::LadderHatch
                 return;
             }
             nearLid.motion.Open();
-            farLid.motion.Open(kSecondLidDelaySec);
+            farLid.motion.Open(SecondLidDelay(farLid));
             nearLid.isShown = farLid.isShown = false;
             // On the way down the cells change before the sound is over, and it would stay behind with the hatch.
             Engine::PlayDoorOpenSound(FindRef(g_hatch->HatchOn(isInside)), isInside ? RE::PlayerCharacter::GetSingleton() : nullptr);
@@ -223,7 +229,7 @@ namespace OSF::Seamless::LadderHatch
             auto& nearLid = hatch.LidOn(hatch.isPlayerInside);
             auto& farLid = hatch.LidOn(!hatch.isPlayerInside);
             farLid.motion.Close();
-            nearLid.motion.Close(kSecondLidDelaySec);
+            nearLid.motion.Close(SecondLidDelay(nearLid));
             nearLid.isShown = farLid.isShown = false;
             Engine::PlayDoorCloseSound(FindRef(hatch.HatchOn(hatch.isPlayerInside)));
 
@@ -570,6 +576,7 @@ namespace OSF::Seamless::LadderHatch
             OpenHatch hatch{};
             hatch.pair = *pair;
             hatch.shaft = *shaft;
+            hatch.outsideLid.motion = HatchLidMotion{ FindShaftModel(shaft->height).value_or(ShaftModel{}).lidRiseMeters };
             hatch.shipHandle = way.shipHandle;
             hatch.shipFormId = way.shipFormId;
             hatch.worldSpaceFormId = way.resolvedWs ? way.resolvedWs->GetFormID() : pair->worldSpaceFormId;

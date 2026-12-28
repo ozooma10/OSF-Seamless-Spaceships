@@ -112,10 +112,10 @@ void TestHatchPartsAndHulls()
 
     // Each of the game's bays has a model for its shaft, which is among the files that ship
     for (const float meters : { 3.50f, 3.55f, 4.05f }) {
-        const auto* const path = FindShaftModel(meters);
-        CHECK(path && std::filesystem::is_regular_file(std::filesystem::path{ "assets" } / path));
+        const auto model = FindShaftModel(meters);
+        CHECK(model && model->meters == meters && std::filesystem::is_regular_file(std::filesystem::path{ "assets" } / model->path));
+        CHECK(model && (model->lidRiseMeters > 0.0f) == (meters == 4.05f));  // only the Hope 4 has its ceiling above the lid
     }
-    CHECK(FindShaftModel(3.50f) != FindShaftModel(3.55f));
-    CHECK(FindShaftModel(4.0485f) == FindShaftModel(4.05f));
+    CHECK(FindShaftModel(4.0485f)->meters == 4.05f);
     CHECK(!FindShaftModel(3.80f));
 }

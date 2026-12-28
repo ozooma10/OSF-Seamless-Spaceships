@@ -36,7 +36,9 @@ TEXTURE_PER_METRE = 0.6
 
 BOTTOM = -0.5  # Of the inside hatch.
 OUTSIDE_LADDER_TOP, OUTSIDE_WALL_TOP, OUTSIDE_LAST_RUNG = 2.891, 2.929, 2.883  # Above the foot of the outside hatch.
-SHAFT_HEIGHTS = 3.50, 3.55, 4.05  # Nova NG-6, both Deimos 120LD and Hope 4, as in FindShaftModel.
+OUTSIDE_LID = 2.889, 2.929
+# Nova NG-6, both Deimos 120LD and Hope 4, each with how far the lid outside rises before it slides, as in FindShaftModel.
+SHAFTS = {3.50: 0.0, 3.55: 0.0, 4.05: 0.267}
 RUNG_SPACING = 0.25
 TOP_RISE = 0.5  # kLadderTopRiseMeters in EngineHatchParts.cpp
 
@@ -274,8 +276,11 @@ def build_ladder_top():
     return mesh
 
 
-def build_shaft(height):
-    """Returns the mesh, and how far below its place in the hatch another ring of cloth goes, if there is room for one."""
+def build_shaft(height, lid_rise):
+    """Returns the mesh, and how far below its place in the hatch another ring of cloth goes, if there is room for one.
+
+    A lid that rises needs a slot in the walls to slide into. There the slot takes the place of the solid wall above the cloth.
+    """
     mesh = Mesh()
     low = OUTSIDE_WALL_TOP - height
     high = -0.495
@@ -288,10 +293,19 @@ def build_shaft(height):
     if high - low < cloth + 0.1:
         mesh.ring(collar(low, high, FLANGE))
         return mesh, None
-    top = high - 0.110
-    mesh.ring(collar(top, high, FLANGE))
-    mesh.ring([(0.795, top - cloth), (0.795, top)])
-    mesh.ring(collar(low, top - cloth, FLANGE))
+    if lid_rise:
+        slot = OUTSIDE_LID[0] + lid_rise - height - 0.006, OUTSIDE_LID[1] + lid_rise - height + 0.002
+        ledge = slot[1] + 0.010
+        top = ledge + cloth
+        assert high <= top < high + 0.005, "The cloth has to end in the hatch above"
+        mesh.ring(collar(low, slot[0], FLANGE))
+        mesh.ring([(0.795, slot[0]), (0.795, top)])
+        mesh.ring(collar(slot[1], ledge, FLANGE))
+    else:
+        top = high - 0.110
+        mesh.ring(collar(top, high, FLANGE))
+        mesh.ring([(0.795, top - cloth), (0.795, top)])
+        mesh.ring(collar(low, top - cloth, FLANGE))
     panels(mesh, top - cloth, top)
     clamps(mesh, top - cloth / 2)
     return mesh, top + 0.100
@@ -355,8 +369,8 @@ def main():
 
     add("HatchLadder", build_ladder())
     add("HatchLadderTop", build_ladder_top())
-    for height in SHAFT_HEIGHTS:
-        add(f"HatchShaft{round(height * 100)}", *build_shaft(height))
+    for height, lid_rise in SHAFTS.items():
+        add(f"HatchShaft{round(height * 100)}", *build_shaft(height, lid_rise))
     for folder in ("Geometries", "Meshes"):
         shutil.rmtree(ASSETS / folder, ignore_errors=True)
     for name, data in files.items():

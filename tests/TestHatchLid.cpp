@@ -157,6 +157,58 @@ void TestHatchLidMotion()
     }
 }
 
+// The lid of the Hope 4 hangs 22 cm below the ceiling around it, and must never be seen beside its hatch.
+void TestRisingHatchLid()
+{
+    constexpr float kRise = 0.267f;
+    constexpr float kAboveCeiling = 0.262f;
+    constexpr float kRoomToTheSide = 0.013f;
+
+    float      sec = 0.0f;
+    const auto play = [&](HatchLidMotion& lid, float forSec) {
+        for (const float endSec = sec + forSec; lid.IsMoving() && sec < endSec; sec += kFrameSec) {
+            const auto before = lid.Pose();
+            lid.Advance(kFrameSec);
+            const auto& now = lid.Pose();
+            CHECK(now.slideMeters <= kRoomToTheSide || now.riseMeters >= kAboveCeiling);
+            CHECK(now.riseMeters >= 0.0f && now.riseMeters <= kRise);
+            CHECK(std::fabs(now.riseMeters - before.riseMeters) / kFrameSec < 2.0f);
+        }
+    };
+
+    // It opens nearly as fast as the others do, and comes back to exactly where the model has it.
+    HatchLidMotion lid{ kRise };
+    CHECK(lid.Rises() && !HatchLidMotion{}.Rises());
+    lid.Open();
+    play(lid, 5.0f);
+    CHECK(lid.IsOpen() && lid.OpenShare() == 1.0f && Near(lid.Pose().riseMeters, kRise));
+    CHECK(Near(sec, 1.22f, 0.03f));
+    sec = 0.0f;
+    lid.Close();
+    play(lid, 5.0f);
+    CHECK(lid.IsClosed());
+    CHECK(lid.Pose().slideMeters == 0.0f && lid.Pose().riseMeters == 0.0f && lid.Pose().latchRad == 0.0f);
+    CHECK(Near(sec, 1.34f, 0.03f));
+
+    // Nor when it turns back anywhere on its way.
+    for (float turnSec = 0.0f; turnSec < 1.4f; turnSec += 0.03f) {
+        HatchLidMotion opening{ kRise };
+        opening.Open();
+        play(opening, turnSec);
+        opening.Close();
+        play(opening, 5.0f);
+        CHECK(opening.IsClosed() && opening.Pose().slideMeters == 0.0f && opening.Pose().riseMeters == 0.0f);
+
+        opening.Open();
+        play(opening, 5.0f);
+        opening.Close();
+        play(opening, turnSec);
+        opening.Open();
+        play(opening, 5.0f);
+        CHECK(opening.IsOpen() && Near(opening.OpenShare(), 1.0f) && Near(opening.Pose().riseMeters, kRise));
+    }
+}
+
 void TestHatchLidPlacement()
 {
     // Shut means exactly where the model has it.
@@ -173,6 +225,7 @@ void TestHatchLidPlacement()
         const auto         lid = PlaceLidPiece(pose, false);
         CHECK(lid.pos.x == 0.0f && lid.pos.y == -0.8f && lid.pos.z == 0.0f);
         CHECK(lid.axes[0].x == 1.0f && lid.axes[1].y == 1.0f);
+        CHECK(PlaceLidPiece({ .riseMeters = 0.2f }, false).pos.z == 0.2f);
         const auto latch = PlaceLidPiece(pose, true);
         CHECK(latch.pos.y == -0.8f);
         CHECK(Near(latch.axes[0].x, std::cos(1.0f)) && Near(latch.axes[0].y, -std::sin(1.0f)));  // clockwise from above
