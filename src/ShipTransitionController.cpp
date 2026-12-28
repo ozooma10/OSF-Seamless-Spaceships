@@ -1462,6 +1462,22 @@ namespace OSF::Seamless
             static inline REL::THook Original{ REL::ID(Engine::IDs::DoorActivate), Engine::Offsets::kDoorActivateSetOpenStateCall, Modified };
         };
 
+        // Once the player has used a door that leads elsewhere, the game takes the use key away from them until it has moved them
+        // there, or for seven seconds. A bay moves nobody until they walk or climb through it, and its prompts need the key.
+        struct LockAfterDoorUse
+        {
+            static inline std::atomic<bool> isBayUsed{ false };  // by the press that the game is dealing with
+
+            static void Modified(RE::TESObjectREFR* player, const char* name, RE::USER_EVENT_FLAG controls)
+            {
+                if (!isBayUsed.exchange(false)) {
+                    Original(player, name, controls);
+                }
+            }
+
+            static inline REL::THook Original{ REL::ID(Engine::IDs::Player_ActivateRef), Engine::Offsets::kPlayerActivateRefLockCall, Modified };
+        };
+
         struct DoorActivate
         {
             [[nodiscard]] static bool UseOpenBay(ShipTransitionController& ctrl, RE::TESObjectREFR& door, Vec3 playerPos)
@@ -1542,8 +1558,11 @@ namespace OSF::Seamless
 
                 // 2. Handle ladder bays and presses on either door of an open walk-in bay.
                 if (doorRef && player && activator == player) {
+                    LockAfterDoorUse::isBayUsed = false;
                     if (LadderHatch::TryUse(*doorRef, *player) || UseOpenBay(ctrl, *doorRef, ToVec3(player->GetPosition())) ||
                         ctrl.UseAirlock(*doorRef, *player)) {
+                        // On the way to the ladder the player has to leave the view alone. The end of the climb unlocks it all.
+                        LockAfterDoorUse::isBayUsed = !LadderClimb::IsRequested();
                         return true;
                     }
                 }
@@ -1552,7 +1571,8 @@ namespace OSF::Seamless
 
                 // 3. Hold walk-in bay doors as soon as Activate starts opening them.
                 if (activated && doorRef && player && activator == player) {
-                    (void)ctrl.HoldOpeningDoor(*doorRef, *player);
+                    LockAfterDoorUse::isBayUsed =
+                        ctrl.HoldOpeningDoor(*doorRef, *player) && GetOpenBayDoors().Contains(doorRef->GetFormID());
                 }
 
                 return activated;
@@ -2122,7 +2142,7 @@ namespace OSF::Seamless
         using namespace Engine::IDs;
         using namespace Engine::Offsets;
         return Engine::AreInstalled<
-            Hooks::DoorActivate, Hooks::ToggleUsedDoor, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
+            Hooks::DoorActivate, Hooks::LockAfterDoorUse, Hooks::ToggleUsedDoor, Hooks::DoorHandleOpen, Hooks::AnimGraphInstantiate,
             Hooks::SwapTeleportRequest, Hooks::MainWaitPumpMessages, Hooks::MainUpdateStartLoadingScreen,
             Hooks::PositionPlayer<MainPositionPlayerCaller1, kMainCaller1PositionCall>,
             Hooks::PositionPlayer<MainPositionPlayerCaller2, kMainCaller2PositionCall>,

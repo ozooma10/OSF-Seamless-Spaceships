@@ -127,6 +127,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t PathingResolveLocation = 133634;             // RVA 0x2675230
         inline constexpr std::uint64_t PathingDestroyLocation = 133599;             // RVA 0x2671980
         inline constexpr std::uint64_t NavMeshInfoMapsPtr = 937521;                 // RVA 0x5FD8180 (+0x78)
+        inline constexpr std::uint64_t Player_ActivateRef = 102689;                 // RVA 0x1A368A0
         inline constexpr std::uint64_t Player_StartTraversal = 102664;              // RVA 0x1A2FE20
         inline constexpr std::uint64_t Actor_CancelTraversal = 101263;              // RVA 0x1958CF0
         inline constexpr std::uint64_t PlayerCameraPopState = 113421;               // RVA 0x1E8F130
@@ -164,6 +165,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::size_t    kDoorHandleOpenVtableSlot = 3;              // ID 411721 slot 3 -> ID 61401 (DoorHandleOpen)
         inline constexpr std::size_t    kDoorActivateVtableSlot = 84;               // ID 411733 slot 84 -> ID 61390 (DoorActivate)
         inline constexpr std::ptrdiff_t kDoorActivateSetOpenStateCall = 0x0746;     // ID 61390 + 0x0746 -> ID 47130 (DoorSetOpenState)
+        inline constexpr std::ptrdiff_t kPlayerActivateRefLockCall = 0x07F5;        // ID 102689 + 0x07F5 -> ID 63646 (Ref_DisableUserEvents)
         inline constexpr std::size_t    kLoadScreenPlayerMovedVtableSlot = 1;       // ID 435716 slot 1 -> ID 85280 (LoadScreenRendering_PlayerMoved)
         inline constexpr std::size_t    kAnimGraphCompInstantiateVtableSlot = 0;    // ID 393408 slot 0 -> ID 41167 (AnimGraphCompInstantiate)
         inline constexpr std::size_t    kFadeNodeUpdateVtableSlot = 73;             // ID 472039 slot 73 -> ID 126944 (FadeNode_Update)
