@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -16,14 +17,15 @@ namespace OSF::Seamless::BayAirlock
         using Action = AirlockCycle::Action;
         using Phase = AirlockCycle::Phase;
         using Sound = RE::BGSAudio::AkSoundEngine;
+        using Visitor = Engine::BayVisitors::Visitor;
 
         struct Session
         {
-            Passage       passage{};
-            std::uint32_t rampId{ 0 };
-            float         waitMeters{ 0.0f };  // how far from the door the player still waits for it
-            AirlockCycle  cycle{};
-            bool          isWarning{ false };
+            Passage         passage{};
+            Engine::BayRamp ramp{};
+            float           waitMeters{ 0.0f };  // how far from the door the player still waits for it
+            AirlockCycle    cycle{};
+            bool            isWarning{ false };
         };
 
         // Someone who counts as inside an airlock because of this mod: the player, or a companion in the bay with them. Scripts
@@ -77,34 +79,47 @@ namespace OSF::Seamless::BayAirlock
             REX::DEBUG("[Airlock] BELLS playing={}", g_bells.load());
         }
 
-        // They stay on the ramp for as long as the player is at the door, so it is no use to wait. The game leaves companions
-        // outside while they fight, and strangers are not for this mod to move.
-        [[nodiscard]] bool BringCompanionsIn(const std::vector<Engine::BayRamp::Visitor>& visitors)
+        void StopBells()
         {
-            const bool canCome = std::ranges::all_of(visitors, [](const auto& visitor) {
-                const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId);
-                return actor && Engine::IsCompanion(*actor) && !actor->combatController;
-            });
-            if (canCome) {
-                for (const auto& [formId, wayOff] : visitors) {
-                    (void)Engine::SetActorPosition(RE::TESForm::LookupByID<RE::Actor>(formId), ToNiPoint3(wayOff));
-                    REX::DEBUG("[Airlock] 0x{:08X} comes off the ramp", formId);
-                }
-            }
-            return canCome;
+            constexpr std::int32_t kFadeMs = 300;
+            Sound::StopPlayingID(g_bells.exchange(0u), kFadeMs);
         }
 
-        // For whoever is not in the bay, this only takes back what is left of an earlier time.
-        void SetMarks(const std::vector<std::uint32_t>& inBay, double nowMs)
+        // The game leaves companions outside while they fight, and strangers are not for this mod to move.
+        [[nodiscard]] bool CanBringIn(const Visitor& visitor)
+        {
+            const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId);
+            return actor && Engine::IsCompanion(*actor) && !actor->combatController;
+        }
+
+        // Companions stay on the ramp for as long as the player is at the door, or walk onto it while it moves. So it is no use
+        // to wait for them.
+        void BringCompanionsIn(const Engine::BayRamp& ramp, const RE::PlayerCharacter& player, Engine::BayVisitors& visitors)
+        {
+            std::erase_if(visitors.onRamp, [&](const Visitor& visitor) {
+                if (!CanBringIn(visitor)) {
+                    return false;
+                }
+                std::vector<Vec3> others;
+                std::ranges::transform(visitors.inBay, std::back_inserter(others), &Visitor::pos);
+                const Vec3 spot =
+                    FindSpotInBay(ramp.spec, ramp.doorPos, ramp.rampPos, visitor.pos, ToVec3(player.GetPosition()), others);
+                (void)Engine::SetActorPosition(RE::TESForm::LookupByID<RE::Actor>(visitor.formId), ToNiPoint3(spot));
+                REX::DEBUG("[Airlock] 0x{:08X} comes off the ramp from ({:.2f},{:.2f},{:.2f})",
+                    visitor.formId, visitor.pos.x, visitor.pos.y, visitor.pos.z);
+                visitors.inBay.push_back({ visitor.formId, spot });
+                return true;
+            });
+        }
+
+        // They stay marked until the next time, wherever they go in the bay. A suit that comes and goes can be seen and heard.
+        void AddMark(std::uint32_t actorId, double nowMs)
         {
             std::scoped_lock lock{ g_mutex };
-            for (auto& mark : g_marks) {
-                mark.isInBay = std::ranges::contains(inBay, mark.actorId);
-            }
-            for (const auto actorId : inBay) {
-                if (!std::ranges::contains(g_marks, actorId, &Mark::actorId)) {
-                    g_marks.push_back({ .actorId = actorId, .isInBay = true, .wantedMs = nowMs });
-                }
+            if (const auto found = std::ranges::find(g_marks, actorId, &Mark::actorId); found != g_marks.end()) {
+                found->isInBay = true;
+            } else {
+                g_marks.push_back({ .actorId = actorId, .isInBay = true, .wantedMs = nowMs });
             }
         }
 
@@ -196,8 +211,8 @@ namespace OSF::Seamless::BayAirlock
         return GetSession().has_value();
     }
 
-    std::optional<Engine::BayRamp> PrepareRamp(
-        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player, bool isBoarding)
+    std::optional<Engine::BayRamp> FindUsableRamp(
+        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, bool isBoarding)
     {
         const auto doorBase = outsideDoor.GetBaseObject();
         if (!doorBase || !HasBayRamp(doorBase->GetFormID())) {
@@ -207,16 +222,16 @@ namespace OSF::Seamless::BayAirlock
         const char*                    skipped = nullptr;
         if (!Engine::IsAirUnsafeAt(outsideDoor)) {
             skipped = "the air outside is safe";
-        } else if (ramp = Engine::FindBayRamp(outsideDoor, ship, player); !ramp) {
+        } else if (ramp = Engine::FindBayRamp(outsideDoor, ship); !ramp) {
             skipped = "it has no ramp of its own";
         } else if (!Engine::HasDoorAnimGraph(FindLoadedRef(ramp->refFormId))) {
             skipped = "the ramp cannot move";
-        } else if (!ramp->visitors.empty() && !(isBoarding && BringCompanionsIn(ramp->visitors))) {
+        } else if (!std::ranges::all_of(Engine::FindBayVisitors(*ramp).onRamp,
+                       [&](const Visitor& visitor) { return isBoarding && CanBringIn(visitor); })) {
             skipped = "somebody is on the ramp";
         }
         if (skipped) {
-            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {} (0x{:08X})", outsideDoor.GetFormID(), skipped,
-                ramp && !ramp->visitors.empty() ? ramp->visitors.front().formId : 0u);
+            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {}", outsideDoor.GetFormID(), skipped);
             return std::nullopt;
         }
         return ramp;
@@ -230,24 +245,20 @@ namespace OSF::Seamless::BayAirlock
         const auto  state = Engine::GetDoorOpenState(rampRef);
         Session     session{
                 .passage = passage,
-                .rampId = ramp.refFormId,
+                .ramp = ramp,
                 .waitMeters = passage.isBoarding ? ramp.spec.metersToHinge + 0.5f : kInsideMeters,
         };
         session.cycle.Start(passage.isBoarding);
-        if (const auto last = GetSession(); last && last->rampId != ramp.refFormId) {
+        if (const auto last = GetSession(); last && last->ramp.refFormId != ramp.refFormId) {
             Abort("another bay opens");
         }
         {
             std::scoped_lock lock{ g_mutex };
             g_session = session;
+            for (auto& mark : g_marks) {
+                mark.isInBay = false;
+            }
         }
-        // The player comes first. Suit Protocol takes a companion who is inside without them for one that the game has forgotten.
-        std::vector<std::uint32_t> inBay;
-        if (passage.isBoarding) {
-            inBay.push_back(RE::PlayerCharacter::GetSingleton()->GetFormID());
-            inBay.append_range(ramp.companions);
-        }
-        SetMarks(inBay, Engine::NowMs());
         if (rampRef && !passage.isBoarding && state != DoorOpenState::kClosed) {
             Engine::SetRampAtOnce(*rampRef, false);
         }
@@ -272,7 +283,8 @@ namespace OSF::Seamless::BayAirlock
         }
 
         const Passage passage = before->passage;
-        auto* const   ramp = FindLoadedRef(before->rampId);
+        const auto    rampId = before->ramp.refFormId;
+        auto* const   ramp = FindLoadedRef(rampId);
         if (!ramp || !Engine::HasDoorAnimGraph(ramp) || !Engine::IsShipStillLanded(passage.shipId)) {
             REX::DEBUG("[Airlock] END, the ship has taken its ramp along");
             {
@@ -290,15 +302,36 @@ namespace OSF::Seamless::BayAirlock
         const bool isDoorShutting = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
                                     LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
 
+        // Nobody may be where the ramp moves, from the press until it is down again.
+        const bool isRaising = before->cycle.GetPhase() == Phase::kRaising;
+        const bool isRampDown = rampState == DoorOpenState::kOpen;
+        auto       visitors = isRaising || !isRampDown ? Engine::FindBayVisitors(before->ramp) : Engine::BayVisitors{};
+        BringCompanionsIn(before->ramp, *player, visitors);
+        const bool isRampTaken = std::ranges::any_of(visitors.onRamp, [&](const Visitor& visitor) {
+            const auto& [refFormId, spec, doorPos, rampPos] = before->ramp;
+            return !isRaising || isRampDown || IsCarriedByBayRamp(spec, doorPos, rampPos, visitor.pos);
+        });
+        if (passage.isBoarding && before->cycle.IsBusy()) {
+            // The player comes first. Suit Protocol takes a companion who is inside without them for one that the game has
+            // forgotten.
+            AddMark(player->GetFormID(), nowMs);
+            for (const auto& visitor : visitors.inBay) {
+                if (const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(visitor.formId); actor && Engine::IsCompanion(*actor)) {
+                    AddMark(visitor.formId, nowMs);
+                }
+            }
+        }
+
         const AirlockCycle::Input input{
             .ramp = rampState,
-            // Companions are still in the bay until they come after the player.
-            .isBayInUse = isBayInUse || LadderHatch::Holds(passage.doorId) || (passage.isBoarding && CompanionArrival::IsWaiting()),
+            // Companions come after the player a little later, through the bay.
+            .isBayInUse = isBayInUse || LadderHatch::Holds(passage.doorId) || CompanionArrival::IsWaiting(),
             .isDoorAjar = IsAjar(passage.doorId) || IsAjar(passage.otherDoorId),
             .isDoorShutting = isDoorShutting,
             .isPlayerInBay = isPlayerInBay,
             .isPlayerWaiting = door && !player->IsDead() && isPlayerInBay == passage.isBoarding &&
                                player->GetPosition().GetDistance(door->GetPosition()) <= before->waitMeters,
+            .isRampTaken = isRampTaken,
             .dtMs = dtMs,
         };
 
@@ -312,16 +345,16 @@ namespace OSF::Seamless::BayAirlock
             }
             action = g_session->cycle.Update(input);
             cycle = g_session->cycle;
-            isWarning = IsAirlockWarning(cycle.GetPhase(), isDoorShutting, isPlayerInBay);
+            isWarning = IsAirlockWarning(cycle.GetPhase(), isDoorShutting && cycle.IsSealed(), isPlayerInBay);
             g_session->isWarning = isWarning;
             if (cycle.GetPhase() == Phase::kIdle) {
                 g_session.reset();
             }
         }
         if (action != Action::kNone || cycle.GetPhase() != before->cycle.GetPhase()) {
-            REX::DEBUG("[Airlock] STEP action={} phase={} sealed={} rampState={} bayInUse={} doorAjar={} waiting={}",
+            REX::DEBUG("[Airlock] STEP action={} phase={} sealed={} rampState={} bayInUse={} doorAjar={} waiting={} rampTaken={}",
                 static_cast<unsigned>(action), static_cast<unsigned>(cycle.GetPhase()), cycle.IsSealed(),
-                static_cast<unsigned>(rampState), input.isBayInUse, input.isDoorAjar, input.isPlayerWaiting);
+                static_cast<unsigned>(rampState), input.isBayInUse, input.isDoorAjar, input.isPlayerWaiting, isRampTaken);
         }
 
         if (isWarning && !before->isWarning) {
@@ -338,13 +371,17 @@ namespace OSF::Seamless::BayAirlock
             Engine::SetOpenState(*ramp, true);
             break;
         case Action::kDropRamp:
-            REX::WARN("[Airlock] Ramp 0x{:08X} did not come down, so it is put there", before->rampId);
+            if (cycle.IsRampTaken()) {
+                StopBells();
+            } else {
+                REX::WARN("[Airlock] Ramp 0x{:08X} did not come down, so it is put there", rampId);
+            }
             Engine::SetRampAtOnce(*ramp, true);
             break;
         case Action::kOpenDoor:
-            if (!cycle.IsSealed()) {
+            if (!cycle.IsSealed() && !cycle.IsRampTaken()) {
                 REX::WARN("[Airlock] Ramp 0x{:08X} did not come up (state {}), so the door opens without it",
-                    before->rampId, static_cast<unsigned>(rampState));
+                    rampId, static_cast<unsigned>(rampState));
             }
             return { action, passage };
         case Action::kGiveUp:
@@ -366,11 +403,10 @@ namespace OSF::Seamless::BayAirlock
             return;
         }
         // Even if it still looks as if it were down: it may only just have been told to come up.
-        if (auto* const ramp = FindLoadedRef(session->rampId); ramp && Engine::IsShipStillLanded(session->passage.shipId)) {
+        if (auto* const ramp = FindLoadedRef(session->ramp.refFormId); ramp && Engine::IsShipStillLanded(session->passage.shipId)) {
             Engine::SetRampAtOnce(*ramp, true);
         }
-        constexpr std::int32_t kFadeMs = 300;
-        Sound::StopPlayingID(g_bells.exchange(0u), kFadeMs);
+        StopBells();
         REX::DEBUG("[Airlock] ABORT ({})", reason ? reason : "");
     }
 

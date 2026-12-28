@@ -10,9 +10,9 @@ namespace
     using namespace OSF::Seamless;
 
     // A ladder hatch can face any way in its bay, so its direction is the one to the ramp.
-    [[nodiscard]] float FindYawToRamp(RE::TESObjectREFR& hatch, RE::TESObjectREFR& ship, const RE::PlayerCharacter& player)
+    [[nodiscard]] float FindYawToRamp(RE::TESObjectREFR& hatch, RE::TESObjectREFR& ship)
     {
-        const auto        found = Engine::FindBayRamp(hatch, &ship, player);
+        const auto        found = Engine::FindBayRamp(hatch, &ship);
         const auto* const ramp = found ? RE::TESForm::LookupByID<RE::TESObjectREFR>(found->refFormId) : nullptr;
         if (!ramp) {
             return hatch.GetAngleZ();
@@ -89,10 +89,10 @@ namespace
                 result.yaw = info.doorRot.z;
                 result.seat = 0;
                 if (IsLandingHatch(info.baseFormId)) {
-                    const auto       ramp = Engine::FindBayRamp(*ref, home.get(), *player);
+                    const auto       ramp = Engine::FindBayRamp(*ref, home.get());
                     const auto       in = linked->GetPosition();
                     const auto&      landing = info.destPos;
-                    result.yaw = FindYawToRamp(*ref, *home, *player);
+                    result.yaw = FindYawToRamp(*ref, *home);
                     REX::INFO("Hatch ramp=0x{:08X} inside=({:.3f},{:.3f},{:.3f}) landing=({:.3f},{:.3f},{:.3f}) turned={:.4f}",
                         ramp ? ramp->refFormId : 0u, in.x, in.y, in.z, landing.x, landing.y, landing.z,
                         ref->GetAngleZ() - linked->GetAngleZ());
@@ -275,9 +275,10 @@ namespace
         if (!player || !player->parentCell || !outside || !inside || Engine::IsWorldGoingAway()) {
             return 0u;
         }
-        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship), *player)) {
+        if (const auto found = Engine::FindBayRamp(*outside, RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.ship))) {
             capture.seat = found->refFormId;
-            std::atomic_ref(capture.stackTop).store(found->visitors.empty() ? 0u : found->visitors.front().formId);
+            const auto onRamp = Engine::FindBayVisitors(*found).onRamp;
+            std::atomic_ref(capture.stackTop).store(onRamp.empty() ? 0u : onRamp.front().formId);
         }
         auto* const ramp = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.seat);
         if (!ramp) {

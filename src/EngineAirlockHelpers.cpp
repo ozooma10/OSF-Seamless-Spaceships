@@ -64,8 +64,7 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    std::optional<BayRamp> FindBayRamp(
-        const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player)
+    std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship)
     {
         constexpr float kReachMeters = 14.0f;  // up to the far end of the longest ramp
 
@@ -74,40 +73,39 @@ namespace OSF::Seamless::Engine
             return std::nullopt;
         }
 
-        const Vec3                                  doorPos = ToVec3(outsideDoor.GetPosition());
-        const BayRampSpec*                          spec = nullptr;
-        std::uint32_t                               rampId = 0u;
-        Vec3                                        rampPos{};
-        std::vector<std::pair<std::uint32_t, Vec3>> actors;
+        const Vec3             doorPos = ToVec3(outsideDoor.GetPosition());
+        std::optional<BayRamp> ramp;
         VisitAroundShip(outsideDoor, kReachMeters, ship, [&](RE::TESObjectREFR& ref) {
+            const auto base = ref.GetBaseObject();
             const Vec3 pos = ToVec3(ref.GetPosition());
-            if (const auto* const actor = ref.As<RE::Actor>()) {
-                if (!actor->IsDead()) {
-                    actors.emplace_back(ref.GetFormID(), pos);
-                }
-            } else if (const auto base = ref.GetBaseObject()) {
-                if (const auto* const found = FindBayRampSpec(doorBase->GetFormID(), doorPos, base->GetFormID(), pos)) {
-                    spec = found;
-                    rampId = ref.GetFormID();
-                    rampPos = pos;
-                }
+            if (const auto* const spec = base ? FindBayRampSpec(doorBase->GetFormID(), doorPos, base->GetFormID(), pos) : nullptr) {
+                ramp = BayRamp{ .refFormId = ref.GetFormID(), .spec = *spec, .doorPos = doorPos, .rampPos = pos };
             }
         });
-        if (!spec) {
-            return std::nullopt;
-        }
-        BayRamp ramp{ .refFormId = rampId, .spec = *spec };
-        for (const auto& [id, pos] : actors) {
-            const bool        isOnRamp = IsOnBayRamp(*spec, doorPos, rampPos, pos);
-            const auto* const actor = RE::TESForm::LookupByID<RE::Actor>(id);
-            if (actor && IsCompanion(*actor) && (isOnRamp || IsInBay(*spec, doorPos, rampPos, pos))) {
-                ramp.companions.push_back(id);
-            }
-            if (isOnRamp) {
-                ramp.visitors.push_back({ id, FindWayOffBayRamp(*spec, doorPos, rampPos, pos, ToVec3(player.GetPosition())) });
-            }
-        }
         return ramp;
+    }
+
+    BayVisitors FindBayVisitors(const BayRamp& ramp)
+    {
+        BayVisitors       visitors;
+        const auto* const lists = RE::ProcessLists::GetSingleton();
+        if (!lists) {
+            return visitors;
+        }
+        for (const auto& handle : lists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || actor.get() == RE::PlayerCharacter::GetSingleton() || actor->IsDead() || actor->IsDisabled() ||
+                !actor->parentCell || actor->parentCell->IsInterior()) {
+                continue;
+            }
+            const Vec3 pos = ToVec3(actor->GetPosition());
+            if (IsOnBayRamp(ramp.spec, ramp.doorPos, ramp.rampPos, pos)) {
+                visitors.onRamp.push_back({ actor->GetFormID(), pos });
+            } else if (IsInBay(ramp.spec, ramp.doorPos, ramp.rampPos, pos)) {
+                visitors.inBay.push_back({ actor->GetFormID(), pos });
+            }
+        }
+        return visitors;
     }
 
     void SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator)

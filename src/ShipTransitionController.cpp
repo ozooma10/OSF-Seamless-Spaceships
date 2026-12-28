@@ -1329,8 +1329,8 @@ namespace OSF::Seamless
             g_unopenableDoors.Contains(linkedDoor->GetFormID())) {
             return false;
         }
-        const auto ramp = BayAirlock::PrepareRamp(
-            walk.isBoard ? door : *linkedDoor, Engine::ResolveLinkedDoor(walk.shipHandle).get(), player, walk.isBoard);
+        const auto ramp = BayAirlock::FindUsableRamp(
+            walk.isBoard ? door : *linkedDoor, Engine::ResolveLinkedDoor(walk.shipHandle).get(), walk.isBoard);
         // The interior gets the time that the ramp takes to load.
         if (!ramp || (walk.isBoard && !ships.PromoteOrPreMountForBayHold(walk.shipHandle, walk.shipFormId, info.destCell))) {
             return false;

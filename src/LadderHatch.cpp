@@ -587,14 +587,14 @@ namespace OSF::Seamless::LadderHatch
         }
 
         // Raises the ramp first where the bay is an airlock.
-        [[nodiscard]] bool StartAirlock(const OpenHatch& hatch, const RE::PlayerCharacter& player)
+        [[nodiscard]] bool StartAirlock(const OpenHatch& hatch)
         {
             auto* const outside = FindRef(hatch.pair.outsideFormId);
             if (!ConfigManager::GetSingleton().Get().ship.bayAirlock || !outside) {
                 return false;
             }
-            const auto ramp = BayAirlock::PrepareRamp(
-                *outside, Engine::ResolveLinkedDoor(hatch.shipHandle).get(), player, !hatch.isPlayerInside);
+            const auto ramp = BayAirlock::FindUsableRamp(
+                *outside, Engine::ResolveLinkedDoor(hatch.shipHandle).get(), !hatch.isPlayerInside);
             if (!ramp) {
                 return false;
             }
@@ -641,7 +641,7 @@ namespace OSF::Seamless::LadderHatch
                 return false;
             }
             if (airlock == Airlock::kStart) {
-                if (StartAirlock(*hatch, player)) {
+                if (StartAirlock(*hatch)) {
                     return true;
                 }
                 BayAirlock::Abort(kReason);

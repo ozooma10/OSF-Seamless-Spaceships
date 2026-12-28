@@ -3,6 +3,7 @@
 
 $bayOpen,$bayOpening,$bayClosed,$bayClosing = 1,2,3,4
 $sarah = 0x5986
+$technicians = '00252348','00252349'  # of the spaceport, who walk over the ramp
 
 function ConvertFrom-AirlockSample([uint32]$Bits) {
     if (!($Bits -band 0x1000)) { return }
@@ -115,8 +116,6 @@ function Add-AirlockShip {
     $script:ship = Get-ShipBay
     if ($ship.base -notin $course.bases -or $ship.doorBase -ne $course.door) { throw "Wrong ship or bay for $ShipList" }
     $script:outward = Get-BayOutwardYaw
-    # Two technicians of the spaceport walk over the Marathon's ramp.
-    foreach ($id in '00252348','00252349') { Send-ShipCommand "$id.disable" }
 }
 
 # Suit Protocol only acts for somebody who wears a helmet.
@@ -159,6 +158,7 @@ function Save-FrozenThreads {
 
 function Invoke-AirlockCase([string]$Case,[scriptblock]$Do) {
     try {
+        foreach ($id in $technicians) { Send-ShipCommand "$id.disable" }
         & $Do
         $script:airlockChecks += @{ what=$Case; passed=$true }
     } catch {
@@ -192,6 +192,13 @@ function Get-SarahPlace {
     $bits = ($all -band 0x3FFFFFFF) -shr 1
     if ($bits -le 4) { return @{ at=@('not read','missing','disabled','not loaded','indoors')[$bits]; marked=$marked } }
     @{ at='outside'; marked=$marked; out=(($bits -band 0x7FF)-1024)/50; side=(($bits -shr 11)-128)/25; onRamp=$maps.ShipObserver.ReadUInt32(56) -eq $sarah }
+}
+
+function Set-ActorInBay([string]$Id,[double]$Out,[double]$Up = 0.0) {
+    $spot = [ordered]@{ x=$ship.x+$Out*[Math]::Sin($outward); y=$ship.y+$Out*[Math]::Cos($outward); z=$ship.z+$Up }
+    foreach ($axis in $spot.Keys) {
+        Send-ShipCommand ("$Id.setpos $axis " + $spot[$axis].ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
+    }
 }
 
 function Open-AirlockFromOutside {
@@ -323,6 +330,65 @@ function Test-AirlockSaves([string]$Name) {
     Test-AirlockLeaving "$Name-reloaded"
 }
 
+# Where Sarah is for the next six seconds. They may step on the ramp, but not stay there.
+function Watch-SarahOffRamp([string]$What) {
+    $places = @(for ($i=0; $i -lt 24; $i++) { Get-SarahPlace; Start-Sleep -Milliseconds 250 })
+    for ($i=0; $i -lt 24; $i+=4) { Write-Host "  Sarah $($places[$i] | ConvertTo-Json -Compress)" }
+    $script:airlockChecks += @{ what=$What; places=$places }
+    $stays = @(1..23 | Where-Object { $places[$_].onRamp -and $places[$_-1].onRamp }).Count
+    Assert-Test ($stays -eq 0 -and !@($places | Where-Object at -ne 'outside')) "${What}: Sarah does not stay on the ramp" $places
+    $places
+}
+
+# Somebody steps on the ramp once it is on its way up.
+function Test-AirlockRampTaken([string]$Name) {
+    Write-Host "$Name with a stranger on the ramp"
+    $who = $technicians[0]
+    $onRamp = 6.5
+    Stand-InBay
+    Send-ShipCommand "$who.enable"
+    Send-ShipCommand "$who.moveto player"
+    Start-Sleep -Seconds 2
+    Send-ShipCommand "$who.tai"
+    Set-ActorInBay $who 16 -2.0
+    Start-Sleep -Seconds 1
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-Airlock 'Ramp starts to rise' { param($s) $s.ramp -eq $bayClosing } 5
+    Set-ActorInBay $who $onRamp 0.3
+    $null = Wait-Airlock 'Ramp is down again for the stranger' { param($s) $s.ramp -eq $bayOpen } 3
+    $null = Wait-Airlock 'Outside door opens without the airlock' { param($s) $s.outside -in $bayOpening,$bayOpen -and !$s.marked } 3
+    $null = Wait-AirlockLog $mark 'STEP action=5 .*rampTaken=true'
+    Start-Sleep -Seconds 3
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut after the stranger'
+
+    # And while they are there from the start, on both ways
+    Set-ActorInBay $who $onRamp 0.3
+    Start-Sleep -Seconds 1
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockLog $mark 'Not at door .*somebody is on the ramp'
+    $seam = Wait-AirlockLog $mark 'Bay OPEN_HOLD dir=BoardDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),'
+    Start-Sleep -Seconds 2
+    Step-ThroughBay $seam 0.15
+    $null = Wait-Airlock 'Aboard' { param($s) $s.aboard } 8
+    Step-Onward ([double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value) 2.0
+    $null = Wait-AirlockAtRest 'Doors shut behind the player'
+    $seen = $maps.ShipObserver.ReadUInt32(56)
+    Assert-Test ($seen -eq [Convert]::ToUInt32($who,16)) "${Name}: whoever is on the ramp can be seen from aboard" ('0x{0:X8}' -f $seen)
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.inside).activate player"
+    $null = Wait-AirlockLog $mark 'Not at door .*somebody is on the ramp'
+    Start-Sleep -Seconds 3
+    Send-ShipCommand "$($ship.inside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut again'
+    Send-ShipCommand "$who.tai"
+    Send-ShipCommand "$who.disable"
+    Start-Sleep -Seconds 1
+    Test-AirlockLeaving "$Name-after-stranger"
+}
+
 # Somebody who follows the player stands on the ramp while the player is at the door.
 function Test-AirlockCompanion([string]$Name) {
     Write-Host "$Name with Sarah"
@@ -337,28 +403,38 @@ function Test-AirlockCompanion([string]$Name) {
     Start-Sleep -Seconds 8
     # Once to change one's mind, with both of them in the bay
     $null = Open-AirlockFromOutside
-    $null = Wait-Observed 'Sarah counts as inside' { Get-SarahPlace } { param($p) $p.marked } 5
+    $null = Wait-Observed 'Sarah counts as inside' { Get-SarahPlace } { param($p) $p.marked } 15
+    Start-Sleep -Seconds 3  # the mod keeps the door open while it still swings
     Send-ShipCommand "$($ship.outside).activate player"
     $null = Wait-Airlock 'Outside door shuts' { param($s) $s.outside -eq $bayClosed } 8
     Assert-Test (!(Get-SarahPlace).marked) "${Name}: Sarah does not count as inside when the ramp comes down" (Get-SarahPlace)
     $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
 
-    $places = @(Get-SarahPlace)
-    $first = $maps.ShipObserver.ReadInt32(0)
-    Assert-Test ($places[0].at -eq 'outside') "${Name}: Sarah is at the bay" $places[0]
+    # Sarah steps on the ramp once it is on its way up.
+    Set-ActorInBay '00005986' 13 -2.0
     $mark = Get-AirlockLogMark
     Send-ShipCommand "$($ship.outside).activate player"
     $answer = Wait-AirlockLog $mark '\[Airlock\] (START|Not at door)[^\r\n]*'
-    Write-Host "  $answer"
-    # Until the ramp is up and the door open
-    $places += @(for ($i=0; $i -lt 24; $i++) { Get-SarahPlace; Start-Sleep -Milliseconds 250 })
-    $places | Where-Object { $places.IndexOf($_) % 4 -lt 1 } | ForEach-Object { Write-Host "  Sarah $($_ | ConvertTo-Json -Compress)" }
-    $script:airlockChecks += @{ what="$Name with Sarah"; places=$places; answer=$answer.Value }
     Assert-Test ($answer.Groups[1].Value -eq 'START') "${Name}: the airlock works with a companion" $answer.Value
-    # The ramp turns at this distance from the door.
-    $hinge = if ($course.door -eq '0016C025') { 4.64 } else { 4.34 }
-    Assert-Test (!@($places[1..24] | Where-Object { $_.at -ne 'outside' -or $_.out -ge $hinge })) "${Name}: Sarah is off the ramp while it rises" $places
-    Assert-Test (!$places[1].marked -and $places[24].marked) "${Name}: Sarah counts as inside once the ramp is up" $places
+    $null = Wait-Airlock 'Ramp starts to rise' { param($s) $s.ramp -eq $bayClosing } 5
+    Set-ActorInBay '00005986' 6.5 0.3
+    $null = Watch-SarahOffRamp "$Name with Sarah on the rising ramp"
+    $null = Wait-AirlockLog $mark '0x00005986 comes off the ramp'
+    $null = Wait-Airlock 'Ramp is up with Sarah in the bay' { param($s) $s.ramp -eq $bayClosed } 8
+    $null = Wait-Observed 'Sarah counts as inside' { Get-SarahPlace } { param($p) $p.marked } 5
+    Start-Sleep -Seconds 3
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+
+    # Sarah already stands there at the press.
+    Set-ActorInBay '00005986' 6.5 0.3
+    $first = $maps.ShipObserver.ReadInt32(0)
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $answer = Wait-AirlockLog $mark '\[Airlock\] (START|Not at door)[^\r\n]*'
+    Assert-Test ($answer.Groups[1].Value -eq 'START') "${Name}: the airlock works with a companion on the ramp" $answer.Value
+    $places = Watch-SarahOffRamp "$Name with Sarah on the ramp"
+    Assert-Test (!$places[0].marked -and $places[-1].marked) "${Name}: Sarah counts as inside once the ramp is up" $places
     Set-AirlockHeading ($outward*180/[Math]::PI+90)
     Start-Sleep -Milliseconds 700
     $null = Save-Capture "$Name-companion"
@@ -371,7 +447,13 @@ function Test-AirlockCompanion([string]$Name) {
     Wait-SarahIsUnmarked
     $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
     Test-AirlockFrames "$Name-with-Sarah boarding" $first -Marked
+    $mark = Get-AirlockLogMark
     Test-AirlockLeaving "$Name-with-Sarah"
+    $came = Wait-AirlockLog $mark "$logTime.*\[Companions\] Coming in "
+    $down = Wait-AirlockLog $mark "$logTime.*\[Airlock\] STEP action=4 "
+    $wait = ([TimeSpan]$down.Groups[1].Value-[TimeSpan]$came.Groups[1].Value).TotalSeconds
+    Write-Host "  The ramp starts to come down $wait s after Sarah is out"
+    Assert-Test ($wait -ge 0) "${Name}: the ramp stays up until Sarah is out of the ship" @{ came=$came.Value; ramp=$down.Value }
 }
 
 function Test-SafeAir([string]$Name) {
@@ -417,6 +499,7 @@ function Invoke-AirlockRoute {
         }
         Invoke-AirlockCase "$name second thoughts" { Test-AirlockSecondThoughts $name }
         Invoke-AirlockCase "$name companion" { Test-AirlockCompanion $name }
+        Invoke-AirlockCase "$name stranger" { Test-AirlockRampTaken $name }
         Invoke-AirlockCase "$name saves" { Test-AirlockSaves $name }
         Invoke-AirlockCase "$name safe air" { Test-SafeAir $name }
     } finally {

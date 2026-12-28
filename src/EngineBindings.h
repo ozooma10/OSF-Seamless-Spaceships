@@ -549,19 +549,25 @@ namespace OSF::Seamless::Engine
     // The bay as an airlock (EngineAirlockHelpers.cpp)
     struct BayRamp
     {
+        std::uint32_t refFormId{ 0 };
+        BayRampSpec   spec{};
+        Vec3          doorPos{};  // of the outside door
+        Vec3          rampPos{};
+    };
+    // Everyone alive except the player
+    struct BayVisitors
+    {
         struct Visitor
         {
             std::uint32_t formId;
-            Vec3          wayOff;
+            Vec3          pos;
         };
 
-        std::uint32_t              refFormId;
-        BayRampSpec                spec;
-        std::vector<Visitor>       visitors;    // everyone who stands on it
-        std::vector<std::uint32_t> companions;  // in the bay, or on the ramp and about to come in
+        std::vector<Visitor> onRamp;  // or below it, or right at its foot
+        std::vector<Visitor> inBay;
     };
-    [[nodiscard]] std::optional<BayRamp> FindBayRamp(
-        const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player);
+    [[nodiscard]] std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
+    [[nodiscard]] BayVisitors            FindBayVisitors(const BayRamp& ramp);
     // As when the activator uses the door or a script opens it, with sound, events and pathing. It needs an animation graph.
     void                                 SetOpenState(RE::TESObjectREFR& ref, bool open, RE::TESObjectREFR* activator = nullptr);
     // Without the way there. The state follows with the next update of the ramp's animation.

@@ -4,6 +4,7 @@
 #include <array>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 using namespace OSF::Seamless;
 
@@ -176,6 +177,84 @@ void TestAirlockCycle()
     }
 }
 
+void TestTakenRamp()
+{
+    const auto takenAt = [](DoorOpenState ramp) {
+        auto input = At(ramp);
+        input.isRampTaken = true;
+        return input;
+    };
+    // The door opens, and after it has shut there is no ramp to bring down.
+    const auto useWithoutRamp = [](AirlockCycle& cycle) {
+        CHECK(!cycle.IsSealed() && cycle.IsBusy() && cycle.IsRampTaken());
+        CHECK(cycle.Update(BayInUse(kOpen)) == Action::kNone);
+        Action     action{};
+        const auto waitedMs = WaitFor(cycle, At(kOpen), action);
+        CHECK(waitedMs < 2000.0 && action == Action::kNone && cycle.GetPhase() == Phase::kIdle);
+    };
+
+    // Someone steps on it before it moves.
+    AirlockCycle cycle;
+    cycle.Start(true);
+    CHECK(cycle.Update(takenAt(kOpen)) == Action::kOpenDoor);
+    useWithoutRamp(cycle);
+
+    // While it rises. It goes back even if they jump off again, and only once.
+    cycle.Start(true);
+    CHECK(!cycle.IsRampTaken());
+    CHECK(cycle.Update(At(kOpen)) == Action::kRaiseRamp);
+    CHECK(cycle.Update(At(kClosing)) == Action::kNone);
+    CHECK(cycle.Update(takenAt(kClosing)) == Action::kDropRamp);
+    CHECK(cycle.Update(At(kClosing)) == Action::kNone);
+    CHECK(cycle.Update(At(kOpen)) == Action::kOpenDoor);
+    useWithoutRamp(cycle);
+
+    // It has been told to come up, but does not move yet.
+    cycle.Start(true);
+    CHECK(cycle.Update(At(kOpen)) == Action::kRaiseRamp);
+    CHECK(cycle.Update(takenAt(kOpen)) == Action::kDropRamp);
+    CHECK(cycle.Update(takenAt(kOpen)) == Action::kOpenDoor);
+
+    // It does not go back. That keeps nobody out, and it still comes down in the end.
+    Action action{};
+    cycle.Start(true);
+    CHECK(cycle.Update(At(kOpen)) == Action::kRaiseRamp);
+    CHECK(cycle.Update(takenAt(kClosing)) == Action::kDropRamp);
+    CHECK(WaitFor(cycle, takenAt(kClosing), action) <= 1000.0);
+    CHECK(action == Action::kOpenDoor && !cycle.IsSealed());
+    CHECK(cycle.Update(At(kClosed)) == Action::kNone);
+    LowerAgain(cycle);
+
+    // The player walks off while someone else is on it.
+    cycle.Start(true);
+    CHECK(cycle.Update(At(kOpen)) == Action::kRaiseRamp);
+    CHECK(cycle.Update(takenAt(kClosing)) == Action::kDropRamp);
+    auto gone = At(kOpen);
+    gone.isPlayerWaiting = false;
+    CHECK(cycle.Update(gone) == Action::kGiveUp);
+
+    // Nobody can be on it once it is up, and on the way out it is up at once.
+    cycle.Start(true);
+    CHECK(cycle.Update(takenAt(kClosed)) == Action::kOpenDoor);
+    CHECK(cycle.IsSealed() && !cycle.IsRampTaken());
+    cycle.Start(false);
+    CHECK(cycle.Update(takenAt(kOpen)) == Action::kNone);
+    CHECK(cycle.Update(takenAt(kClosed)) == Action::kOpenDoor);
+    CHECK(cycle.IsSealed());
+
+    // It waits for whoever is below it, but not for long: the player is locked in until it comes down.
+    CHECK(cycle.Update(takenAt(kClosed)) == Action::kNone);
+    CHECK(cycle.GetPhase() == Phase::kLowering);
+    const double waitedMs = WaitFor(cycle, takenAt(kClosed), action);
+    CHECK(waitedMs >= 2500.0 && waitedMs <= 3500.0 && action == Action::kLowerRamp);
+
+    cycle.Start(false);
+    CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+    CHECK(cycle.Update(takenAt(kClosed)) == Action::kNone);
+    CHECK(cycle.Update(takenAt(kClosed)) == Action::kNone);
+    CHECK(cycle.Update(At(kClosed)) == Action::kLowerRamp);
+}
+
 void TestSafeBay()
 {
     // Whether the bay is safe at each of these moments, while the ramp is up and the door in use
@@ -332,15 +411,29 @@ void TestBayRamps()
         return std::hypot(spot.x - expected.x, spot.y - expected.y, spot.z - expected.z) < 0.01f;
     };
     const Vec3 atDoor{ 100.0f, 52.2f, 10.0f };
-    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, atDoor), { 100.5f, 53.74f, 10.0f }));
-    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 98.1f, 54.8f, 10.0f }, atDoor), { 99.1f, 53.74f, 10.0f }));
-    CHECK(isAt(FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, { 100.4f, 53.74f, 10.0f }), { 99.2f, 53.74f, 10.0f }));
-    CHECK(isAt(FindWayOffBayRamp(*stroud, stroudDoor, stroudRamp, { -2.0f, 0.5f, -2.0f }, { 1.6f, 0.0f, -1.25f }), { -0.24f, 0.5f, -1.25f }));
-    for (const Vec3& pos : { Vec3{ 98.1f, 54.8f, 10.0f }, Vec3{ 101.0f, 60.0f, 8.0f } }) {
+    CHECK(isAt(FindSpotInBay(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, atDoor, {}), { 100.5f, 53.74f, 10.0f }));
+    CHECK(isAt(FindSpotInBay(*taiyo, taiyoDoor, taiyoRamp, { 98.1f, 54.8f, 10.0f }, atDoor, {}), { 99.1f, 53.74f, 10.0f }));
+    CHECK(isAt(FindSpotInBay(*taiyo, taiyoDoor, taiyoRamp, { 100.5f, 57.0f, 9.0f }, { 100.4f, 53.74f, 10.0f }, {}), { 99.1f, 53.74f, 10.0f }));
+    CHECK(isAt(FindSpotInBay(*stroud, stroudDoor, stroudRamp, { -2.0f, 0.5f, -2.0f }, { 1.6f, 0.0f, -1.25f }, {}), { -0.24f, 0.5f, -1.25f }));
+
+    // Five come in one after the other, and none of them ends up in the player or in someone else.
+    std::vector<Vec3> others;
+    for (const Vec3& pos : { Vec3{ 98.1f, 54.8f, 10.0f }, Vec3{ 101.0f, 60.0f, 8.0f }, Vec3{ 100.0f, 56.0f, 9.0f }, Vec3{ 100.0f, 57.0f, 9.0f },
+             Vec3{ 100.0f, 58.0f, 9.0f } }) {
         CHECK(IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos));
-        CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
-        CHECK(IsInBay(*taiyo, taiyoDoor, taiyoRamp, FindWayOffBayRamp(*taiyo, taiyoDoor, taiyoRamp, pos, atDoor)));
+        const Vec3 spot = FindSpotInBay(*taiyo, taiyoDoor, taiyoRamp, pos, { 100.0f, 51.0f, 10.0f }, others);
+        CHECK(!IsOnBayRamp(*taiyo, taiyoDoor, taiyoRamp, spot));
+        CHECK(IsInBay(*taiyo, taiyoDoor, taiyoRamp, spot));
+        for (const Vec3& other : others) {
+            CHECK(std::hypot(spot.x - other.x, spot.y - other.y) > 0.75f);
+        }
+        others.push_back(spot);
     }
+
+    // Once the ramp rises it takes along whoever is well up on it, and people on the ground walk below it.
+    CHECK(IsCarriedByBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 55.5f, 9.6f }));
+    CHECK(!IsCarriedByBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 55.5f, 7.8f }));
+    CHECK(!IsCarriedByBayRamp(*taiyo, taiyoDoor, taiyoRamp, { 100.0f, 53.0f, 10.0f }));
 
     // The ladder bays share one hatch, so the ramp tells them apart. Each is given as in the game's data, from its hatch.
     struct LadderBay
@@ -368,7 +461,7 @@ void TestBayRamps()
         CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, { 0.0f, hatchPos.y + outward * 2.6f, hatchPos.z }));
         CHECK(IsOnBayRamp(*spec, hatchPos, rampPos, rampEnd));
         CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, { rampEnd.x, rampEnd.y + outward * 1.5f, rampEnd.z }));
-        const Vec3 spot = FindWayOffBayRamp(*spec, hatchPos, rampPos, rampEnd, hatchPos);
+        const Vec3 spot = FindSpotInBay(*spec, hatchPos, rampPos, rampEnd, hatchPos, {});
         CHECK(!IsOnBayRamp(*spec, hatchPos, rampPos, spot));
         CHECK(IsInBay(*spec, hatchPos, rampPos, spot));
         CHECK(IsInBay(*spec, hatchPos, rampPos, { 0.0f, hatchPos.y - outward * 1.5f, hatchPos.z }));  // behind the ladder

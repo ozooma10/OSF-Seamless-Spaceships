@@ -34,6 +34,7 @@ int main()
     TestLadderCamera();
 
     TestAirlockCycle();
+    TestTakenRamp();
     TestSafeBay();
     TestAirlockWarning();
     TestAirlockHatch();

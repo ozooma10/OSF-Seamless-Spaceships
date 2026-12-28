@@ -11,6 +11,9 @@
 // way aboard, they and the companions with them count as inside one of the game's own airlocks, so whatever goes by those
 // works here as well.
 //
+// Companions who are where the ramp moves come into the bay. For anyone else it stays down, or goes back there, and the door
+// opens without it.
+//
 // The controller opens and shuts a bay door, and LadderHatch a hatch. This only says when.
 namespace OSF::Seamless::BayAirlock
 {
@@ -30,9 +33,9 @@ namespace OSF::Seamless::BayAirlock
         std::uint32_t shipId{ 0 };
         bool          isBoarding{ false };
     };
-    // The ramp that can shut the bay now, if there is one. On the way in, companions who stand on it come into the bay.
-    [[nodiscard]] std::optional<Engine::BayRamp> PrepareRamp(
-        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, const RE::PlayerCharacter& player, bool isBoarding);
+    // The ramp that can shut the bay now, if there is one.
+    [[nodiscard]] std::optional<Engine::BayRamp> FindUsableRamp(
+        RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship, bool isBoarding);
     void Start(const Passage& passage, const Engine::BayRamp& ramp);
 
     struct Update

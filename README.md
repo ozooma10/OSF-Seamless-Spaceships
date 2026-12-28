@@ -30,7 +30,9 @@ Then, where the air is unsafe:
 
 While the ramp is up on your way in, you and the companions in the bay count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open. That includes turning back at the open door, or coming back out before it has shut.
 
-The bay works as it does without the setting in a fight, on worlds with safe air and when somebody stands on the ramp. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
+Companions who are on the ramp or below it while it moves come into the bay. On your way out the ramp stays up until your companions have followed you.
+
+The bay works as it does without the setting in a fight, on worlds with safe air and when anybody else stands on the ramp. If they step on it while it comes up, it goes back down and the door opens without the airlock. Before it comes down it waits up to three seconds for them to walk out from below it. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
 
 ## Building
 
@@ -125,7 +127,7 @@ To check for drift on the ramp itself, use the same keyboard setup with `-Mode C
 
 The `Airlock` route uses the normal DLL with `bBayAirlock=1`, a disposable save and no desktop input. The pad at New Atlantis has good air, so the observer makes the game's own rule `ENV_CND_InBreathableAtmosphere_Any` fail while it runs.
 
-It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, checks that they come off it, that the ramp stays up until they are aboard, and leaves with them. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. It saves with `Game.RequestSave`, which runs in the game's main update like quicksaves and autosaves. Do not use the console's `save` command while the game runs on. It saves from a background worker, and 5 of 186 such saves hung or crashed the game. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
+It boards, leaves and changes its mind at the door. Then it puts Sarah on the ramp, before it moves and while it rises, and checks that they come off it and that the ramp stays up until they have followed, both ways. It also puts a stranger there and checks that the ramp goes back down and the door opens without it. After that it saves twelve times in a row, loads while the ramp is up, and checks that nothing changes in safe air. `-Rounds N` adds N-1 rounds of two saves and a load. It saves with `Game.RequestSave`, which runs in the game's main update like quicksaves and autosaves. Do not use the console's `save` command while the game runs on. It saves from a background worker, and 5 of 186 such saves hung or crashed the game. Choose one of the four ships in the table above with `-ShipList`. The Marathon is the default. The observer reads the ramp, both doors and the airlock keyword in every frame. The run fails if the ramp and a door are ever open together, or if the ramp, the doors or the keyword do not go back to normal.
 
 ```powershell
 pwsh -File tools/Test-ShipPerformance.ps1 -Mode Build

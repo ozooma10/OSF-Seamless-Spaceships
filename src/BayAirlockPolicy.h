@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 // A landing bay as an airlock, as far as that needs no game. The ramp is the outer door and the bay door or ladder hatch is
 // the inner one, and only one of them is open at a time. BayAirlock does the rest.
@@ -121,6 +122,14 @@ namespace OSF::Seamless
                out < spec.metersToEnd + kAtFootMeters && std::fabs(side) < spec.halfWidthMeters + kBesideMeters;
     }
 
+    // Whether a ramp on its way up takes someone along. People on the ground can walk below it by then.
+    [[nodiscard]] inline bool IsCarriedByBayRamp(
+        const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
+    {
+        constexpr float kAboveGroundMeters = 1.2f;  // the ground is at least 1.5 m below the floor of the bay
+        return pos.z > doorPos.z - kAboveGroundMeters && IsOnBayRamp(spec, doorPos, rampPos, pos);
+    }
+
     // Whether someone stands on the floor that the ramp shuts in. The ground around the ship is further down.
     [[nodiscard]] inline bool IsInBay(const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos) noexcept
     {
@@ -133,21 +142,31 @@ namespace OSF::Seamless
                std::fabs(side) < spec.halfWidthMeters + kBesideMeters;
     }
 
-    // Straight in from there to where the floor does not move, but not to where the player stands.
-    [[nodiscard]] inline Vec3 FindWayOffBayRamp(
-        const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos, const Vec3& playerPos) noexcept
+    // Straight in from there to where the floor does not move, unless the player or somebody else is there already.
+    [[nodiscard]] inline Vec3 FindSpotInBay(const BayRampSpec& spec, const Vec3& doorPos, const Vec3& rampPos, const Vec3& pos,
+        const Vec3& playerPos, std::span<const Vec3> others) noexcept
     {
-        constexpr float kFromHingeMeters = 0.6f;
-        constexpr float kFromMiddleMeters = 0.9f;  // the sides of the bay are not flat
-        constexpr float kFromPlayerMeters = 1.2f;
+        constexpr std::array kRowsFromHingeMeters{ 0.6f, 1.6f };
+        constexpr float      kFromMiddleMeters = 0.9f;  // the sides of the bay are not flat
+        constexpr float      kFromPlayerMeters = 1.2f;
+        constexpr float      kFromOthersMeters = 0.8f;
 
         const BayFloor floor{ doorPos, rampPos };
-        const Vec2     player = floor.Find(playerPos);
-        Vec2           spot{ std::clamp(floor.Find(pos).x, -kFromMiddleMeters, kFromMiddleMeters), spec.metersToHinge - kFromHingeMeters };
-        if (std::hypot(spot.x - player.x, spot.y - player.y) < kFromPlayerMeters) {
-            spot.x = player.x + (player.x > 0.0f ? -kFromPlayerMeters : kFromPlayerMeters);
+        const float    straightIn = std::clamp(floor.Find(pos).x, -kFromMiddleMeters, kFromMiddleMeters);
+        std::array     sides{ straightIn, 0.0f, -kFromMiddleMeters, kFromMiddleMeters };
+        std::ranges::sort(sides, {}, [&](float side) { return std::fabs(side - straightIn); });
+
+        const auto isFarFrom = [](const Vec3& a, const Vec3& b, float meters) { return std::hypot(a.x - b.x, a.y - b.y) >= meters; };
+        for (const float fromHinge : kRowsFromHingeMeters) {
+            for (const float side : sides) {
+                const Vec3 spot = floor.At({ side, spec.metersToHinge - fromHinge });
+                if (isFarFrom(spot, playerPos, kFromPlayerMeters) &&
+                    std::ranges::all_of(others, [&](const Vec3& other) { return isFarFrom(spot, other, kFromOthersMeters); })) {
+                    return spot;
+                }
+            }
         }
-        return floor.At(spot);
+        return floor.At({ straightIn, spec.metersToHinge - kRowsFromHingeMeters.front() });
     }
 
     // After a crossing the door shuts behind the player, as there is no use for the ramp before that. In third person the
@@ -185,7 +204,7 @@ namespace OSF::Seamless
     };
 
     // From the press on the bay door until the ramp is down again. The ramp may never lock anyone in or out: when it does not
-    // move, the door opens without it, and in the end it always comes down.
+    // move, or somebody is on it, the door opens without it. In the end it always comes down.
     class AirlockCycle
     {
     public:
@@ -204,7 +223,7 @@ namespace OSF::Seamless
             kOpenDoor,
             kGiveUp,  // the player has left, so the door stays shut
             kLowerRamp,
-            kDropRamp  // without the animation, which did not work
+            kDropRamp  // without the animation, when that did not work or somebody is on it
         };
 
         struct Input
@@ -215,6 +234,7 @@ namespace OSF::Seamless
             bool          isDoorShutting{ false };
             bool          isPlayerInBay{ false };
             bool          isPlayerWaiting{ false };
+            bool          isRampTaken{ false };  // by someone who is not for this mod to move
             double        dtMs{ 0.0 };
         };
 
@@ -240,6 +260,19 @@ namespace OSF::Seamless
                 if (!input.isPlayerWaiting) {
                     Enter(Phase::kLowering);
                     return Action::kGiveUp;
+                }
+                m_isRampTaken = m_isRampTaken || (m_isBoarding && input.isRampTaken && input.ramp != kClosed);
+                if (m_isRampTaken) {
+                    if (m_hasMovedRamp && !m_hasDroppedRamp) {
+                        m_hasDroppedRamp = true;
+                        m_waitedMs = 0.0;
+                        return Action::kDropRamp;
+                    }
+                    if (input.ramp != kOpen && m_waitedMs < (m_hasDroppedRamp ? kRampStartsMs : kRampStuckMs)) {
+                        return Action::kNone;
+                    }
+                    Enter(Phase::kDoorInUse);
+                    return Action::kOpenDoor;
                 }
                 if (input.ramp == kOpen && !m_hasMovedRamp) {
                     if (!m_isBoarding && m_waitedMs < kAtOnceMs) {
@@ -275,6 +308,9 @@ namespace OSF::Seamless
                     return Action::kNone;
                 }
                 if (input.ramp == kClosed && !m_hasMovedRamp) {
+                    if (input.isRampTaken && m_waitedMs < kWalkFromBelowMs) {
+                        return Action::kNone;
+                    }
                     m_hasMovedRamp = true;
                     m_waitedMs = 0.0;
                     return Action::kLowerRamp;
@@ -290,6 +326,7 @@ namespace OSF::Seamless
 
         [[nodiscard]] Phase GetPhase() const noexcept { return m_phase; }
         [[nodiscard]] bool  IsBoarding() const noexcept { return m_isBoarding; }
+        [[nodiscard]] bool  IsRampTaken() const noexcept { return m_isRampTaken; }  // so it did not come up this time
         // The bay is shut off from the outside, and the door may open.
         [[nodiscard]] bool  IsSealed() const noexcept { return m_isSealed; }
         // Whether everyone in the bay counts as inside an airlock. Their suits have to be on before the ramp comes down, and that
@@ -305,6 +342,7 @@ namespace OSF::Seamless
         static constexpr double kRampStartsMs = 750.0;
         static constexpr double kRampStuckMs = 9000.0;  // the slowest one takes 7.4 s
         static constexpr double kDoorStuckMs = 5000.0;
+        static constexpr double kWalkFromBelowMs = 3000.0;
 
         void Enter(Phase phase) noexcept
         {
@@ -323,6 +361,8 @@ namespace OSF::Seamless
         bool   m_isBoarding{ false };
         bool   m_hasMovedRamp{ false };
         bool   m_isSealed{ false };
+        bool   m_isRampTaken{ false };
+        bool   m_hasDroppedRamp{ false };
         bool   m_hasPlayerBoarded{ false };
         bool   m_isPlayerLeaving{ false };
         double m_waitedMs{ 0.0 };

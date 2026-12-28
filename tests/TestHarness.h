@@ -53,6 +53,7 @@ void TestLadderApproach();
 void TestLadderCamera();
 
 void TestAirlockCycle();
+void TestTakenRamp();
 void TestSafeBay();
 void TestAirlockWarning();
 void TestAirlockHatch();
