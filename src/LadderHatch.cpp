@@ -454,11 +454,13 @@ namespace OSF::Seamless::LadderHatch
         }
 
         // To the same place of the shaft on the other side. The player keeps moving and looking the way they do.
-        void CarryOn(RE::PlayerCharacter& player, bool toInside, const Vec3& target)
+        // fallStartZ: somebody in the air stays there, and fell from this height on that side.
+        void CarryOn(RE::PlayerCharacter& player, bool toInside, const Vec3& target, std::optional<float> fallStartZ = std::nullopt)
         {
             const auto frame = BuildHatchFrame(g_hatch->shaft, toInside);
             auto       crossing = ShipTransitionController::StartCrossing(player, player.GetPosition(), frame);
             crossing.velocity = RotateVelocityXY(Engine::GetActorVelocity(player).value_or(Vec3{}), frame.deltaYawRad);
+            crossing.fallStartZ = fallStartZ;
             Cross(player, crossing, toInside, target);
         }
 
@@ -557,7 +559,13 @@ namespace OSF::Seamless::LadderHatch
                 return false;
             }
             SetRoofOpen(true);
-            CarryOn(player, !hatch.isPlayerInside, *target);
+            const auto fallStartZ = Engine::GetFallStartZ(player).transform([&](float z) {
+                return CarryAcrossShaft(hatch.shaft, { pos.x, pos.y, z }, !hatch.isPlayerInside).z;
+            });
+            if (!fallStartZ) {
+                REX::DEBUG("[Ladder] The game has no height that the player fell from, so their fall starts over");
+            }
+            CarryOn(player, !hatch.isPlayerInside, *target, fallStartZ);
             return true;
         }
 

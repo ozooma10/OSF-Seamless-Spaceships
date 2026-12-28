@@ -175,6 +175,7 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uintptr_t kRefrAnimGraphHolderOffset = 0x60;
         inline constexpr std::size_t    kBhkCharProxyGetLinearVelocitySlot = 78;    // ID 471419 slot 78 -> ID 125855 (BhkCharProxyGetLinearVelocity)
         inline constexpr std::size_t    kBhkCharProxySetLinearVelocitySlot = 79;    // ID 471419 slot 79 -> ID 125854 (BhkCharProxySetLinearVelocity)
+        inline constexpr std::uintptr_t kBhkCharCtrlFallStartZ = 0x348;             // field; written at ID 126402 + 0x0655, read for fall damage at ID 101218 + 0x0572
 
         inline constexpr std::ptrdiff_t kDoorTeleportSwapCall = 0x11B4;             // ID 61403 + 0x11B4 -> ID 102937 (SwapTeleportRequest)
         inline constexpr std::ptrdiff_t kMainUpdateWaitPumpCall = 0x030F;           // ID 99406 + 0x030F -> ID 99489 (MainWaitPumpMessages)
@@ -607,12 +608,15 @@ namespace OSF::Seamless::Engine
     void               RemoveHatchParts(RE::TESObjectREFR* insideHatch);
 
     // The player's walking speed and place (EnginePlayerHelpers.cpp)
-    [[nodiscard]] std::optional<Vec3> GetActorVelocity(const RE::Actor& actor) noexcept;
-    [[nodiscard]] bool                SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
+    [[nodiscard]] std::optional<Vec3>  GetActorVelocity(const RE::Actor& actor) noexcept;
+    [[nodiscard]] bool                 SetActorVelocity(RE::Actor& actor, const Vec3& velocity) noexcept;
+    // The height that somebody in the air fell from, which the game takes the damage of a landing from. Nothing when it has none.
+    [[nodiscard]] std::optional<float> GetFallStartZ(const RE::Actor& actor) noexcept;
+    void                               SetFallStartZ(RE::Actor& actor, float z) noexcept;
     // Moves the body along and stops the player where they are put.
-    [[nodiscard]] bool                SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept;
+    [[nodiscard]] bool                 SetActorPosition(RE::Actor* actor, const RE::NiPoint3& pos) noexcept;
     // The key that keeps the player walking the way they look.
-    void                              SetPlayerAutoMove(bool isOn) noexcept;
+    void                               SetPlayerAutoMove(bool isOn) noexcept;
 
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
     [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;

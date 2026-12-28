@@ -33,13 +33,19 @@ namespace OSF::Seamless
         constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
 
         // How the player themself makes the move that is under way.
-        enum class Passage
+        struct Passage
         {
-            kNone,  // the game takes them there
-            kWalk,
-            kClimb,
+            enum class Kind
+            {
+                kNone,  // the game takes them there
+                kWalk,
+                kClimb,
+                kFall,  // or jump or boost, through a ladder hatch
+            };
+            Kind  kind{ Kind::kNone };
+            float fallStartZ{ 0.0f };  // for kFall, as seen from the far side
         };
-        Passage g_passage{ Passage::kNone };
+        Passage g_passage{};
 
         [[nodiscard]] Vec3 GetCameraPos(const RE::PlayerCharacter& player)
         {
@@ -1998,15 +2004,27 @@ namespace OSF::Seamless
         // where they were meant to go. In a bay the fall ends 0.14 m too high, and the next pictures show the body there even
         // though the player is back in place: the body hops and the camera tips. So someone who walks through does not fall.
         // Someone who climbs through has to, or they let go of the ladder, but they never count as landed.
+        // Someone who is falling already would land on the bay floor below and then start to fall again from a standstill. They
+        // stay in the air instead. The game takes the damage of the real landing from the height they fell from, and the two
+        // cells can be over 100 m apart, so that height has to come along.
         struct FallToGround
         {
             static bool Modified(RE::Actor* actor)
             {
-                if (g_passage == Passage::kWalk) {
+                using enum Passage::Kind;
+                switch (g_passage.kind) {
+                case kFall:
+                    Engine::SetFallStartZ(*actor, g_passage.fallStartZ);
                     return false;
+                case kWalk:
+                    return false;
+                case kClimb:
+                    (void)Original(actor);
+                    return false;
+                case kNone:
+                    break;
                 }
-                const bool landed = Original(actor);
-                return landed && g_passage != Passage::kClimb;
+                return Original(actor);
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), Engine::Offsets::kMoveIntFallToGroundCall, Modified };
@@ -2288,6 +2306,7 @@ namespace OSF::Seamless
         std::uint32_t staleDoorBCloseId = 0u;
 
         std::optional<CompanionEntrance> hatchEntrance;
+        Passage                          passage{};
         {
             std::scoped_lock lock{ m_stateMutex };
             if (m_walkThrough.active) {
@@ -2311,8 +2330,13 @@ namespace OSF::Seamless
                 walksThroughBay = true;
                 m_activeCommit.active = true;
                 m_activeCommit.crossing = *m_pendingCrossing;
+                passage.kind = Passage::Kind::kWalk;
                 if (m_pendingCrossing->hatchLanding) {
                     hatchEntrance = CompanionEntrance{ m_pendingCrossing->frame.doorBPos, *m_pendingCrossing->hatchLanding };
+                    passage.kind = Passage::Kind::kClimb;
+                }
+                if (m_pendingCrossing->fallStartZ) {
+                    passage = { Passage::Kind::kFall, *m_pendingCrossing->fallStartZ };
                 }
             } else if (m_pendingCrossing && !m_pendingCrossing->hatchLanding) {
                 staleDoorACloseId = m_pendingCrossing->doorAFormId;
@@ -2367,14 +2391,12 @@ namespace OSF::Seamless
             ScopedPostLoadBudget          postLoadGuard{ isSeamlessShip };
             const ArrivalWaits::Scope     arrivalWaits{ isSeamlessShip };
             const CompanionArrival::Scope companions{ walksThroughBay, hatchEntrance };
-            if (walksThroughBay) {
-                g_passage = hatchEntrance ? Passage::kClimb : Passage::kWalk;
-            }
+            g_passage = passage;
 #ifdef OSF_SHIP_PROFILE
             const Bench::Scope engineTime{ Bench::Kind::kPositionEngine };
 #endif
             result = original(player);
-            g_passage = Passage::kNone;
+            g_passage = {};
         }
 
         m_shipExteriorExitInFlight.store(false, std::memory_order_release);

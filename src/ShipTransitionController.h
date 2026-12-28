@@ -58,6 +58,7 @@ namespace OSF::Seamless
             float                             aimPitch{ 0.0f };
             Vec3                              velocity{};      // as seen from the far side
             std::optional<Vec3>               hatchLanding{};  // through a ladder hatch, which has no door B: the spot beside it there
+            std::optional<float>              fallStartZ{};    // through it without climbing: the height they fell from, as seen from there
             DoorwayFrame                      frame{};
             Engine::ThirdPersonCameraSnapshot camSnap{};
             double                            requestedMs{ 0.0 };  // when the game last had the chance to make the move
