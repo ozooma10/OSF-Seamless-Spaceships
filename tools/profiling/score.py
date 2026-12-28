@@ -76,7 +76,7 @@ def transitions(log, *, packaged=False):
             for i, (n, exit_flag, total, inside, outside, menu, fade) in enumerate(moves)]
 
 
-def packaged_hatch(bench):
+def packaged_target(bench):
     # An explicit pinned target distinguishes the shipping DLL from the normal
     # debug-logging DLL, which also runs under -Mode Release.
     return bench["mode"] == "Release" and bench["build"].get("target") == "release"
@@ -128,7 +128,10 @@ def capture_windows(events, bench):
         if bench["route"] == "Ladder":
             expected.append(("depart", 1))
     elif bench["route"] == "Bay":
-        expected.extend([("open", 1), ("hold", 1), ("board", 1), ("arrival", 1), ("exit", 1), ("depart", 1)])
+        for i in range(1, bench["rounds"]+1):
+            if i > 1:
+                expected.append(("approach", i))
+            expected.extend((name, i) for name in ("open", "hold", "board", "arrival", "exit", "depart"))
     elif bench["route"] == "Dock":
         expected = [("idle", 0), ("docked", 0)]
         for i in range(1, bench["rounds"]+1):
@@ -142,6 +145,20 @@ def capture_windows(events, bench):
     require(all(start["data"]["before"] == end["data"]["before"] for start, end in zip(starts, windows)),
             "Broken start marker")
     return windows
+
+
+def verify_bay_crossings(windows, ship):
+    """Verify the player stayed outside until walking across and returned to the same bay."""
+    inside = ship["cell"]
+    outside = next((w["data"]["before"]["cell"] for w in windows if w["name"] == "open"), None)
+    require(outside and inside and outside != inside, "Bay did not open from outside")
+    expected = {"open": (outside, outside), "hold": (outside, outside), "board": (outside, inside),
+                "arrival": (inside, inside), "exit": (inside, outside)}
+    for w in windows:
+        name, d = w["name"], w["data"]
+        if name in expected:
+            cells = d["before"]["cell"], d["after"]["cell"]
+            require(cells == expected[name], f"Wrong bay cells during {name}.{d['round']}")
 
 
 def score_window(window, ticks, scopes, frequency):
@@ -183,8 +200,8 @@ def score(path):
     require(result["temporaryCleanup"]["status"] == "removed", "Unconfirmed cleanup")
     bench = result["bench"]
     mode, route = bench["mode"], bench["route"]
-    packaged = packaged_hatch(bench)
-    require(not packaged or route == "Hatch", "Only the direct Hatch route supports the packaged target")
+    packaged = packaged_target(bench)
+    require(not packaged or route in ("Hatch", "Bay"), "Unsupported route for the packaged target")
     require(bench["schema"] == 2 and bench["runtime"] == "1.16.244.0", "Unsupported schema or runtime")
     verify_workload(path, bench)
     require(bench["session"] == read_json("session.json")["pid"], "Session identity mismatch")
@@ -250,8 +267,17 @@ def score(path):
                     re.search(r"DETACH_MANAGED .*ok=true .*reason='approach walk-away'", log),
                     "Unconfirmed approach cycle")
         if route == "Bay":
-            require("Bay OPEN_HOLD" in log and "auto-close" in log and log.count("Bay CROSSED") == 2,
-                    "Missing bay hold, crossing or close")
+            verify_bay_crossings(windows, bench["ship"])
+            if packaged:
+                require("walkThrough=true" in log and bench["shipList"] == "00055FBF" and
+                        bench["ship"]["base"] == "000F2C63" and
+                        bench["ship"]["doorBase"] == "001721E1", "Unexpected packaged bay fixture")
+            else:
+                count = bench["rounds"]
+                require(log.count("Bay OPEN_HOLD dir=BoardDoor") == count and
+                        log.count("reason='return bay Door B auto-close'") == count and
+                        re.findall(r"Bay CROSSED dir=(\w+)", log) == ["BoardDoor", "ExitDoor"]*count,
+                        "Missing bay hold, crossing or close")
         if route == "Dock":
             require("PREMOUNT_OK kind=DockedBoardPartner" in log, "Missing station mount")
         if route == "Ladder":
@@ -265,8 +291,7 @@ def score(path):
             require("ladderClimb=false" in log, "Direct hatch route attempted a climb")
     moves = transitions(log, packaged=packaged)
     if plugin:
-        rounds = 1 if route == "Bay" else bench["rounds"]
-        require(len(moves) == 2 * rounds, "Unexpected transition count")
+        require(len(moves) == 2 * bench["rounds"], "Unexpected transition count")
         for i, move in enumerate(moves):
             if route == "Dock":
                 # Both ends of a docked trip are interiors. landedExit stays false.
@@ -323,7 +348,7 @@ def comparison(run, baseline):
     keys = ("schema", "mode", "route", "rounds", "seconds", "cpu", "ram", "gpu", "prefs", "clientPx",
             "address", "fixture", "runtime", "scenario")
     differences = [key for key in keys if old[key] != new[key]]
-    if packaged_hatch(old) != packaged_hatch(new):
+    if packaged_target(old) != packaged_target(new):
         differences.append("release target")
     for key in ("doorBase", "base"):
         if old["ship"][key] != new["ship"][key]:
@@ -403,7 +428,7 @@ def report(run):
     lines.extend(["", "## Findings", ""])
     changes = [f"Review {key} against the baseline" for key, d in run.get("comparison", {}).items() if d["review"]]
     lines.extend("- " + item for item in run["problems"] + run["review"] + changes or ["No threshold exceeded."])
-    if packaged_hatch(b):
+    if packaged_target(b):
         lines.append("\nThe shipping DLL omits approach and settling diagnostics. "
                      "Recovery is covered by the observer's tick gaps only.")
     lines.extend(["", "Tick gaps measure game-thread queue cadence and can include missed callbacks. "

@@ -79,7 +79,7 @@ def details(run, previous):
     b = run["bench"]
     directions = ("station", "return") if b["route"] == "Dock" else ("board", "exit")
     flag = " <strong>Failed</strong>" if run["problems"] else (" · Review" if run["review"] else "")
-    mode = "Packaged" if score.packaged_hatch(b) else b["mode"]
+    mode = "Packaged" if score.packaged_target(b) else b["mode"]
     out = [f'<details><summary><div>{escape(mode)}{flag}<br><small>{timestamp(run)}'
            f' · {escape(b["build"]["revision"][:7])}</small></div>',
            *(peak(run, direction) for direction in directions), "</summary><section>"]

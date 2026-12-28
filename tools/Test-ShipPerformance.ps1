@@ -34,7 +34,6 @@ if ($Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff') -or ($Interactive
     throw 'Only the live Ladder and Takeoff routes require and accept -Interactive.'
 }
 if (!$takeoff -and ($PackageRoot -or $FlightPlugins -or $PSBoundParameters.ContainsKey('Boarding'))) { throw 'Boarding, flight plugins and packaged builds are for Takeoff only.' }
-if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
 
 function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File).Hash }
 
@@ -94,6 +93,9 @@ if (!$takeoff) {
 }
 if ($Route -eq 'Ladder' -and !$build.ContainsKey('models')) { throw 'This build predates ladder climbing.' }
 if ($Mode -eq 'Build') { return }
+$packaged = $Mode -eq 'Release' -and $build['target'] -eq 'release'
+if ($packaged -and $Route -notin 'Hatch','Bay') { throw 'Shipping DLLs support the Hatch and Bay benchmarks.' }
+if ($packaged -and $Route -eq 'Bay' -and $ShipList -ne '00055FBF') { throw 'The shipping Bay route requires ship list 00055FBF.' }
 
 $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Common.ps1"

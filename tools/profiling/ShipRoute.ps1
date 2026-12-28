@@ -76,35 +76,45 @@ function Wait-ShipLog([string]$Pattern,[int]$Occurrence = 1) {
     [regex]::Match($line,$Pattern)
 }
 
-function Invoke-BayCrossing {
-    Measure-ShipWindow 'open' 1 { Send-ShipCommand "$($ship.outside).activate player" }
-    $seam = Wait-ShipLog 'Bay OPEN_HOLD dir=BoardDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),'
-    Measure-ShipWindow 'hold' 1
+function Invoke-BayCrossing([int]$Round) {
+    Measure-ShipWindow 'open' $Round { Send-ShipCommand "$($ship.outside).activate player" }
+    if ($packaged) {
+        # The shipping log omits OPEN_HOLD and CROSSED. Replay the seam and
+        # interior heading measured on the stock ship, after checking its pose.
+        $dx = -899.47 - $ship.x
+        $dy = 1617.05 - $ship.y
+        $angle = 3.14
+    } else {
+        $seam = Wait-ShipLog 'Bay OPEN_HOLD dir=BoardDoor .*atSeam=true crossAt=\(([-\d.]+),([-\d.]+),' $Round
+        $dx = [double]$seam.Groups[1].Value - $ship.x
+        $dy = [double]$seam.Groups[2].Value - $ship.y
+    }
+    Measure-ShipWindow 'hold' $Round
     # Step over the plane on the dominant axis in a single command. A second
     # position command could land in the destination's coordinate system.
-    $dx = [double]$seam.Groups[1].Value - $ship.x
-    $dy = [double]$seam.Groups[2].Value - $ship.y
     if ([Math]::Max([Math]::Abs($dx),[Math]::Abs($dy)) -lt .1) { throw 'Cannot resolve seam direction.' }
     $axis = if ([Math]::Abs($dx) -gt [Math]::Abs($dy)) { 'x' } else { 'y' }
     $target = if ($axis -eq 'x') { $ship.x+$dx+.15*[Math]::Sign($dx) } else { $ship.y+$dy+.15*[Math]::Sign($dy) }
     $yaw = [Math]::Atan2($dx,$dy)*180/[Math]::PI
     Send-ShipCommand ('player.setangle z ' + $yaw.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
-    Measure-ShipWindow 'board' 1 {
+    Measure-ShipWindow 'board' $Round {
         Send-ShipCommand ('player.setpos ' + $axis + ' ' + $target.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
         $null = Wait-ShipCell $ship.cell
     }
-    $cross = Wait-ShipLog 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)'
-    Measure-ShipWindow 'arrival' 1
-    $angle = [double]$cross.Groups[1].Value
+    if (!$packaged) {
+        $cross = Wait-ShipLog 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)' $Round
+        $angle = [double]$cross.Groups[1].Value
+    }
+    Measure-ShipWindow 'arrival' $Round
     $axis = if ([Math]::Abs([Math]::Sin($angle)) -gt .7) { 'x' } else { 'y' }
     $direction = if ($axis -eq 'x') { [Math]::Sin($angle) } else { [Math]::Cos($angle) }
     $back = (Get-GameState).position[$axis] - .65*[Math]::Sign($direction)
-    Measure-ShipWindow 'exit' 1 {
+    Measure-ShipWindow 'exit' $Round {
         Send-ShipCommand ('player.setpos ' + $axis + ' ' + $back.ToString('F3',[Globalization.CultureInfo]::InvariantCulture))
         $null = Wait-ShipCell $ship.cell -Outside
     }
-    $null = Wait-ShipLog 'Bay CROSSED dir=ExitDoor'
-    Measure-ShipWindow 'depart' 1 $leave
+    if (!$packaged) { $null = Wait-ShipLog 'Bay CROSSED dir=ExitDoor' $Round }
+    Measure-ShipWindow 'depart' $Round $leave
 }
 
 function Invoke-DockedCrossings {
@@ -200,12 +210,19 @@ function Invoke-ShipRoute {
     Measure-ShipWindow 'approach' 0 $approach
     Measure-ShipWindow 'near' 0
     Measure-ShipWindow 'depart' 0 $leave
-    Measure-ShipWindow 'approach' 1 $approach
-    Start-Sleep -Seconds 4
     if ($Route -eq 'Bay') {
-        Invoke-BayCrossing
+        if ($packaged -and ($ship.base -ne '000F2C63' -or [Math]::Abs($ship.x + 898.874) -gt .01 -or
+            [Math]::Abs($ship.y - 1617.048) -gt .01 -or [Math]::Abs($ship.z + 159.184) -gt .01 -or
+            [Math]::Abs($ship.yaw - 1.5792) -gt .001)) { throw 'Unexpected stock bay placement.' }
+        for ($i=1; $i -le $Rounds; $i++) {
+            Measure-ShipWindow 'approach' $i $approach
+            Start-Sleep -Seconds 4
+            Invoke-BayCrossing $i
+        }
         return
     }
+    Measure-ShipWindow 'approach' 1 $approach
+    Start-Sleep -Seconds 4
     if ($Route -eq 'Ladder') {
         for ($i=1; $i -le $Rounds; $i++) {
             Measure-ShipWindow 'board' $i { Invoke-ShipClimb $true $i }
