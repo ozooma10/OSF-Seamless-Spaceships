@@ -3,9 +3,47 @@
 
 #include "CrashNotes.h"
 
+#include <unordered_map>
+
 namespace
 {
     using namespace OSF::Seamless;
+
+    // A ladder hatch can face any way in its bay, so its direction is the one to the ramp.
+    [[nodiscard]] float FindYawToRamp(RE::TESObjectREFR& hatch, RE::TESObjectREFR& ship, const RE::PlayerCharacter& player)
+    {
+        const auto        found = Engine::FindBayRamp(hatch, &ship, player);
+        const auto* const ramp = found ? RE::TESForm::LookupByID<RE::TESObjectREFR>(found->refFormId) : nullptr;
+        if (!ramp) {
+            return hatch.GetAngleZ();
+        }
+        const auto away = ramp->GetPosition() - hatch.GetPosition();
+        return Forward2DToYaw({ away.x, away.y });
+    }
+
+    [[nodiscard]] Vec2 GetWayOut(const Bench::Capture& capture)
+    {
+        return IsLandingHatch(capture.base) ? YawToForward2D(capture.yaw) :
+                                              DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
+    }
+
+    // The mod moves the lid of a hatch itself, and the game never hears of it. So this goes by where its pieces are, against
+    // where they were when this hatch was first seen, at rest.
+    [[nodiscard]] DoorOpenState ReadDoor(RE::TESObjectREFR& door)
+    {
+        const auto base = door.GetBaseObject();
+        if (!base || !IsLandingHatch(base->GetFormID())) {
+            return Engine::GetDoorOpenState(&door);
+        }
+        constexpr float                                  kAjarMeters = 0.05f;
+        static std::unordered_map<std::uint32_t, float> shutPoses;
+        const float                                      pose = Engine::MeasureDoorPose(door);
+        if (pose == 0.0f) {
+            return DoorOpenState::kClosed;  // not loaded
+        }
+        const float shutPose = shutPoses.try_emplace(door.GetFormID(), pose).first->second;
+        return std::abs(pose - shutPose) > kAjarMeters ? DoorOpenState::kOpen : DoorOpenState::kClosed;
+    }
 
     // Requested once during setup, outside the measurement windows. Resolve the
     // generated door pair from the current home ship even with the mod absent.
@@ -50,6 +88,15 @@ namespace
                 result.z = info.doorPos.z;
                 result.yaw = info.doorRot.z;
                 result.seat = 0;
+                if (IsLandingHatch(info.baseFormId)) {
+                    const auto       ramp = Engine::FindBayRamp(*ref, home.get(), *player);
+                    const auto       in = linked->GetPosition();
+                    const auto&      landing = info.destPos;
+                    result.yaw = FindYawToRamp(*ref, *home, *player);
+                    REX::INFO("Hatch ramp=0x{:08X} inside=({:.3f},{:.3f},{:.3f}) landing=({:.3f},{:.3f},{:.3f}) turned={:.4f}",
+                        ramp ? ramp->refFormId : 0u, in.x, in.y, in.z, landing.x, landing.y, landing.z,
+                        ref->GetAngleZ() - linked->GetAngleZ());
+                }
                 found = true;
                 return kStop;
             });
@@ -237,7 +284,7 @@ namespace
         if (!ramp) {
             return 0u;
         }
-        const auto axis = DoorThinAxis2D(GetShipDoorArchetypeGeometry(capture.base).thinAxis, capture.yaw);
+        const auto axis = GetWayOut(capture);
         // The mod asks about the air at the door. This is to compare it with the air around the player.
         const std::uint32_t        companion = ReadCompanion(capture, axis);
         static std::uint32_t       lastPlace = 0u;
@@ -246,8 +293,8 @@ namespace
         }
         std::atomic_ref(capture.stackDepth).store((Engine::IsAirUnsafeAt(*player) ? 1u : 0u) | companion << 1);
         std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
-                               static_cast<std::uint32_t>(Engine::GetDoorOpenState(outside)) << 3 |
-                               static_cast<std::uint32_t>(Engine::GetDoorOpenState(inside)) << 6 |
+                               static_cast<std::uint32_t>(ReadDoor(*outside)) << 3 |
+                               static_cast<std::uint32_t>(ReadDoor(*inside)) << 6 |
                                (Engine::IsInsideAirlock(*player) ? 0x200u : 0u) | (Engine::IsAirUnsafeAt(*outside) ? 0x800u : 0u) | 0x1000u;
         if (player->parentCell->IsInterior()) {
             return sample | 0x400u | (companion > 4u ? 0x2000u : 0u);

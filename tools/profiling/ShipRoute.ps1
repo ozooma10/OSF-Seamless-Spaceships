@@ -206,7 +206,8 @@ function Get-BayOutwardYaw {
     switch ($ship.doorBase) {
         '0016C025' { $ship.yaw + [Math]::PI/2 }
         '001721E1' { $ship.yaw }
-        default { throw 'Expected a Stroud or Taiyo walk-in bay.' }
+        '00144F86' { $ship.yaw }  # the observer gives the way to the ramp here
+        default { throw 'Expected a Stroud or Taiyo walk-in bay or a ladder bay.' }
     }
 }
 

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build','Control','Release','Profile')][string]$Mode = 'Build',
-    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon','Airlock','PackBays')][string]$Route = 'Hatch',
+    [ValidateSet('Hatch','Bay','Dock','Ladder','Takeoff','Residency','Marathon','Airlock','LadderAirlock','PackBays')][string]$Route = 'Hatch',
     [string]$FrameProbe,
     [ValidateSet('Cockpit','ThirdPerson','Ladder','Walk')][string]$Boarding = 'Cockpit',
     [string]$FlightPlugins,
@@ -13,7 +13,7 @@ param(
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\OSF Test Harness'),
     [string]$PinnedBuild,
     [string]$With,  # other MO2 mods to load for Airlock, or the ship packs for PackBays, comma separated. A pack can be a folder.
-    [string]$Bays,  # names from PackBays.json, or all of the packs, comma separated
+    [string]$Bays,  # names from PackBays.json or of ladder bays, comma separated. All of them if left out.
     [switch]$ClosedOnly,
     [switch]$Interactive,
     [switch]$SkipBuild
@@ -52,11 +52,11 @@ if ($course) {
     if (!$bayCourse) { throw "No walk-in course for ship list $ShipList." }
 }
 $packBays = $Route -eq 'PackBays'
-if ((($packBays -or $Route -eq 'Airlock') -and $Mode -notin 'Build','Release') -or ($With -and !$packBays -and $Route -ne 'Airlock')) {
-    throw 'Airlock and PackBays use -Mode Release. -With is only for them.'
-}
+$airlock = $Route -in 'Airlock','LadderAirlock'
+if (($packBays -or $airlock) -and $Mode -notin 'Build','Release') { throw 'The airlock routes and PackBays use -Mode Release.' }
+if ($With -and !$packBays -and $Route -ne 'Airlock') { throw '-With is only for Airlock and PackBays.' }
 if ($packBays -and $Mode -eq 'Release' -and !$With) { throw 'PackBays needs the ship packs in -With.' }
-if ($Bays -and !$packBays) { throw '-Bays is for PackBays only.' }
+if ($Bays -and !$packBays -and $Route -ne 'LadderAirlock') { throw '-Bays is only for PackBays and LadderAirlock.' }
 $others = @($With -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $packFolders = @($others | Where-Object { [IO.Path]::IsPathRooted($_) })
 $others = @($others | Where-Object { $_ -notin $packFolders })
@@ -139,6 +139,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$PSScriptRoot\profiling\Takeoff.ps1"
 . "$PSScriptRoot\profiling\AirlockRoute.ps1"
 . "$PSScriptRoot\profiling\PackBayRoute.ps1"
+. "$PSScriptRoot\profiling\LadderAirlockRoute.ps1"
 
 $script:Config.TestProfile = 'OSF Ship Benchmark'
 $script:HarnessModName = 'OSF Ship Benchmark - Payload'
@@ -225,7 +226,7 @@ function Initialize-ShipBenchmark {
                 # Keep the direct-transfer workload identical across the ladder feature boundary.
                 Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchClimb 0
             }
-            if ($Route -eq 'Airlock') { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
+            if ($airlock) { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
         }
         $Run.bench.effectiveIni = Get-Digest "$plugins\$modName.ini"
         Copy-Item -LiteralPath "$plugins\$modName.ini" -Destination $Run.path
@@ -316,7 +317,7 @@ try {
         $frameView = $frameMap.CreateViewAccessor()
         $frameView.Write(0,[uint32]0x31524650)
     }
-    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1","$PSScriptRoot\profiling\PackBayRoute.ps1" -Destination $dir
+    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1","$PSScriptRoot\profiling\PackBayRoute.ps1","$PSScriptRoot\profiling\LadderAirlockRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
     if ($course -and ($frameView.ReadUInt32(4) -ne $Run.bench.session -or $frameView.ReadUInt32(8) -ne 1 -or
@@ -325,6 +326,8 @@ try {
         Invoke-Takeoff
     } elseif ($Route -eq 'Airlock') {
         Invoke-AirlockRoute
+    } elseif ($airlock) {
+        Invoke-LadderAirlockRoute
     } elseif ($packBays) {
         Invoke-PackBayRoute
     } else {
@@ -333,11 +336,11 @@ try {
     Start-Sleep -Milliseconds 500
     $outcome = 'passed'
     $message = if ($takeoff) { 'Check the view in orbit and on foot in the screenshots.' }
-        elseif ($Route -eq 'Airlock') { 'All airlock checks passed. Look at the bay with the ramp up in the screenshots.' }
+        elseif ($airlock) { 'All airlock checks passed. Look at the bay with the ramp up in the screenshots.' }
         elseif ($packBays) { 'All bay checks passed. Look for walls and gaps in the screenshots.' } else { 'Capture complete. Score the trace separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
-    if (($takeoff -and $message.StartsWith('[camera]')) -or (($packBays -or $Route -eq 'Airlock') -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
+    if (($takeoff -and $message.StartsWith('[camera]')) -or (($packBays -or $airlock) -and $message.StartsWith('[failed]'))) { $outcome = 'failed' }
     Write-Warning $message
     if ($Session) {
         try { $null = Save-Capture 'blocked' } catch { Write-Warning $_ }
