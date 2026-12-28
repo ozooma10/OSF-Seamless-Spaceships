@@ -46,6 +46,23 @@ namespace
         return std::abs(pose - shutPose) > kAjarMeters ? DoorOpenState::kOpen : DoorOpenState::kClosed;
     }
 
+    // What a mod adds to a bay to be used, such as the console of a ramp. The host finds it in the log by its base form.
+    void LogModdedSwitches(const RE::TESObjectREFR& door, RE::TESObjectREFR& ship)
+    {
+        constexpr float     kBayMeters = 10.0f;
+        const auto          pos = door.GetPosition();
+        const RE::NiPoint3A center{ pos.x, pos.y, pos.z };
+        for (const auto* const cell : Engine::CollectLandedShipCells(&ship, door.parentCell->cellWorldspace, door.parentCell)) {
+            cell->ForEachReferenceInRange(center, kBayMeters, [](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+                const auto base = ref->IsDisabled() || ref->IsDeleted() ? nullptr : ref->GetBaseObject();
+                if (base && base->Is(RE::FormType::kACTI) && base->GetFormID() >> 24 != 0u) {
+                    REX::INFO("Switch 0x{:08X} base=0x{:08X}", ref->GetFormID(), base->GetFormID());
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+    }
+
     // Requested once during setup, outside the measurement windows. Resolve the
     // generated door pair from the current home ship even with the mod absent.
     bool FindBay(Bench::Capture& result)
@@ -98,6 +115,7 @@ namespace
                         ramp ? ramp->refFormId : 0u, in.x, in.y, in.z, landing.x, landing.y, landing.z,
                         ref->GetAngleZ() - linked->GetAngleZ());
                 }
+                LogModdedSwitches(*ref, *home);
                 found = true;
                 return kStop;
             });

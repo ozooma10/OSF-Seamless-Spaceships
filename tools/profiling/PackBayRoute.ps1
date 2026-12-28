@@ -17,11 +17,14 @@ function Install-PackShips {
 }
 
 function Add-PackShip($Bay) {
+    $mark = Get-AirlockLogMark 'ShipObserver'
     Send-ShipCommand "cqf 002C0FD8 SetHomeShip $($Bay.list)"
     Start-Sleep -Seconds 6
     $script:ship = Get-ShipBay
     if ($ship.base.Substring(2) -ne $Bay.base) { throw "Wrong ship $($ship.base)" }
     $script:outward = Get-BayOutwardYaw
+    if ($Bay.hatch) { Read-LadderHatch $mark $Bay.name }
+    if ($Bay.console) { $script:rampConsole = Find-RampConsole $mark $Bay.console }
     # Two technicians of the spaceport walk over the ramp.
     foreach ($id in '00252348','00252349') { Send-ShipCommand "$id.disable" }
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
@@ -118,7 +121,7 @@ function Test-PackBay($Bay) {
     $result = @{ name=$Bay.name; opens=$Bay.opens; passed=$false; message='' }
     try {
         Add-PackShip $Bay
-        $result.seen = if ($Bay.opens) { Test-OpenBay $name } else { Test-WalledBay $name }
+        $result.seen = if ($Bay.console) { Test-ConsoleBay $name $Bay } elseif ($Bay.opens) { Test-OpenBay $name } else { Test-WalledBay $name }
         $result.passed = $true
     } catch {
         $result.message = $_.Exception.Message
@@ -139,6 +142,7 @@ function Invoke-PackBayRoute {
     # The game asks somebody to confirm a second new ship, so every bay starts from this save.
     $save = Save-ShipGame
     $results = @()
+    $script:airlockChecks = @()
     $Run.bench.packBays = @{ results=@(); missing=$Run.bench.packShips.missing }
     foreach ($bay in $Run.bench.packShips.bays) {
         Write-Host "$($bay.name), expected $(if ($bay.opens) { 'open' } else { 'shut' })"

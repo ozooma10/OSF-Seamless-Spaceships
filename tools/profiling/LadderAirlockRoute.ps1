@@ -10,21 +10,26 @@ $ladderBays = @(
     @{ name='Hope 4'; list='00055FC1'; hinge=6.64; half=3.30 }
 )
 
-function Add-LadderShip($Bay) {
-    $mark = Get-AirlockLogMark 'ShipObserver'
-    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $($Bay.list)"
-    Start-Sleep -Seconds 6
-    $script:ship = Get-ShipBay
+# Where the player goes up and down, as the observer has logged it since the mark
+function Read-LadderHatch([int]$Mark,[string]$Name) {
     if ($ship.doorBase -ne '00144F86') { throw "Not a ladder bay: $($ship.doorBase)" }
-    $script:outward = Get-BayOutwardYaw
     $number = '([-\d.]+)'
-    $seen = Wait-AirlockLog $mark "Hatch ramp=0x([0-9A-F]+) inside=\($number,$number,$number\) landing=\($number,$number,$number\) turned=$number" 'ShipObserver'
-    if ($seen.Groups[1].Value -eq '00000000') { throw "[failed] The ramp of $($Bay.name) was not found" }
+    $seen = Wait-AirlockLog $Mark "Hatch ramp=0x([0-9A-F]+) inside=\($number,$number,$number\) landing=\($number,$number,$number\) turned=$number" 'ShipObserver'
+    if ($seen.Groups[1].Value -eq '00000000') { throw "[failed] The ramp of $Name was not found" }
     $at = @($seen.Groups[2..7].Value | ForEach-Object { [double]$_ })
     $script:hatchInside = @{ x=$at[0]; y=$at[1]; z=$at[2] }
     $script:landing = @{ x=$at[3]; y=$at[4]; z=$at[5] }
     # Which way the landing is from the hatch, as seen in the bay
     $script:toLanding = [Math]::Atan2($at[3]-$at[0],$at[4]-$at[1])+[double]$seen.Groups[8].Value
+}
+
+function Add-LadderShip($Bay) {
+    $mark = Get-AirlockLogMark 'ShipObserver'
+    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $($Bay.list)"
+    Start-Sleep -Seconds 6
+    $script:ship = Get-ShipBay
+    $script:outward = Get-BayOutwardYaw
+    Read-LadderHatch $mark $Bay.name
     # Two technicians of the spaceport walk over the ramp.
     foreach ($id in '00252348','00252349') { Send-ShipCommand "$id.disable" }
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'

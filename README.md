@@ -68,7 +68,9 @@ For a live check, use a disposable save with Horizontal Bay Walk-Through enabled
 
 Check the development log for `UncutBayInteriorWall` or `UnknownBayHull` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
 
-The `PackBays` route does this live check for installed ship packs, without desktop input. `pack_ships.py` copies four vanilla ships into a private plugin and swaps only their landing bay, as listed in [PackBays.json](tools/profiling/PackBays.json). At a bay that should open, the player walks through both ways with the game's own auto-move and shuts the doors behind them. At a bay with a wall, they have to arrive at the first press and stay there. Look for walls and gaps in the screenshots.
+The `PackBays` route does this live check for installed ship packs, without desktop input. `pack_ships.py` copies vanilla ships into a private plugin and swaps only their landing bay, as listed in [PackBays.json](tools/profiling/PackBays.json). At a bay that should open, the player walks through both ways with the game's own auto-move and shuts the doors behind them. At a bay with a wall, they have to arrive at the first press and stay there. Look for walls and gaps in the screenshots.
+
+Some packs have a console that moves the ramp, so `PackBays.json` names it by its local form ID. There the run also raises the ramp first, moves it while the door is open, and checks the bay with `bBayAirlock=1` in safe and unsafe air. For each bay, `result.json` says whether the ramp was up after landing and whether it stayed up after an airlock passage that began with it up. At a ladder hatch the player is put through instead of climbing. For the Immersive Landing Ramps bays, use `'-With','Immersive Landing Ramps','-Bays','ILR NG-6,ILR Hope 4'`.
 
 ```powershell
 $bin = (Resolve-Path 'build\windows\x64\releasedbg').Path

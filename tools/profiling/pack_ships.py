@@ -90,16 +90,15 @@ def main() -> None:
 
     # A plugin's own index counts only the masters of the same size class.
     masters, prefixes, needed = ["Starfield.esm"], {}, []
-    counts = {"full": 1, "medium": 0}
+    counts = {"full": 1, "medium": 0, "small": 0}
     for plugin in dict.fromkeys(bay["plugin"] for bay in wanted):
         path = next((folder / plugin for folder in options.pack if (folder / plugin).is_file()), None)
         if not path:
             continue
         flags, of_pack = read_header(path)
-        if flags & SMALL:
-            raise SystemExit(f"{plugin} is a small plugin, which this does not support yet.")
-        size = "medium" if flags & MEDIUM else "full"
-        prefixes[plugin] = 0xFD000000 | counts[size] << 16 if size == "medium" else counts[size] << 24
+        size = "small" if flags & SMALL else "medium" if flags & MEDIUM else "full"
+        first, shift = {"full": (0, 24), "medium": (0xFD000000, 16), "small": (0xFE000000, 12)}[size]
+        prefixes[plugin] = first | counts[size] << shift
         counts[size] += 1
         masters.append(plugin)
         needed += [name for name in [*of_pack, plugin] if name != "Starfield.esm" and name not in needed]
@@ -149,7 +148,10 @@ def main() -> None:
         list_id, version, items = lists[number]
         items = [(kind, value[:4] + struct.pack("<I", form_id) + value[8:] if kind == b"LVLO" else value) for kind, value in items]
         list_records.append(pack_record(b"LVLB", list_id, version, items))
-        result.append({"name": bay["name"], "list": f"{list_id:08X}", "base": f"{form_id & 0xFFFFFF:06X}", "opens": bay["opens"]})
+        result.append({
+            "name": bay["name"], "list": f"{list_id:08X}", "base": f"{form_id & 0xFFFFFF:06X}", "opens": bay["opens"],
+            "hatch": bay.get("hatch", False), "console": bay.get("console", ""),
+        })
 
     header = [
         (b"HEDR", struct.pack("<fII", 0.96, len(ship_records) + len(list_records) + 2, FIRST_ID + len(bays))),

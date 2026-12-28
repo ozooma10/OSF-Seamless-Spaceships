@@ -140,6 +140,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$PSScriptRoot\profiling\AirlockRoute.ps1"
 . "$PSScriptRoot\profiling\PackBayRoute.ps1"
 . "$PSScriptRoot\profiling\LadderAirlockRoute.ps1"
+. "$PSScriptRoot\profiling\ConsoleBayRoute.ps1"
 
 $script:Config.TestProfile = 'OSF Ship Benchmark'
 $script:HarnessModName = 'OSF Ship Benchmark - Payload'
@@ -227,7 +228,8 @@ function Initialize-ShipBenchmark {
                 # Keep the direct-transfer workload identical across the ladder feature boundary.
                 Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchClimb 0
             }
-            if ($airlock) { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
+            # Bays with a console are checked as airlocks too.
+            if ($airlock -or ($packBays -and @($Run.bench.packShips.bays | Where-Object { $_.console }))) { Set-IniValue "$plugins\$modName.ini" ShipTransitions bBayAirlock 1 }
             # One press opens the hatch and climbs, as in 0.1.0.
             if ($Route -eq 'Ladder') { Set-IniValue "$plugins\$modName.ini" ShipTransitions bLadderHatchAutoClimb 1 }
         }
@@ -321,7 +323,7 @@ try {
         $frameView = $frameMap.CreateViewAccessor()
         $frameView.Write(0,[uint32]0x31524650)
     }
-    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1","$PSScriptRoot\profiling\PackBayRoute.ps1","$PSScriptRoot\profiling\LadderAirlockRoute.ps1" -Destination $dir
+    Copy-Item $PSCommandPath,"$PSScriptRoot\profiling\ShipRoute.ps1","$PSScriptRoot\profiling\AirlockRoute.ps1","$PSScriptRoot\profiling\PackBayRoute.ps1","$PSScriptRoot\profiling\LadderAirlockRoute.ps1","$PSScriptRoot\profiling\ConsoleBayRoute.ps1" -Destination $dir
     $null = Start-TestGame -RequiredTestMods $required -RefocusAfterLoad:$Interactive
     Connect-ShipBenchmark
     if ($course -and ($frameView.ReadUInt32(4) -ne $Run.bench.session -or $frameView.ReadUInt32(8) -ne 1 -or
