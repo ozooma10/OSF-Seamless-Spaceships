@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -857,7 +858,13 @@ namespace OSF::Seamless
             m_settlingLongestMs = (std::max)(m_settlingLongestMs, nowMs - m_settlingLastMs);
             m_settlingLastMs = nowMs;
             if (--m_settlingFrames == 0) {
-                REX::DEBUG("[Ship] Transition #{} SETTLED longestFrameMs={:.2f}", m_completedCount.load(), m_settlingLongestMs);
+                const auto text = std::format(
+                    "[Ship] Transition #{} SETTLED longestFrameMs={:.2f}", m_completedCount.load(), m_settlingLongestMs);
+                if (m_settlingLongestMs >= kSlowTransitionMs) {
+                    REX::WARN("{}", text);
+                } else {
+                    REX::DEBUG("{}", text);
+                }
             }
         }
 

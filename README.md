@@ -10,6 +10,8 @@ If you reach a walk-in bay while the door is swinging toward you, the mod hides 
 
 Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
 
+Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both.
+
 ## Landing bays as airlocks
 
 `bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door from being open together where the air outside is unsafe. It works on your own landed ship with the Taiyo Ship Bed 200 and Stroud Stability Pro bays.

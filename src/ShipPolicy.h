@@ -1044,6 +1044,9 @@ namespace OSF::Seamless
         }
     };
 
+    // Loaded ahead, a transition takes less than 30 ms. One that takes this long says why, in release builds too.
+    inline constexpr double kSlowTransitionMs = 250.0;
+
     // What an exit does while the world outside is still loading.
     enum class ExitWaitAction : std::uint8_t
     {
