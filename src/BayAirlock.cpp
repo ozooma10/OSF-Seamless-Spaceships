@@ -14,6 +14,7 @@ namespace OSF::Seamless::BayAirlock
     {
         using Action = AirlockCycle::Action;
         using Phase = AirlockCycle::Phase;
+        using Sound = RE::BGSAudio::AkSoundEngine;
 
         struct Session
         {
@@ -21,6 +22,7 @@ namespace OSF::Seamless::BayAirlock
             std::uint32_t rampId{ 0 };
             float         waitMeters{ 0.0f };  // how far from the door the player still waits for it
             AirlockCycle  cycle{};
+            bool          isWarning{ false };
         };
 
         // Whether the player counts as inside an airlock because of this mod. Scripts can be late, so what was asked for may
@@ -37,6 +39,8 @@ namespace OSF::Seamless::BayAirlock
         Mark                   g_mark;
         double                 g_lastMs{ 0.0 };
         std::atomic<bool>      g_hasLoaded{ false };
+
+        std::atomic<Sound::AkPlayingID> g_bells{ 0u };
 
         [[nodiscard]] std::optional<Session> GetSession()
         {
@@ -59,6 +63,15 @@ namespace OSF::Seamless::BayAirlock
         {
             const auto state = Engine::GetDoorOpenState(FindLoadedRef(doorId));
             return state == DoorOpenState::kOpen || IsDoorMoving(state);
+        }
+
+        // What the big doors of the game's own airlocks play: five beats and a last bell, 5 s in all. The bay is small, so they
+        // ring around the player, as loud as the game has them.
+        void RingBells()
+        {
+            constexpr const char* kEvent = "DRS_GenAirlock_DoorA_Double_Close_Beeps";
+            g_bells = Sound::PostEvent(Sound::GetIDFromString(kEvent), Sound::kPlayerGameObject);
+            REX::DEBUG("[Airlock] BELLS playing={}", g_bells.load());
         }
 
         // They stay on the ramp for as long as the player is at the door, so it is no use to wait. The game leaves companions
@@ -248,8 +261,13 @@ namespace OSF::Seamless::BayAirlock
             .dtMs = dtMs,
         };
 
+        const bool isPlayerInBay = !player->parentCell->IsInterior();
+        const bool isDoorShutting = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
+                                    LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
+
         AirlockCycle cycle{};
         Action       action = Action::kNone;
+        bool         isWarning = false;
         {
             std::scoped_lock lock{ g_mutex };
             if (!g_session) {
@@ -257,6 +275,8 @@ namespace OSF::Seamless::BayAirlock
             }
             action = g_session->cycle.Update(input);
             cycle = g_session->cycle;
+            isWarning = IsAirlockWarning(cycle.GetPhase(), isDoorShutting, isPlayerInBay);
+            g_session->isWarning = isWarning;
             if (cycle.GetPhase() == Phase::kIdle) {
                 g_session.reset();
             }
@@ -267,11 +287,13 @@ namespace OSF::Seamless::BayAirlock
                 static_cast<unsigned>(rampState), input.isBayInUse, input.isDoorAjar, input.isPlayerWaiting);
         }
 
+        if (isWarning && !before->isWarning) {
+            RingBells();
+        }
+
         // The suit has to be on before the ramp comes down. So the player does not count as inside on the way out, or once
         // the door shuts and they are still in the bay.
-        const bool isStayingOutside = Engine::GetDoorOpenState(door) == DoorOpenState::kClosing ||
-                                      LadderHatch::StateOf(passage.doorId) == HatchOpenState::kShutting;
-        UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && !player->parentCell->IsInterior() && !isStayingOutside, nowMs);
+        UpdateMark(*player, cycle.IsSealed() && cycle.IsBoarding() && isPlayerInBay && !isDoorShutting, nowMs);
 
         switch (action) {
         case Action::kRaiseRamp:
@@ -312,6 +334,8 @@ namespace OSF::Seamless::BayAirlock
         if (auto* const ramp = FindLoadedRef(session->rampId); ramp && Engine::IsShipStillLanded(session->passage.shipId)) {
             Engine::SetRampAtOnce(*ramp, true);
         }
+        constexpr std::int32_t kFadeMs = 300;
+        Sound::StopPlayingID(g_bells.exchange(0u), kFadeMs);
         REX::DEBUG("[Airlock] ABORT ({})", reason ? reason : "");
     }
 

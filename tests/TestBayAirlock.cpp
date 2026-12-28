@@ -174,6 +174,19 @@ void TestAirlockCycle()
     }
 }
 
+void TestAirlockWarning()
+{
+    // For somebody in the bay, whenever the ramp is about to move or on its way
+    CHECK(IsAirlockWarning(Phase::kRaising, false, true));
+    CHECK(!IsAirlockWarning(Phase::kDoorInUse, false, true));
+    CHECK(IsAirlockWarning(Phase::kDoorInUse, true, true));
+    CHECK(IsAirlockWarning(Phase::kLowering, false, true));
+    CHECK(!IsAirlockWarning(Phase::kIdle, false, true));
+    for (const auto phase : { Phase::kRaising, Phase::kDoorInUse, Phase::kLowering }) {
+        CHECK(!IsAirlockWarning(phase, true, false));
+    }
+}
+
 void TestAirlockHatch()
 {
     // Someone who waits below the hatch, looks around, and at last goes up

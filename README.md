@@ -24,6 +24,7 @@ Then, where the air is unsafe:
 - Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
 - Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
 - If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so use "Lower ramp" on R (the reload key) instead, or step back for three seconds. The ramp goes down once the door or hatch has shut.
+- While you are in the bay, the bells of the game's own airlock doors ring as the ramp starts to come up, and as the door shuts before it goes down.
 
 While the ramp is up on your way in, you count as inside one of the game's own airlocks (the `SQ_Airlock` quest and its `ENV_Actor_InAirlockInterior` keyword). The game and mods such as Suit Protocol then treat the bay as safe. On your way out you don't, because the ramp is about to open.
 
