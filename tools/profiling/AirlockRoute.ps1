@@ -4,7 +4,8 @@
 $bayOpen,$bayOpening,$bayClosed,$bayClosing = 1,2,3,4
 $sarah = 0x5986
 $farAway = 60  # meters from the door
-$stranger = '00252348'  # one of two technicians of the spaceport who walk over the ramp
+$technicians = '00252348','00252349'  # of the spaceport, who walk over the ramp
+$stranger = $technicians[0]
 
 function ConvertFrom-AirlockSample([uint32]$Bits) {
     if (!($Bits -band 0x1000)) { return }
@@ -68,7 +69,8 @@ function Step-ThroughBay([Text.RegularExpressions.Match]$Seam,[double]$Past) {
     }
 }
 
-# Further along the way the player came through, on the far side.
+# Further along the way the player came through, on the far side. In four runs the game took no setpos for the player any more
+# after a crossing, three times on the first one after several loads. Test-BayRamp.ps1 is there to find out whether they can walk.
 function Step-Onward([double]$Heading,[double]$Meters) {
     $position = (Get-GameState).position
     $dx = $Meters*[Math]::Sin($Heading); $dy = $Meters*[Math]::Cos($Heading)
@@ -118,7 +120,7 @@ function Add-AirlockShip {
     if ($ship.base -notin $course.bases -or $ship.doorBase -ne $course.door) { throw "Wrong ship or bay for $ShipList" }
     $script:outward = Get-BayOutwardYaw
     # The game does not disable them. Without their AI they stay where they are put.
-    foreach ($id in $stranger,'00252349') {
+    foreach ($id in $technicians) {
         Send-ShipCommand "$id.tai"
         Set-ActorInBay $id $farAway
     }
@@ -353,6 +355,11 @@ function Test-AirlockRampTaken([string]$Name) {
     Write-Host "$Name with a stranger on the ramp"
     $onRamp = 6.5
     Stand-InBay
+    # They have to be close before they can be put on the ramp.
+    Send-ShipCommand "$stranger.moveto player"
+    Start-Sleep -Seconds 2
+    Set-ActorInBay $stranger 16 -2.0
+    Start-Sleep -Seconds 1
     Wait-RampIsFree
     $mark = Get-AirlockLogMark
     Send-ShipCommand "$($ship.outside).activate player"
