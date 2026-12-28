@@ -580,9 +580,9 @@ namespace OSF::Seamless
             LogBayHoldSkip(info, "DoorPairGeometry");
             return kNotApplicable;
         }
-        if (paired->bayHullKind == HorizontalBayHullKind::kUncutInteriorWall) {
-            LogBayHoldSkip(info, "UncutBayInteriorWall");
-            return kUncutInteriorWall;
+        if (!CanWalkThroughBay(paired->bayHullKind)) {
+            LogBayHoldSkip(info, paired->bayHullKind == HorizontalBayHullKind::kUnknown ? "UnknownBayHull" : "UncutBayInteriorWall");
+            return kPassAtOnce;
         }
         const DoorwayFrame& frame = paired->frame;
         const std::uint32_t linkedDoorId = paired->linkedDoorFormId;

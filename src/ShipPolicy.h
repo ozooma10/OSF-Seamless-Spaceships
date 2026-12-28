@@ -667,10 +667,10 @@ namespace OSF::Seamless
     {
         kNotApplicable,
         kHeld,
-        kUncutInteriorWall
+        kPassAtOnce
     };
 
-    // Ordinary activation waits for HandleOpen. A solid wall needs the same immediate, closed-door
+    // Ordinary activation waits for HandleOpen. A bay that nobody can walk through needs the same immediate, closed-door
     // passage whichever callback first sees it. An existing crossing must never start a second hold.
     template <class TryHold, class ShutDoor>
     [[nodiscard]] bool PrepareDoorTransition(DoorUse use, TryHold tryHold, ShutDoor shutDoor)
@@ -679,7 +679,7 @@ namespace OSF::Seamless
             return true;
         }
         const auto hold = tryHold();
-        if (hold == BayHoldResult::kUncutInteriorWall) {
+        if (hold == BayHoldResult::kPassAtOnce) {
             shutDoor();
             return true;
         }
@@ -688,15 +688,21 @@ namespace OSF::Seamless
 
     enum class HorizontalBayHullKind : std::uint8_t
     {
-        kNone = 0,
+        // Not in the table. Many modded bays have a wall right behind the door: skip walk-through and stay instant.
+        kUnknown = 0,
         // Solid outer shell backwall only (single-sided outward, separate interior floor): suppress collision while
         // open and hide visually when viewed from the cabin side.
         kUncutOuterShell,
-        // Doorway is open in visuals and collision, but sits at a non-vanilla distance from the bay's snap seam.
-        kCustomSeamOnly,
+        // Doorway is open in visuals and collision.
+        kOpenDoorway,
         // Solid interior backwall and floor-coupled collision right behind the door: skip walk-through and stay instant.
         kUncutInteriorWall
     };
+
+    [[nodiscard]] constexpr bool CanWalkThroughBay(HorizontalBayHullKind kind) noexcept
+    {
+        return kind == HorizontalBayHullKind::kUncutOuterShell || kind == HorizontalBayHullKind::kOpenDoorway;
+    }
 
     enum class BayHullFormKind : std::uint8_t
     {
@@ -709,22 +715,24 @@ namespace OSF::Seamless
         std::string_view      plugin{};  // empty for Starfield.esm
         std::uint32_t         localFormId{ 0u };
         BayHullFormKind       formKind{ BayHullFormKind::kMovableStatic };
-        HorizontalBayHullKind kind{ HorizontalBayHullKind::kNone };
+        HorizontalBayHullKind kind{ HorizontalBayHullKind::kUnknown };
         float                 halfExtentMeters{ 0.0f };  // bay origin to snap seam along outward doorway normal
         float                 minDoorDeltaZ{ -2.5f };
         float                 maxDoorDeltaZ{ 2.5f };
     };
 
-    // Known horizontal landing bays whose outer hull, interior wall, or door-to-seam distance differs from vanilla Taiyo.
+    // Every horizontal landing bay whose doorway has been checked. Only these can be held open.
     inline constexpr auto kHorizontalBayHulls = std::to_array<HorizontalBayHullSpec>({
+        { "", 0x00224812u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },      // SMOD_Bay_Taiyo_ShipBed-200_Fore
+        { "", 0x00224808u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },      // SMOD_Bay_Taiyo_ShipBed-200_Aft
         { "", 0x001A1D8Eu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Stbd
         { "", 0x001A1D8Fu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Port
         // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (solid outward backwall at ±8.0 m, door at ±7.2 m)
         { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
         { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
         // Matilija Aerospace: Hangar RVB1000 & LVB1000 (open dual doors at ±11.70..11.75 m, snap seams at ±12.0 m)
-        { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
-        { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kCustomSeamOnly, 12.0f, 0.0f, 7.0f },
+        { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
+        { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
         // Matilija Aerospace: Ship Bed LB750 & CLB30 (reuse uncut Deimos 120LD interior backwall + floor-coupled collision)
         { "MatilijasAerospace.esm", 0x20EDu, BayHullFormKind::kStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
         { "MatilijasAerospace.esm", 0x20EBu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },

@@ -346,7 +346,7 @@ namespace OSF::Seamless::Engine
         DoorwayFrame          frame{};
         std::uint32_t         linkedDoorFormId{ 0 };
         std::uint32_t         uncutOuterHullFormId{ 0 };
-        HorizontalBayHullKind bayHullKind{ HorizontalBayHullKind::kNone };
+        HorizontalBayHullKind bayHullKind{ HorizontalBayHullKind::kUnknown };
     };
 
     // The two hatches of a landing bay's ladder

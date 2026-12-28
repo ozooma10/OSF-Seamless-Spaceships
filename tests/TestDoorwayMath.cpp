@@ -320,7 +320,7 @@ void TestCrossingAtSeam()
     // Look up each installed hull in both directions on a rotated ship, including Nova habs
     // (1.25 m deep) and Matilija habs (at the seam).
     using enum HorizontalBayHullKind;
-    struct ModdedBayCase
+    struct BayHullCase
     {
         std::uint32_t         hullBaseId;
         HorizontalBayHullKind expectedKind;
@@ -332,7 +332,12 @@ void TestCrossingAtSeam()
         float                 expectedSeamOffset;
         float                 expectedSeamCoord;  // along Y in ship coordinates
     };
-    const ModdedBayCase moddedCases[] = {
+    const BayHullCase hullCases[] = {
+        // Taiyo Ship Bed 200 Fore (-3.40 -> -4.00) and Aft (+3.40 -> +4.00), each paired with a Nova hab
+        { 0x00224812u, kOpenDoorway,
+            { 0.0f, -3.40f, -1.20f }, 0.0f, { 0.0f, -5.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -4.00f },
+        { 0x00224808u, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 5.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
         // Stroud SPE 134LSE Bay A Fore (-7.20 -> -8.00) paired with a Nova hab (door 1.25 m past seam at -9.25)
         { 0xFD053BB9u, kUncutOuterShell,
             { 0.0f, -7.20f, -1.25f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.80f, -8.00f },
@@ -340,14 +345,14 @@ void TestCrossingAtSeam()
         { 0xFD050B51u, kUncutOuterShell,
             { 0.0f, 7.20f, -1.25f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.80f, 8.00f },
         // Matilija RVB1000 lower Fore door (-11.75, z=+2.25 -> -12.00) paired with a Matilija hab (door right at -12.00)
-        { 0x06002A5Cu, kCustomSeamOnly,
+        { 0x06002A5Cu, kOpenDoorway,
             { 0.0f, -11.75f, 2.25f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
-        { 0x06002A5Cu, kCustomSeamOnly,
+        { 0x06002A5Cu, kOpenDoorway,
             { 0.0f, 11.75f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.25f, 12.00f },
-        { 0x060033B7u, kCustomSeamOnly,
+        { 0x060033B7u, kOpenDoorway,
             { 0.0f, -11.75f, 2.20f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
         // Matilija LVB1000 upper Aft door (+11.70, z=+5.75 -> +12.00) paired with a Matilija hab (door right at +12.00)
-        { 0x060033B7u, kCustomSeamOnly,
+        { 0x060033B7u, kOpenDoorway,
             { 0.0f, 11.70f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.30f, 12.00f },
         // Matilija LB750 / CLB30 Aft (+7.375 -> +8.00) matches its uncut interior wall at halfExtent 8.0 m
         { 0x060020EBu, kUncutInteriorWall,
@@ -355,7 +360,7 @@ void TestCrossingAtSeam()
         { 0x06000F54u, kUncutInteriorWall,
             { 0.0f, -7.40f, -1.20f }, 0.0f, { 0.0f, -8.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -8.00f },
     };
-    for (const auto& tc : moddedCases) {
+    for (const auto& tc : hullCases) {
         BayDoorPair bay{
             0x001721E1u, tc.bayDoorOnShip, tc.bayDoorRot,
             0x001FCA00u, tc.cabinDoor, tc.cabinDoorRot,

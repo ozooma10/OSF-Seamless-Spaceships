@@ -281,6 +281,10 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
         const auto* const hull = vanilla.Find(base);
         CHECK(hull && hull->kind == HorizontalBayHullKind::kUncutOuterShell);
     }
+    for (const auto base : { 0x00224812u, 0x00224808u }) {
+        const auto* const hull = vanilla.Find(base);
+        CHECK(hull && hull->kind == HorizontalBayHullKind::kOpenDoorway);
+    }
     CHECK(!vanilla.Find(0x001721E1u));
     CHECK(!vanilla.Find(0u));
     CHECK(!vanilla.Find(0x3BB9u));
@@ -288,7 +292,7 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     for (std::size_t i = 0u; i < kHorizontalBayHulls.size(); ++i) {
         const auto& hull = kHorizontalBayHulls[i];
         CHECK(hull.localFormId != 0u);
-        CHECK(hull.kind != HorizontalBayHullKind::kNone);
+        CHECK(hull.kind != HorizontalBayHullKind::kUnknown);
         CHECK(hull.halfExtentMeters > 0.0f);
         CHECK(hull.minDoorDeltaZ < hull.maxDoorDeltaZ);
         const float height = (std::max)(std::abs(hull.minDoorDeltaZ), std::abs(hull.maxDoorDeltaZ));
@@ -303,10 +307,17 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
             return h.plugin == plugin && h.kind == kind;
         });
     };
+    CHECK(countKind("", HorizontalBayHullKind::kOpenDoorway) == 2);
     CHECK(countKind("", HorizontalBayHullKind::kUncutOuterShell) == 2);
     CHECK(countKind("stroudpremiumedition.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
-    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kCustomSeamOnly) == 2);
+    CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kOpenDoorway) == 2);
     CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kUncutInteriorWall) == 5);
+
+    // A bay that is not in the table can have a wall behind its door, so it is never held open.
+    CHECK(CanWalkThroughBay(HorizontalBayHullKind::kOpenDoorway));
+    CHECK(CanWalkThroughBay(HorizontalBayHullKind::kUncutOuterShell));
+    CHECK(!CanWalkThroughBay(HorizontalBayHullKind::kUncutInteriorWall));
+    CHECK(!CanWalkThroughBay(HorizontalBayHullKind{}));
 
     // Horizontal landing bay walk-through eligibility
     ShipTransitionConfig            cfg{};
@@ -414,7 +425,7 @@ void TestBayDoorCallbacks()
         CHECK(holds == (use == DoorUse::kCrossing ? 0 : 1));
     };
     for (const auto use : { DoorUse::kActivate, DoorUse::kHandleOpen }) {
-        check(use, kUncutInteriorWall, true, 1);
+        check(use, kPassAtOnce, true, 1);
         check(use, kHeld, false, 0);
     }
 
@@ -423,7 +434,7 @@ void TestBayDoorCallbacks()
     check(DoorUse::kActivate, kNotApplicable, false, 0);
     check(DoorUse::kHandleOpen, kNotApplicable, true, 0);
     check(DoorUse::kCrossing, kHeld, true, 0);
-    check(DoorUse::kCrossing, kUncutInteriorWall, true, 0);
+    check(DoorUse::kCrossing, kPassAtOnce, true, 0);
 
     // Between giving up the first door and watching the second, neither reference may start a new trip.
     constexpr OpenBayDoors crossing{ 1u, 2u, OpenBayDoors::Phase::kCrossing };
