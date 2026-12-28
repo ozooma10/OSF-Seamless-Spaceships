@@ -69,7 +69,9 @@ void TestDoorwayFrameAndSampling()
 
 namespace
 {
-    // Simulate Stroud in medium slot 5 and Matilija in full slot 6.
+    constexpr float kPi = 3.14159265359f;
+
+    // Simulate Stroud in medium slot 5 and the others in full slots 6 to 8.
     constexpr auto kInstalledHulls = [] {
         BayHullCatalog catalog;
         for (std::size_t i = 0; i < kHorizontalBayHulls.size(); ++i) {
@@ -78,6 +80,10 @@ namespace
                 catalog.baseFormIds[i] = 0xFD050000u | spec.localFormId;
             } else if (spec.plugin == "MatilijasAerospace.esm") {
                 catalog.baseFormIds[i] = 0x06000000u | spec.localFormId;
+            } else if (spec.plugin == "VaruunTechnicalInstituteShipHabs.esm") {
+                catalog.baseFormIds[i] = 0x07000000u | spec.localFormId;
+            } else if (spec.plugin == "dpaerospace.esm") {
+                catalog.baseFormIds[i] = 0x08000000u | spec.localFormId;
             }
         }
         return catalog;
@@ -150,8 +156,7 @@ namespace
 
 void TestCrossingAtSeam()
 {
-    constexpr float kPi = 3.14159265359f;
-    const Vec3      ship{ -915.095f, 1617.187f, -154.43f };
+    const Vec3 ship{ -915.095f, 1617.187f, -154.43f };
 
     // Taiyo Ship Bed 200 Fore as measured on a landed ship, a Stroud port bay, and a Nova cabin, whose door sits furthest in.
     const BayDoorPair bays[] = {
@@ -354,6 +359,9 @@ void TestCrossingAtSeam()
         // Matilija LVB1000 upper Aft door (+11.70, z=+5.75 -> +12.00) paired with a Matilija hab (door right at +12.00)
         { 0x060033B7u, kOpenDoorway,
             { 0.0f, 11.70f, 5.75f }, kPi, { 0.0f, 12.00f, 5.75f }, kPi, { 0.0f, 1.0f }, -0.30f, 12.00f },
+        // DP Aerospace Rev8 Hab (-7.40 -> -8.00) paired with a Nova hab
+        { 0x0800368Au, kOpenDoorway,
+            { 0.0f, -7.40f, -1.20f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -8.00f },
         // Matilija LB750 / CLB30 Aft (+7.375 -> +8.00) matches its uncut interior wall at halfExtent 8.0 m
         { 0x060020EBu, kUncutInteriorWall,
             { 0.0f, 7.375f, -1.30f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.625f, 8.00f },
@@ -442,15 +450,31 @@ void TestBayHullSearch()
         CHECK(result && result->kind == HorizontalBayHullKind::kUncutInteriorWall && result->refFormId == outside.refId);
     }
 
-    // Vanilla Stroud hulls still resolve from the persistent cell alone.
-    const DoorEndpoint stroud{
-        .pos = { -3.8f, 0.0f, -1.25f },
-        .archetype = GetShipDoorArchetypeGeometry(0x0016C025u)
+    // Stability Pro hulls resolve from the persistent cell alone, Stroud's own and the Va'ruun Technical Institute's.
+    struct StabilityProCase
+    {
+        std::uint32_t hullBaseId;
+        float         doorX;  // along the way out of the bay
+        float         doorRot;
     };
-    HullCell shell{ 4u, 0x001A1D8Eu, {} };
-    match = FindMatchingBayHull(BayHullCatalog{}, stroud, { -1.0f, 0.0f }, &ship, &ship, &shell, kScanCell);
-    CHECK(match && match->refFormId == shell.refId && Near(match->seamOffsetLocal, -0.20f));
-    CHECK(shell.visits == 1);
+    const StabilityProCase stabilityProCases[] = {
+        { 0x001A1D8Eu, -3.8f, 0.0f },
+        { 0x001A1D8Fu, 3.8f, kPi },
+        { 0x0700AA8Du, -3.8f, 0.0f },
+        { 0x0700AA8Bu, 3.8f, kPi },
+    };
+    for (const auto& tc : stabilityProCases) {
+        const DoorEndpoint bayDoor{
+            .pos = { tc.doorX, 0.0f, -1.25f },
+            .rot = { 0.0f, 0.0f, tc.doorRot },
+            .archetype = GetShipDoorArchetypeGeometry(0x0016C025u)
+        };
+        HullCell shell{ 4u, tc.hullBaseId, {} };
+        match = FindMatchingBayHull(kInstalledHulls, bayDoor, { tc.doorX, 0.0f }, &ship, &ship, &shell, kScanCell);
+        CHECK(match && match->refFormId == shell.refId && match->kind == HorizontalBayHullKind::kUncutOuterShell &&
+              Near(match->seamOffsetLocal, -0.20f));
+        CHECK(shell.visits == 1);
+    }
 }
 
 void TestWalkThroughStepAndContinuousArrival()

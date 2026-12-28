@@ -733,6 +733,11 @@ namespace OSF::Seamless
         // Matilija Aerospace: Hangar RVB1000 & LVB1000 (open dual doors at ±11.70..11.75 m, snap seams at ±12.0 m)
         { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
         { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
+        // Va'ruun Technical Institute: Stability Pro Stbd/Port (copies of the Stroud shell with the doors in the same place)
+        { "VaruunTechnicalInstituteShipHabs.esm", 0xAA8Du, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },
+        { "VaruunTechnicalInstituteShipHabs.esm", 0xAA8Bu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },
+        // DP Aerospace: Rev8 Hab (open doorway, door at -7.4 m, snap seam at -8.0 m)
+        { "dpaerospace.esm", 0x368Au, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 8.0f },
         // Matilija Aerospace: Ship Bed LB750 & CLB30 (reuse uncut Deimos 120LD interior backwall + floor-coupled collision)
         { "MatilijasAerospace.esm", 0x20EDu, BayHullFormKind::kStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
         { "MatilijasAerospace.esm", 0x20EBu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },

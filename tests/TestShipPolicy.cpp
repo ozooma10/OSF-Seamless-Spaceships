@@ -312,6 +312,8 @@ void TestShipDoorGeometryAndWalkThroughPolicy()
     CHECK(countKind("stroudpremiumedition.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
     CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kOpenDoorway) == 2);
     CHECK(countKind("MatilijasAerospace.esm", HorizontalBayHullKind::kUncutInteriorWall) == 5);
+    CHECK(countKind("VaruunTechnicalInstituteShipHabs.esm", HorizontalBayHullKind::kUncutOuterShell) == 2);
+    CHECK(countKind("dpaerospace.esm", HorizontalBayHullKind::kOpenDoorway) == 1);
 
     // A bay that is not in the table can have a wall behind its door, so it is never held open.
     CHECK(CanWalkThroughBay(HorizontalBayHullKind::kOpenDoorway));
