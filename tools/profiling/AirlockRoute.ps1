@@ -340,6 +340,54 @@ function Test-AirlockSaves([string]$Name) {
     Test-AirlockLeaving "$Name-reloaded"
 }
 
+# The mod may bring Sarah in once. If they walked back to the ramp, it would do so again and again.
+function Test-SarahComesInOnce([int]$Mark,[string]$What) {
+    $text = (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$modLog.log")).Substring($Mark)
+    $times = [regex]::Matches($text,'0x00005986 comes off the ramp').Count
+    Assert-Test ($times -eq 1) "${What}: Sarah is brought in once" @{ times=$times }
+}
+
+# Whoever stood still for the ramp may walk again.
+function Test-SarahIsFree([int]$Mark,[string]$What) {
+    $text = (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$modLog.log")).Substring($Mark)
+    $held = [regex]::Matches($text,'0x00005986 stands still').Count
+    $freed = [regex]::Matches($text,'0x00005986 may walk again').Count
+    Assert-Test ($held -and $held -eq $freed) "${What}: Sarah stood still and may walk again" @{ held=$held; freed=$freed }
+}
+
+# Sarah runs up from the ground to the player, and the ramp starts to rise while they are on it.
+function Test-SarahRunning([string]$Name) {
+    Stand-InBay
+    Wait-RampIsFree
+    Set-ActorInBay '00005986' 20 -2.0
+    $null = Wait-Observed 'Sarah runs up the ramp' { Get-SarahPlace } { param($p) $p.onRamp } 15
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-Airlock 'Ramp starts to rise' { param($s) $s.ramp -eq $bayClosing } 5
+    $places = Watch-SarahOffRamp "$Name with Sarah running up the ramp"
+    Test-SarahComesInOnce $mark "$Name with Sarah running up the ramp"
+    $still = @($places[4..15] | ForEach-Object { $_.out })
+    $moved = ($still | Measure-Object -Maximum).Maximum-($still | Measure-Object -Minimum).Minimum
+    Assert-Test ($moved -lt 0.2) "${Name}: Sarah stands still while the ramp rises" @{ meters=$moved; out=$still }
+    $null = Wait-Airlock 'Outside door opens' { param($s) $s.outside -in $bayOpening,$bayOpen } 8
+    Test-SarahIsFree $mark "$Name with Sarah running up the ramp"
+    Start-Sleep -Seconds 3
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+
+    # A save while they stand still does not keep it.
+    $mark = Get-AirlockLogMark
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-AirlockLog $mark '0x00005986 stands still'
+    $script:airlockSave = Save-ShipGame
+    Test-SarahIsFree $mark "$Name saved while the ramp rises"
+    Restore-AirlockSave
+    $before = Get-SarahPlace
+    $foot = 16
+    Set-ShipPosition ($ship.x+$foot*[Math]::Sin($outward)) ($ship.y+$foot*[Math]::Cos($outward)) ($ship.z-2.0)
+    $null = Wait-Observed 'Sarah walks after the load' { Get-SarahPlace } { param($p) $p.at -eq 'outside' -and $p.out -gt $before.out+2 } 20
+}
+
 # Where Sarah is for the next six seconds. They may step on the ramp, but not stay there.
 function Watch-SarahOffRamp([string]$What) {
     $places = @(for ($i=0; $i -lt 24; $i++) { Get-SarahPlace; Start-Sleep -Milliseconds 250 })
@@ -442,6 +490,7 @@ function Test-AirlockCompanion([string]$Name) {
     $answer = Wait-AirlockLog $mark '\[Airlock\] (START|Not at door)[^\r\n]*'
     Assert-Test ($answer.Groups[1].Value -eq 'START') "${Name}: the airlock works with a companion on the ramp" $answer.Value
     $places = Watch-SarahOffRamp "$Name with Sarah on the ramp"
+    Test-SarahComesInOnce $mark "$Name with Sarah on the ramp"
     Assert-Test (!$places[0].marked -and $places[-1].marked) "${Name}: Sarah counts as inside once the ramp is up" $places
     Set-AirlockHeading ($outward*180/[Math]::PI+90)
     Start-Sleep -Milliseconds 700
@@ -507,6 +556,7 @@ function Invoke-AirlockRoute {
         }
         Invoke-AirlockCase "$name second thoughts" { Test-AirlockSecondThoughts $name }
         Invoke-AirlockCase "$name companion" { Test-AirlockCompanion $name }
+        Invoke-AirlockCase "$name running companion" { Test-SarahRunning $name }
         Invoke-AirlockCase "$name stranger" { Test-AirlockRampTaken $name }
         Invoke-AirlockCase "$name saves" { Test-AirlockSaves $name }
         Invoke-AirlockCase "$name safe air" { Test-SafeAir $name }
