@@ -149,9 +149,11 @@ function Test-LadderCompanion([string]$Name,$Bay) {
     Write-Host "  Sarah $($before | ConvertTo-Json -Compress), then $($place | ConvertTo-Json -Compress)"
     # Next to the ramp is fine too. They may still be on their way up from the ground.
     Assert-Test ($place.at -eq 'outside' -and ($place.out -lt $Bay.hinge -or [Math]::Abs($place.side) -gt $Bay.half)) "${Name}: Sarah is off the ramp" $place
+    if ($place.out -lt $Bay.hinge) { $null = Wait-Observed 'Sarah counts as inside' { Get-SarahPlace } { param($p) $p.marked } 5 }
     Save-View "$Name-companion" 90
     Step-UpHatch $height
     $null = Wait-Observed 'Sarah aboard' { Get-SarahPlace } { param($p) $p.at -eq 'indoors' } 20
+    Wait-SarahIsUnmarked
     $null = Wait-AirlockAtRest 'Hatch shut and the ramp is down again'
     Test-AirlockFrames "$Name-with-Sarah boarding" $first -Marked
 }

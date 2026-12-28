@@ -251,9 +251,8 @@ namespace
 
     // Where Sarah is while she follows the player outdoors. 11 bits for how far out from the door in 2 cm, then 8 for how far
     // to the side in 4 cm. Small numbers say why she cannot be seen.
-    [[nodiscard]] std::uint32_t ReadCompanion(const Bench::Capture& capture, Vec2 axis)
+    [[nodiscard]] std::uint32_t ReadCompanion(const RE::Actor* sarah, const Bench::Capture& capture, Vec2 axis)
     {
-        const auto* const sarah = RE::TESForm::LookupByID<RE::Actor>(0x5986);
         if (!sarah || sarah->IsDisabled() || !sarah->parentCell || sarah->parentCell->IsInterior()) {
             return !sarah ? 1u : sarah->IsDisabled() ? 2u : !sarah->parentCell ? 3u : 4u;
         }
@@ -286,12 +285,15 @@ namespace
         }
         const auto axis = GetWayOut(capture);
         // The mod asks about the air at the door. This is to compare it with the air around the player.
-        const std::uint32_t        companion = ReadCompanion(capture, axis);
+        auto* const                sarah = RE::TESForm::LookupByID<RE::Actor>(0x5986);
+        const std::uint32_t        companion = ReadCompanion(sarah, capture, axis);
         static std::uint32_t       lastPlace = 0u;
         if (const std::uint32_t place = (std::min)(companion, 5u); std::exchange(lastPlace, place) != place) {
             REX::INFO("Sarah is now {}", place == 5u ? "outside" : place == 4u ? "indoors" : "gone");
         }
-        std::atomic_ref(capture.stackDepth).store((Engine::IsAirUnsafeAt(*player) ? 1u : 0u) | companion << 1);
+        // The highest bit but one says whether Sarah counts as inside an airlock.
+        std::atomic_ref(capture.stackDepth).store((Engine::IsAirUnsafeAt(*player) ? 1u : 0u) | companion << 1 |
+                                                  (sarah && Engine::IsInsideAirlock(*sarah) ? 0x40000000u : 0u));
         std::uint32_t sample = static_cast<std::uint32_t>(Engine::GetDoorOpenState(ramp)) |
                                static_cast<std::uint32_t>(ReadDoor(*outside)) << 3 |
                                static_cast<std::uint32_t>(ReadDoor(*inside)) << 6 |

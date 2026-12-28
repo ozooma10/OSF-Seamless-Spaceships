@@ -187,9 +187,11 @@ function Wait-RampIsFree {
 }
 
 function Get-SarahPlace {
-    $bits = $maps.ShipObserver.ReadUInt32(52) -shr 1
-    if ($bits -le 4) { return @{ at=@('not read','missing','disabled','not loaded','indoors')[$bits] } }
-    @{ at='outside'; out=(($bits -band 0x7FF)-1024)/50; side=(($bits -shr 11)-128)/25; onRamp=$maps.ShipObserver.ReadUInt32(56) -eq $sarah }
+    $all = $maps.ShipObserver.ReadUInt32(52)
+    $marked = [bool]($all -band 0x40000000)
+    $bits = ($all -band 0x3FFFFFFF) -shr 1
+    if ($bits -le 4) { return @{ at=@('not read','missing','disabled','not loaded','indoors')[$bits]; marked=$marked } }
+    @{ at='outside'; marked=$marked; out=(($bits -band 0x7FF)-1024)/50; side=(($bits -shr 11)-128)/25; onRamp=$maps.ShipObserver.ReadUInt32(56) -eq $sarah }
 }
 
 function Open-AirlockFromOutside {
@@ -280,6 +282,10 @@ function Test-AirlockSecondThoughts([string]$Name) {
     Test-AirlockFrames "$Name second thoughts" $first -Marked
 }
 
+function Wait-SarahIsUnmarked {
+    $null = Wait-Observed 'Sarah does not count as inside any more' { Get-SarahPlace } { param($p) $p.at -ne 'not read' -and !$p.marked } 10
+}
+
 function Restore-AirlockSave {
     Restore-ShipGame $airlockSave
     $script:ship = Get-ShipBay
@@ -288,6 +294,7 @@ function Restore-AirlockSave {
     $maps.ShipObserver.Write(56,[uint32]::MaxValue)
     $maps.ShipObserver.Write(4,[int]14)
     $null = Wait-AirlockAtRest 'At rest after the load'
+    Wait-SarahIsUnmarked
 }
 
 function Save-InAirlock([string]$What,[int]$AfterMs) {
@@ -328,6 +335,14 @@ function Test-AirlockCompanion([string]$Name) {
     Start-Sleep -Seconds 6
     Stand-InBay
     Start-Sleep -Seconds 8
+    # Once to change one's mind, with both of them in the bay
+    $null = Open-AirlockFromOutside
+    $null = Wait-Observed 'Sarah counts as inside' { Get-SarahPlace } { param($p) $p.marked } 5
+    Send-ShipCommand "$($ship.outside).activate player"
+    $null = Wait-Airlock 'Outside door shuts' { param($s) $s.outside -eq $bayClosed } 8
+    Assert-Test (!(Get-SarahPlace).marked) "${Name}: Sarah does not count as inside when the ramp comes down" (Get-SarahPlace)
+    $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
+
     $places = @(Get-SarahPlace)
     $first = $maps.ShipObserver.ReadInt32(0)
     Assert-Test ($places[0].at -eq 'outside') "${Name}: Sarah is at the bay" $places[0]
@@ -343,6 +358,7 @@ function Test-AirlockCompanion([string]$Name) {
     # The ramp turns at this distance from the door.
     $hinge = if ($course.door -eq '0016C025') { 4.64 } else { 4.34 }
     Assert-Test (!@($places[1..24] | Where-Object { $_.at -ne 'outside' -or $_.out -ge $hinge })) "${Name}: Sarah is off the ramp while it rises" $places
+    Assert-Test (!$places[1].marked -and $places[24].marked) "${Name}: Sarah counts as inside once the ramp is up" $places
     Set-AirlockHeading ($outward*180/[Math]::PI+90)
     Start-Sleep -Milliseconds 700
     $null = Save-Capture "$Name-companion"
@@ -352,6 +368,7 @@ function Test-AirlockCompanion([string]$Name) {
     $script:aboardHeading = [double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value
     Step-Onward $aboardHeading 2.0
     $null = Wait-Observed 'Sarah aboard' { Get-SarahPlace } { param($p) $p.at -eq 'indoors' } 20
+    Wait-SarahIsUnmarked
     $null = Wait-AirlockAtRest 'Doors shut and the ramp is down again'
     Test-AirlockFrames "$Name-with-Sarah boarding" $first -Marked
     Test-AirlockLeaving "$Name-with-Sarah"
