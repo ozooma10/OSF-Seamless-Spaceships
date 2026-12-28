@@ -1426,15 +1426,26 @@ namespace OSF::Seamless
             return GetOpenBayDoorsLocked(ctrl);
         }
 
+        // Only this mod loads both sides of a bay at once.
+        [[nodiscard]] static bool IsAcrossTheBay(const RE::TESObjectREFR& door, const RE::TESObjectREFR& other)
+        {
+            const auto base = door.GetBaseObject();
+            return base && IsOpenableHorizontalShipDoor(base->GetFormID()) && door.parentCell && other.parentCell &&
+                   door.parentCell->IsInterior() != other.parentCell->IsInterior();
+        }
+
         // Using a door opens or shuts it before the game moves anyone but the player. That would shut a bay that the plugin
-        // holds open, on either side. The game does not look at the door again after this, so it moves them all the same.
+        // holds open, on either side. Across from the player it would open a door that can unload before it shuts again, and
+        // that then stays open. The game does not look at the door again after this, so it moves them all the same.
         struct ToggleUsedDoor
         {
             static void Modified(RE::TESObjectREFR* door, RE::TESObjectREFR* activator)
             {
-                const bool isByOthers = activator && activator != RE::PlayerCharacter::GetSingleton();
-                const auto doorId = door->GetFormID();
-                if (!isByOthers || (!GetOpenBayDoors().HeldForOthers(doorId) && !LadderHatch::Holds(doorId) && !BayAirlock::Holds(doorId))) {
+                const auto* const player = RE::PlayerCharacter::GetSingleton();
+                const bool        isByOthers = activator && activator != player;
+                const auto        doorId = door->GetFormID();
+                if (!isByOthers || (!GetOpenBayDoors().HeldForOthers(doorId) && !LadderHatch::Holds(doorId) && !BayAirlock::Holds(doorId) &&
+                                       !(player && IsAcrossTheBay(*door, *player)))) {
                     Original(door, activator);
                 }
             }
@@ -1487,15 +1498,6 @@ namespace OSF::Seamless
                 return true;
             }
 
-            // Only this mod loads both sides of a bay at once. Then companions in the bay also use its inside door, as if it
-            // were in their way, and would leave it open behind the outside door.
-            [[nodiscard]] static bool IsOnOtherSide(const RE::TESObjectREFR& door, const RE::TESObjectREFR& activator)
-            {
-                const auto base = door.GetBaseObject();
-                return base && IsOpenableHorizontalShipDoor(base->GetFormID()) && activator.Is(RE::FormType::kACHR) && door.parentCell &&
-                       activator.parentCell && door.parentCell->IsInterior() != activator.parentCell->IsInterior();
-            }
-
             static bool Modified(void* doorBase, Engine::DoorActivateParamsView* params)
             {
                 auto& ctrl = GetSingleton();
@@ -1506,14 +1508,15 @@ namespace OSF::Seamless
                 // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
-                    if (IsOnOtherSide(*doorRef, *activator)) {
-                        REX::DEBUG("[Ship] 0x{:08X} cannot use bay door 0x{:08X} from the other side", activator->GetFormID(), doorId);
+                    const auto* const   actor = activator->As<RE::Actor>();
+                    const bool          isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
+                    // Companions in the bay also use its inside door, as if it were in their way.
+                    if (actor && IsAcrossTheBay(*doorRef, *actor)) {
+                        REX::DEBUG("[Ship] 0x{:08X} cannot use bay door 0x{:08X} from the other side", actor->GetFormID(), doorId);
                         return false;
                     }
                     if (const auto doors = GetOpenBayDoors(); doors.HeldForOthers(doorId)) {
-                        const auto* const actor = activator->As<RE::Actor>();
-                        const bool        isCompanion = actor && actor->boolBits.all(RE::Actor::BOOL_BITS::kPlayerTeammate);
-                        const bool        isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
+                        const bool isUsed = CanOthersPassOpenBay(doors, doorId, actor != nullptr, isCompanion) && Original(doorBase, params);
                         REX::DEBUG("[Ship] 0x{:08X} uses the open bay door 0x{:08X}: {}", activator->GetFormID(), doorId, isUsed);
                         return isUsed;
                     }
@@ -1521,6 +1524,10 @@ namespace OSF::Seamless
                         const bool isUsed = LadderHatch::CanOthersPass(doorId, *activator) && Original(doorBase, params);
                         REX::DEBUG("[Ladder] 0x{:08X} uses the open hatch 0x{:08X}: {}", activator->GetFormID(), doorId, isUsed);
                         return isUsed;
+                    }
+                    if (isCompanion && BayAirlock::Holds(doorId)) {
+                        REX::DEBUG("[Airlock] 0x{:08X} waits for the player at door 0x{:08X}", actor->GetFormID(), doorId);
+                        return false;
                     }
                 }
 
