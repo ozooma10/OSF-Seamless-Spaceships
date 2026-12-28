@@ -99,7 +99,7 @@ void TestHatchPartsAndHulls()
     for (const std::uint32_t hullId : { 0x00030211u, 0x0023BBD6u, 0x00239315u, 0x00059B2Cu, 0x0005C760u }) {
         const auto hull = FindBayHull(hullId);
         CHECK(hull && hull->baseFormId == hullId);
-        CHECK(hull && hull->roof[0].empty() == (hullId != 0x00059B2Cu));
+        CHECK(hull && hull->roof.empty() == (hullId != 0x00059B2Cu));
         CHECK(hull && hull->collision.empty() == (hullId == 0x0005C760u));  // the inner one has it on its root
     }
     CHECK(!FindBayHull(0x001A1D8Eu) && !FindBayHull(0u));  // a walk-in bay

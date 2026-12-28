@@ -373,10 +373,8 @@ namespace OSF::Seamless::LadderHatch
             }
             for (const auto& [ref, hull] : hulls) {
                 g_hatch->hulls.push_back({ ref->GetFormID(), hull.collision });
-                for (const auto roof : hull.roof) {
-                    if (!roof.empty()) {
-                        (void)changes.HideNode(*ref, roof, Until::kLidsShut);
-                    }
+                for (const auto part : hull.roof) {
+                    (void)changes.HideNode(*ref, part, Until::kLidsShut);
                 }
             }
             const RE::NiPoint3 roomOffset{ foot.ahead.x * kRoomHullTowardsLadderMeters + foot.right.x * kRoomHullSidewaysMeters,

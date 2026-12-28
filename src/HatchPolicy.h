@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 // What is in the way of the ladder hatches of a landing bay, by the names in the game's models. The game keeps one copy of a
@@ -166,10 +167,14 @@ namespace OSF::Seamless
     // the Hope 4 is one with the floor as well, so it may only be gone while the player passes the roof.
     struct BayHull
     {
-        std::uint32_t                   baseFormId{ 0u };
-        std::string_view                collision{};  // without a name it is that of the model's root
-        std::array<std::string_view, 2> roof{};       // what can be seen across the opening
+        std::uint32_t                     baseFormId{ 0u };
+        std::string_view                  collision{};  // without a name it is that of the model's root
+        std::span<const std::string_view> roof{};       // what can be seen across the opening
     };
+
+    // Two plates and the decals on them. With its plate gone, a decal shows on whatever is behind it, even the floor below.
+    inline constexpr std::array<std::string_view, 7> kHope4Roof{ "Main:129", "Object7194:119", "DecalTrims:0", "DecalTrims:3",
+        "DecalTrims:5", "DecalTrims:7", "Bolts:7" };
 
     [[nodiscard]] constexpr std::optional<BayHull> FindBayHull(std::uint32_t baseFormId) noexcept
     {
@@ -181,7 +186,7 @@ namespace OSF::Seamless
             BayHull{ .baseFormId = 0x00239315u,  // SMOD_Bay_Deimos_120LD_Aft
                 .collision = "collisionHelper_c_SMOD_Bay_Deimos_120LD_Aft001" },
             BayHull{ .baseFormId = 0x00059B2Cu,  // SMOD_Bay_Hope_Hope-4
-                .collision = "collisionHelper_C_SMOD_Bay_Hope_Hope-4_Fore001", .roof = { "Main:129", "Object7194:119" } },
+                .collision = "collisionHelper_C_SMOD_Bay_Hope_Hope-4_Fore001", .roof = kHope4Roof },
             BayHull{ .baseFormId = 0x0005C760u }  // SMOD_LandBay_Hope_Interior
         };
         for (const auto& hull : kHulls) {
