@@ -139,11 +139,11 @@ namespace OSF::Seamless::BayAirlock
             skipped = "it has no ramp of its own";
         } else if (!Engine::HasDoorAnimGraph(FindLoadedRef(ramp->refFormId))) {
             skipped = "the ramp cannot move";
-        } else if (ramp->isInTheWay) {
+        } else if (ramp->inTheWayFormId != 0u) {
             skipped = "somebody is on the ramp";
         }
         if (skipped) {
-            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {}", outsideDoor.GetFormID(), skipped);
+            REX::DEBUG("[Airlock] Not at door 0x{:08X}: {} (0x{:08X})", outsideDoor.GetFormID(), skipped, ramp ? ramp->inTheWayFormId : 0u);
             return std::nullopt;
         }
         return ramp;

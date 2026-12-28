@@ -527,7 +527,7 @@ namespace OSF::Seamless::Engine
     {
         std::uint32_t refFormId;
         BayRampSpec   spec;
-        bool          isInTheWay;  // somebody stands on it
+        std::uint32_t inTheWayFormId;  // somebody who stands on it, or 0
     };
     [[nodiscard]] std::optional<BayRamp> FindBayRamp(const RE::TESObjectREFR& outsideDoor, RE::TESObjectREFR* ship);
     [[nodiscard]] bool                   IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship);

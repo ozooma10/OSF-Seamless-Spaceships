@@ -1,6 +1,7 @@
 #include "EngineBindings.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace OSF::Seamless::Engine
@@ -62,15 +63,15 @@ namespace OSF::Seamless::Engine
             return std::nullopt;
         }
 
-        const Vec3        doorPos = ToVec3(outsideDoor.GetPosition());
-        std::uint32_t     rampId = 0u;
-        Vec3              rampPos{};
-        std::vector<Vec3> others;
+        const Vec3                                  doorPos = ToVec3(outsideDoor.GetPosition());
+        std::uint32_t                               rampId = 0u;
+        Vec3                                        rampPos{};
+        std::vector<std::pair<std::uint32_t, Vec3>> actors;
         VisitAroundShip(outsideDoor, kReachMeters, ship, [&](RE::TESObjectREFR& ref) {
             const Vec3 pos = ToVec3(ref.GetPosition());
             if (const auto* const actor = ref.As<RE::Actor>()) {
                 if (!actor->IsDead()) {
-                    others.push_back(pos);
+                    actors.emplace_back(ref.GetFormID(), pos);
                 }
             } else if (const auto base = ref.GetBaseObject(); base && IsRampOfBay(*spec, base->GetFormID(), doorPos, pos)) {
                 rampId = ref.GetFormID();
@@ -80,8 +81,8 @@ namespace OSF::Seamless::Engine
         if (rampId == 0u) {
             return std::nullopt;
         }
-        const bool isInTheWay = std::ranges::any_of(others, [&](const Vec3& pos) { return IsOnBayRamp(*spec, doorPos, rampPos, pos); });
-        return BayRamp{ rampId, *spec, isInTheWay };
+        const auto inTheWay = std::ranges::find_if(actors, [&](const auto& actor) { return IsOnBayRamp(*spec, doorPos, rampPos, actor.second); });
+        return BayRamp{ rampId, *spec, inTheWay != actors.end() ? inTheWay->first : 0u };
     }
 
     bool IsBayRampNear(const RE::TESObjectREFR& ref, RE::TESObjectREFR* ship)
