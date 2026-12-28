@@ -42,22 +42,26 @@ class Scoring(unittest.TestCase):
                                            bench=self.bench))
         self.json_file("fixture.json", dict(files=[dict(sha256="save")]))
         self.json_file("session.json", dict(pid=1))
+        self.raw = self.path / "ShipObserver.bin"
+        self.approach = [("idle", 0), ("far", 0), ("approach", 0), ("near", 0), ("depart", 0), ("approach", 1)]
+        self.write_windows(self.approach + [("board", 1), ("interior", 0), ("exit", 1)])
+
+    def write_windows(self, steps):
         self.events = [dict(kind="input", name="status", data=dict(clientWidth=1920, clientHeight=1049))]
-        for i, (name, index) in enumerate([("idle", 0), ("far", 0), ("approach", 0), ("near", 0), ("depart", 0),
-                                           ("approach", 1), ("board", 1), ("interior", 0), ("exit", 1)]):
+        for i, (name, index) in enumerate(steps):
             start = 5000*i+500
             markers = dict(round=index)
             for key, t in [("before", start), ("after", start+4000)]:
-                inside = name == "interior" or (name, key) in (("board", "after"), ("exit", "before"))
+                inside = name in ("interior", "arrival") or (name, key) in (("board", "after"), ("exit", "before"))
                 markers[key] = dict(qpc=t, tick=t, cell=2 if inside else 1, cpuMs=t, privateBytes=0, workingSet=0)
             for kind in ("start", "window"):
                 self.events.append(dict(kind=kind, name=name, data=markers))
         self.events.append(dict(kind="input", name="release", data=dict(ok=True, released=True,
                                 ownedHeldInputs=0, pid=1, clientWidth=1920, clientHeight=1049)))
         self.write_events()
-        self.raw = self.path / "ShipObserver.bin"
-        self.raw.write_bytes(struct.pack("<i60x", 4500) +
-                             b"".join(score.EVENT.pack(t, 0, 0) for t in range(10, 45001, 10)))
+        ticks = 500 * len(steps)
+        self.raw.write_bytes(struct.pack("<i60x", ticks) +
+                             b"".join(score.EVENT.pack(t, 0, 0) for t in range(10, ticks*10+1, 10)))
 
     def json_file(self, name, data):
         (self.path / name).write_text(json.dumps(data), encoding="utf-8")
@@ -325,12 +329,91 @@ class Scoring(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "settling"):
             score.score(self.path)
 
+    def test_packaged_hatch(self):
+        normal = score.score(self.path)
+        log = "[Config] Loaded ladderClimb=false\n[Hook] Installed\n" + "\n".join(
+            line for line in self.log.read_text().splitlines() if " COMPLETE " in line)
+        self.log.write_text(log)
+        with self.assertRaisesRegex(ValueError, "frame-pump"):
+            score.score(self.path)
+        self.bench["build"]["target"] = "release"
+        self.json_file("result.json", dict(outcome="passed", message="", temporaryCleanup=dict(status="removed"),
+                                           bench=self.bench))
+        run = score.score(self.path)
+        self.assertEqual(run["timing"]["exit.totalMs"]["p50"], 20)
+        self.assertIsNone(run["moves"][0]["settleMs"])
+        self.assertNotIn("board.settleMs", run["timing"])
+        self.assertIn("omits", score.report(run))
+        with self.assertRaisesRegex(ValueError, "release target"):
+            score.comparison(run, normal)
+        self.log.write_text(log.replace("totalMs=20.00", "totalMs=105.00"))
+        self.assertEqual(score.score(self.path)["problems"], ["Over 100 ms on #2"])
+        self.log.write_text(log.replace("#2 COMPLETE", "#3 COMPLETE"))
+        with self.assertRaisesRegex(ValueError, "completion"):
+            score.score(self.path)
+
+    def bay_run(self, packaged):
+        self.bench.update(route="Bay", shipList="00055FBF", rounds=2)
+        self.bench["ship"].update(base="000F2C63", doorBase="001721E1")
+        if packaged:
+            self.bench["build"]["target"] = "release"
+        self.json_file("result.json", dict(outcome="passed", message="", temporaryCleanup=dict(status="removed"),
+                                           bench=self.bench))
+        trip = ["open", "hold", "board", "arrival", "exit", "depart"]
+        self.write_windows(self.approach + [(name, 1) for name in trip] +
+                           [(name, 2) for name in ["approach"] + trip])
+        if packaged:
+            prefix = "[Config] Loaded walkThrough=true\n[Hook] Installed\n"
+            pair = "\n".join(line for line in self.log.read_text().splitlines() if " COMPLETE " in line)
+        else:
+            prefix, moves = self.log.read_text().split("Transition #1 COMPLETE")
+            pair = ("Bay OPEN_HOLD dir=BoardDoor\nBay CROSSED dir=BoardDoor\nBay CROSSED dir=ExitDoor\n"
+                    "reason='return bay Door B auto-close'\nTransition #1 COMPLETE" + moves)
+        log = prefix + pair + "\n" + pair.replace("#1", "#3").replace("#2", "#4")
+        self.log.write_text(log)
+        return log
+
+    def test_debug_bay(self):
+        log = self.bay_run(packaged=False)
+        self.assertEqual(score.score(self.path)["timing"]["board.settleMs"]["n"], 2)
+        self.log.write_text(log.replace("Bay CROSSED dir=ExitDoor", "Bay CROSSED dir=BoardDoor", 1))
+        with self.assertRaisesRegex(ValueError, "Missing bay"):
+            score.score(self.path)
+
+    def test_packaged_bay(self):
+        log = self.bay_run(packaged=True)
+        run = score.score(self.path)
+        self.assertEqual(run["timing"]["board.totalMs"]["n"], 2)
+        self.assertEqual(run["timing"]["exit.peakGapMs"]["n"], 2)
+        self.assertEqual(run["problems"], [])
+        self.log.write_text(log.replace("walkThrough=true", "walkThrough=false"))
+        with self.assertRaisesRegex(ValueError, "packaged bay fixture"):
+            score.score(self.path)
+        self.log.write_text(log.rsplit("\n", 1)[0])
+        with self.assertRaisesRegex(ValueError, "transition count"):
+            score.score(self.path)
+        self.log.write_text(log)
+        for name, cell in [("open", 2), ("exit", 3)]:
+            markers = next(e["data"] for e in self.events if e["name"] == name and e["data"]["round"] == 2)
+            markers["after"]["cell"] = cell
+            self.write_events()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Wrong bay cells"):
+                score.score(self.path)
+            markers["after"]["cell"] = 1
+
     def test_comparison(self):
         old, new = score.score(self.path), score.score(self.path)
+        new["bench"]["loaded"]["ShipObserver"] = "other"
+        with self.assertRaisesRegex(ValueError, "ShipObserver"):
+            score.comparison(new, old)
+        new = score.score(self.path)
         new["windows"]["far.0"]["tickMs"]["p95"] = 12
-        delta = score.comparison(new, old)["far.0.tickP95Ms"]
+        new["comparison"] = score.comparison(new, old)
+        new["baseline"] = old["id"]
+        delta = new["comparison"]["far.0.tickP95Ms"]
         self.assertEqual(delta["percent"], 20)
         self.assertTrue(delta["review"])
+        self.assertIn("Review far.0.tickP95Ms", score.report(new))
         new["bench"]["cpu"] = "other"
         with self.assertRaisesRegex(ValueError, "cpu"):
             score.comparison(new, old)

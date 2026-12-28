@@ -66,7 +66,6 @@ if ((!$course -and $Interactive.IsPresent -ne ($Route -in 'Ladder','Takeoff')) -
     throw 'Ladder and Takeoff require -Interactive. Marathon accepts it for a keyboard run.'
 }
 if (!$takeoff -and ($PackageRoot -or $FlightPlugins -or $PSBoundParameters.ContainsKey('Boarding'))) { throw 'Boarding, flight plugins and packaged builds are for Takeoff only.' }
-if ($Route -eq 'Bay' -and $Rounds -ne 1) { throw 'Use -Rounds 1 with the single walk-in bay round trip.' }
 if ($ClosedOnly -and $Route -ne 'Residency') { throw 'Use -ClosedOnly with -Route Residency.' }
 if ($Route -eq 'Residency' -and ($Mode -notin 'Build','Profile' -or $Rounds -gt 6 -or $Seconds -gt 12)) {
     throw 'Residency uses Profile with up to six rounds and 12 seconds per window.'
@@ -130,6 +129,9 @@ if (!$takeoff) {
 }
 if ($Route -eq 'Ladder' -and !$build.ContainsKey('models')) { throw 'This build predates ladder climbing.' }
 if ($Mode -eq 'Build') { return }
+$packaged = $Mode -eq 'Release' -and $build['target'] -eq 'release'
+if ($packaged -and $Route -notin 'Hatch','Bay') { throw 'Shipping DLLs support the Hatch and Bay benchmarks.' }
+if ($packaged -and $Route -eq 'Bay' -and $ShipList -ne '00055FBF') { throw 'The shipping Bay route requires ship list 00055FBF.' }
 
 $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Common.ps1"

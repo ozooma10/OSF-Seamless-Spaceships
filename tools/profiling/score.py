@@ -66,14 +66,23 @@ def verify_workload(path, bench):
             bench["scenario"] = hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def transitions(log):
+def transitions(log, *, packaged=False):
     moves = COMPLETE.findall(log)
     settled = SETTLED.findall(log)
-    require([m[0] for m in moves] == [m[0] for m in settled] == [str(n+1) for n in range(len(moves))],
-            "Missing, duplicate or unordered completion/settling records")
+    ids = [str(n+1) for n in range(len(moves))]
+    require([m[0] for m in moves] == ids, "Missing, duplicate or unordered completion records")
+    # The shipping DLL writes COMPLETE at Info. SETTLED and the approach details are Debug.
+    require([m[0] for m in settled] == ([] if packaged else ids), "Unexpected or missing settling records")
     return [dict(id=int(n), exit=exit_flag == "true", totalMs=float(total), insideMs=float(inside),
-                 outsideMs=float(outside), settleMs=float(frame), loading=menu != "false" or fade != "false")
-            for (n, exit_flag, total, inside, outside, menu, fade), (_, frame) in zip(moves, settled)]
+                 outsideMs=float(outside), settleMs=None if packaged else float(settled[i][1]),
+                 loading=menu != "false" or fade != "false")
+            for i, (n, exit_flag, total, inside, outside, menu, fade) in enumerate(moves)]
+
+
+def packaged_target(bench):
+    # An explicit pinned target distinguishes the shipping DLL from the normal
+    # debug-logging DLL, which also runs under -Mode Release.
+    return bench["mode"] == "Release" and bench["build"].get("target") == "release"
 
 
 def verify_input(events, bench):
@@ -122,7 +131,10 @@ def capture_windows(events, bench):
         if bench["route"] == "Ladder":
             expected.append(("depart", 1))
     elif bench["route"] == "Bay":
-        expected.extend([("open", 1), ("hold", 1), ("board", 1), ("arrival", 1), ("exit", 1), ("depart", 1)])
+        for i in range(1, bench["rounds"]+1):
+            if i > 1:
+                expected.append(("approach", i))
+            expected.extend((name, i) for name in ("open", "hold", "board", "arrival", "exit", "depart"))
     elif bench["route"] == "Dock":
         expected = [("idle", 0), ("docked", 0)]
         for i in range(1, bench["rounds"]+1):
@@ -142,6 +154,20 @@ def capture_windows(events, bench):
     require(all(start["data"]["before"] == end["data"]["before"] for start, end in zip(starts, windows)),
             "Broken start marker")
     return windows
+
+
+def verify_bay_crossings(windows, ship):
+    """Verify the player stayed outside until walking across and returned to the same bay."""
+    inside = ship["cell"]
+    outside = next((w["data"]["before"]["cell"] for w in windows if w["name"] == "open"), None)
+    require(outside and inside and outside != inside, "Bay did not open from outside")
+    expected = {"open": (outside, outside), "hold": (outside, outside), "board": (outside, inside),
+                "arrival": (inside, inside), "exit": (inside, outside)}
+    for w in windows:
+        name, d = w["name"], w["data"]
+        if name in expected:
+            cells = d["before"]["cell"], d["after"]["cell"]
+            require(cells == expected[name], f"Wrong bay cells during {name}.{d['round']}")
 
 
 def score_window(window, ticks, scopes, frequency):
@@ -409,6 +435,8 @@ def score(path):
     mode, route = bench["mode"], bench["route"]
     missed = route == "Marathon" and result["message"].startswith("Did not enter the cabin.")
     require(result["outcome"] == "passed" or missed, result["message"])
+    packaged = packaged_target(bench)
+    require(not packaged or route in ("Hatch", "Bay"), "Unsupported route for the packaged target")
     require(bench["schema"] == 2 and bench["runtime"] == "1.16.244.0", "Unsupported schema or runtime")
     verify_workload(path, bench)
     require(bench["session"] == read_json("session.json")["pid"], "Session identity mismatch")
@@ -482,18 +510,30 @@ def score(path):
 
     log = (path / "logs" / (LOG if plugin == MOD else plugin+".log")).read_text(encoding="utf-8-sig") if plugin else ""
     if plugin:
-        require("[Hook] Installed" in log and "[Config] Loaded" in log and "Registered BSService" in log,
-                "Missing hook, configuration or frame-pump evidence")
+        require("[Hook] Installed" in log and "[Config] Loaded" in log, "Missing hook or configuration evidence")
+        if packaged:
+            require("Registered BSService" not in log, "Unexpected debug log for the shipping target")
+        else:
+            require("Registered BSService" in log, "Missing frame-pump evidence")
         if route == "Residency":
             require(("Bay OPEN_HOLD dir=BoardDoor" in log) != bool(bench.get("closedOnly")) and "Bay CROSSED" not in log and
                     re.search(r"DETACH_MANAGED .*ok=true", log), "Missing door or detach evidence")
-        elif route != "Dock":
+        elif not packaged and route != "Dock":
             require(log.count("Approach PREMOUNT_OK kind=Landed") >= 2 and
                     re.search(r"DETACH_MANAGED .*ok=true .*reason='approach walk-away'", log),
                     "Unconfirmed approach cycle")
         if route == "Bay":
-            require("Bay OPEN_HOLD" in log and "auto-close" in log and log.count("Bay CROSSED") == 2,
-                    "Missing bay hold, crossing or close")
+            verify_bay_crossings(windows, bench["ship"])
+            if packaged:
+                require("walkThrough=true" in log and bench["shipList"] == "00055FBF" and
+                        bench["ship"]["base"] == "000F2C63" and
+                        bench["ship"]["doorBase"] == "001721E1", "Unexpected packaged bay fixture")
+            else:
+                count = bench["rounds"]
+                require(log.count("Bay OPEN_HOLD dir=BoardDoor") == count and
+                        log.count("reason='return bay Door B auto-close'") == count and
+                        re.findall(r"Bay CROSSED dir=(\w+)", log) == ["BoardDoor", "ExitDoor"]*count,
+                        "Missing bay hold, crossing or close")
         if route == "Dock":
             require("PREMOUNT_OK kind=DockedBoardPartner" in log, "Missing station mount")
         if route == "Ladder":
@@ -503,11 +543,11 @@ def score(path):
                     re.findall(r"Climbing (up|down) at hatch", log) == ["up", "down"]*count and
                     log.count("[Ladder] Climb ended") == 2*count and "Hatch SHUT" in log,
                     "Incomplete ladder evidence")
-        if route == "Hatch" and "models" in bench["build"]:
+        if route == "Hatch" and (packaged or "models" in bench["build"]):
             require("ladderClimb=false" in log, "Direct hatch route attempted a climb")
-    moves = transitions(log)
+    moves = transitions(log, packaged=packaged)
     if plugin:
-        rounds = {"Bay": 1, "Residency": 0}.get(route, bench["rounds"])
+        rounds = 0 if route == "Residency" else bench["rounds"]
         require(len(moves) == 2 * rounds, "Unexpected transition count")
         for i, move in enumerate(moves):
             if route == "Dock":
@@ -521,9 +561,10 @@ def score(path):
     for move in moves:
         if move["loading"]:
             problems.append(f"Load/fader on #{move['id']}")
-        if max(move["totalMs"], move["settleMs"]) > 100:
+        worst = move["totalMs"] if packaged else max(move["totalMs"], move["settleMs"])
+        if worst > 100:
             problems.append(f"Over 100 ms on #{move['id']}")
-        elif max(move["totalMs"], move["settleMs"]) > 50:
+        elif worst > 50:
             review.append(f"Over 50 ms on #{move['id']}")
     for key, m in rows.items():
         if m["over50"]:
@@ -537,6 +578,8 @@ def score(path):
         group = [m for m in moves if m["direction"] == direction]
         if group:
             for metric in ("totalMs", "settleMs", "outsideMs" if direction == "exit" else "insideMs"):
+                if packaged and metric == "settleMs":
+                    continue
                 timed[f"{direction}.{metric}"] = summary([m[metric] for m in group])
     for label, pattern in [("mountMs", r"PREMOUNT_OK .*?attachMs=([\d.]+)"),
                            ("detachMs", r"DETACH_MANAGED .*?ok=true ms=([\d.]+)"),
@@ -565,10 +608,12 @@ def comparison(run, baseline):
     differences = [key for key in keys if old[key] != new[key]]
     if bool(old.get("closedOnly")) != bool(new.get("closedOnly")):
         differences.append("closedOnly")
+    if packaged_target(old) != packaged_target(new):
+        differences.append("release target")
     for key in ("doorBase", "base"):
         if old["ship"][key] != new["ship"][key]:
             differences.append("ship." + key)
-    for key in ("OSFTestHarness", "AutoStartSFSE"):
+    for key in ("OSFTestHarness", "AutoStartSFSE", "ShipObserver"):
         if old["loaded"][key] != new["loaded"][key]:
             differences.append(key)
     if old["build"]["ini"] != new["build"]["ini"]:
@@ -713,7 +758,11 @@ def report(run):
         for key, d in run["comparison"].items():
             lines.append(f"{key} | {d['previous']} | {d['current']} | {d['delta']:+} | {'Review' if d['review'] else ''}")
     lines.extend(["", "## Findings", ""])
-    lines.extend("- " + item for item in run["problems"] + run["review"] or ["No threshold exceeded."])
+    changes = [f"Review {key} against the baseline" for key, d in run.get("comparison", {}).items() if d["review"]]
+    lines.extend("- " + item for item in run["problems"] + run["review"] + changes or ["No threshold exceeded."])
+    if packaged_target(b):
+        lines.append("\nThe shipping DLL omits approach and settling diagnostics. "
+                     "Recovery is covered by the observer's tick gaps only.")
     lines.extend(["", "Tick gaps measure game-thread queue cadence and can include missed callbacks. "
                   "CPU and memory are for the entire game. "
                   "Scopes overlap and include engine calls. Short series have p95 and p99 equal to the maximum."])
