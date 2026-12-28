@@ -46,15 +46,15 @@ The mod holds a bay open only if its hull is in `kHorizontalBayHulls` (`src/Ship
 
 These modded bays were checked in the packs' own files:
 
-- **Added to the table:** both Stability Pro bays of the Va'ruun Technical Institute and the Rev8 Hab of DP Aerospace.
+- **Added to the table:** both Stability Pro bays of the Va'ruun Technical Institute, the Rev8 Hab of DP Aerospace, and the LB500, MT54, RVB1000 and LVB1000 bays of Matilija Aerospace.
 - **No entry needed, because they use the game's own hulls:** Immersive Landing Ramps, All In One Ship Upgrades, Multiple Landing Bays, the Taiyo bay of LuxuryLines, and the Stroud Fore and Aft bays of DekCorp.
-- **Wall behind the door, so they pass you at once:** the Hope, Deimos and Stroud side-door bays of DekCorp, Dekzon Hope-4X, the Narwhal bay of OwlTech Echoes, OwlTech Nautilus, and the Hope X hangar of DP Aerospace.
+- **Wall behind the door, so they pass you at once:** Stroud Premium Edition 134LSE A, the LB750 and CLB30 bays of Matilija Aerospace, the Hope, Deimos and Stroud side-door bays of DekCorp, Dekzon Hope-4X, the Narwhal bay of OwlTech Echoes, OwlTech Nautilus, and the Hope X hangar of DP Aerospace.
 
 For a live check, use a disposable save with Horizontal Bay Walk-Through enabled and a landed ship with the bay under test. Start outside the closed door. Activate it once, then repeat from inside.
 
 - At a walk-through bay, stop between the two doors and try to close each one. Both should stay open, with no shove or extra trip. Walk through, step clear and press the door on your side again. Both should close. Repeat on the way out.
-- Matilija LB750 and CLB30, and any bay whose hull is not in the table, should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
-- Taiyo Ship Bed 200, Stroud Stability Pro and its Va'ruun Technical Institute version, Stroud Premium Edition 134LSE A, the DP Aerospace Rev8 Hab and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
+- Stroud Premium Edition 134LSE A, Matilija LB750 and CLB30, and any bay whose hull is not in the table, should transfer the player once without exposing the wall. Wait five seconds after each transfer to check for a delayed second move.
+- Taiyo Ship Bed 200, Stroud Stability Pro and its Va'ruun Technical Institute version, the DP Aerospace Rev8 Hab, Matilija LB500 and MT54, and both doors of Matilija RVB1000 and LVB1000 should stay open until you walk through. Check that you cross without a shove or a visible wall and that the door closes after you move away.
 
 Check the development log for `UncutBayInteriorWall` or `UnknownBayHull` on the first group and `Bay OPEN_HOLD` with `atSeam=true` on the second. Restore the disposable save between cases. The offline tests cannot verify the loaded plugins, collision or door animations.
 

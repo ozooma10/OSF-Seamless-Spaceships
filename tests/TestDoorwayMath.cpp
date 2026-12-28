@@ -344,11 +344,18 @@ void TestCrossingAtSeam()
         { 0x00224808u, kOpenDoorway,
             { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 5.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
         // Stroud SPE 134LSE Bay A Fore (-7.20 -> -8.00) paired with a Nova hab (door 1.25 m past seam at -9.25)
-        { 0xFD053BB9u, kUncutOuterShell,
+        { 0xFD053BB9u, kUncutInteriorWall,
             { 0.0f, -7.20f, -1.25f }, 0.0f, { 0.0f, -9.25f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.80f, -8.00f },
         // Stroud SPE 134LSE Bay A Aft (+7.20 -> +8.00) paired with a Stroud hab (door 0.25 m past seam at +8.25)
-        { 0xFD050B51u, kUncutOuterShell,
+        { 0xFD050B51u, kUncutInteriorWall,
             { 0.0f, 7.20f, -1.25f }, kPi, { 0.0f, 8.25f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.80f, 8.00f },
+        // Matilija LB500 Fore and Aft and MT54 (±3.40 -> ±4.00), each paired with a Matilija hab (door right at the seam)
+        { 0x06001C4Cu, kOpenDoorway,
+            { 0.0f, -3.40f, -1.20f }, 0.0f, { 0.0f, -4.00f, -1.25f }, 0.0f, { 0.0f, -1.0f }, -0.60f, -4.00f },
+        { 0x06001C4Bu, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 4.00f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
+        { 0x06000882u, kOpenDoorway,
+            { 0.0f, 3.40f, -1.20f }, kPi, { 0.0f, 4.00f, -1.25f }, kPi, { 0.0f, 1.0f }, -0.60f, 4.00f },
         // Matilija RVB1000 lower Fore door (-11.75, z=+2.25 -> -12.00) paired with a Matilija hab (door right at -12.00)
         { 0x06002A5Cu, kOpenDoorway,
             { 0.0f, -11.75f, 2.25f }, 0.0f, { 0.0f, -12.00f, 2.25f }, 0.0f, { 0.0f, -1.0f }, -0.25f, -12.00f },
@@ -425,17 +432,17 @@ void TestBayHullSearch()
 
     // Even repeated misses must stay within the three cells. An unrelated base, a hull
     // one metre to the side and a hull outside the search radius cannot own this door.
-    HullCell outside{ 1u, 0xFD063BB9u, {} };
-    HullCell ship{ 2u, 0xFD053BB9u, { 1.0f, 0.0f, 0.0f } };
-    HullCell persistent{ 3u, 0xFD053BB9u, { 0.0f, 100.0f, 0.0f } };
+    HullCell outside{ 1u, 0x0900368Au, {} };
+    HullCell ship{ 2u, 0x0800368Au, { 1.0f, 0.0f, 0.0f } };
+    HullCell persistent{ 3u, 0x0800368Au, { 0.0f, 100.0f, 0.0f } };
     for (int i = 0; i < 100; ++i) {
         CHECK(!find(&outside, &ship, &persistent));
     }
     CHECK(outside.visits == 100 && ship.visits == 100 && persistent.visits == 100);
     CHECK(!find(nullptr, nullptr, nullptr));
 
-    // A ship across a cell boundary can supply the only shell. Missing and aliased
-    // cells require no extra visits. A later, closer shell of the same kind wins.
+    // A ship across a cell boundary can supply the only hull. Missing and aliased
+    // cells require no extra visits. A later, closer hull of the same kind wins.
     ship.position = {};
     auto match = find(nullptr, &ship, &ship);
     CHECK(ship.visits == 101);

@@ -727,9 +727,13 @@ namespace OSF::Seamless
         { "", 0x00224808u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },      // SMOD_Bay_Taiyo_ShipBed-200_Aft
         { "", 0x001A1D8Eu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Stbd
         { "", 0x001A1D8Fu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 4.0f },  // SMOD_Bay_Stroud_StabilityPro_Port
-        // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (solid outward backwall at ±8.0 m, door at ±7.2 m)
-        { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
-        { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutOuterShell, 8.0f },
+        // Stroud Premium Edition: 134LSE Landing Bay A Fore/Aft (the game's uncut Deimos 120LD interior is right behind the door)
+        { "stroudpremiumedition.esm", 0x3BB9u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        { "stroudpremiumedition.esm", 0x0B51u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kUncutInteriorWall, 8.0f },
+        // Matilija Aerospace: Ship Bed LB500 Fore/Aft and MT54 (open like the Taiyo bay they are made from)
+        { "MatilijasAerospace.esm", 0x1C4Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
+        { "MatilijasAerospace.esm", 0x1C4Bu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
+        { "MatilijasAerospace.esm", 0x0882u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 4.0f },
         // Matilija Aerospace: Hangar RVB1000 & LVB1000 (open dual doors at ±11.70..11.75 m, snap seams at ±12.0 m)
         { "MatilijasAerospace.esm", 0x2A5Cu, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
         { "MatilijasAerospace.esm", 0x33B7u, BayHullFormKind::kMovableStatic, HorizontalBayHullKind::kOpenDoorway, 12.0f, 0.0f, 7.0f },
