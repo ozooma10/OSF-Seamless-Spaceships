@@ -665,6 +665,13 @@ void TestPerformanceMode()
     CHECK(!LoadsShipAhead(kNone, cfg));
     cfg.dockedEnabled = false;
     CHECK(!LoadsShipAhead(kDockedBoardPartner, cfg));
+}
+
+void TestDelayedBoarding()
+{
+    using enum DelayedBoarding::Action;
+    constexpr DelayedBoarding::Input kLoading{ .isPlayerThere = true, .dtMs = 100.0 };
+    constexpr DelayedBoarding::Input kLoaded{ .isShipLoaded = true, .isPlayerThere = true, .dtMs = 100.0 };
 
     // The door opens in the frame in which the ship is there
     {
@@ -684,13 +691,6 @@ void TestPerformanceMode()
         }
         CHECK(waitedMs >= 4000.0 && waitedMs <= 5000.0);
     }
-}
-
-void TestDelayedBoarding()
-{
-    using enum DelayedBoarding::Action;
-    constexpr DelayedBoarding::Input kLoading{ .isPlayerThere = true, .dtMs = 100.0 };
-    constexpr DelayedBoarding::Input kLoaded{ .isShipLoaded = true, .isPlayerThere = true, .dtMs = 100.0 };
 
     // The press counts once, when the ship is there, and the ship then belongs to the open door
     {

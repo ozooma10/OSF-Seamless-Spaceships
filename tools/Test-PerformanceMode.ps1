@@ -176,8 +176,8 @@ function Invoke-Visit([int]$Round) {
     }
     Measure-Step 'board' $Round { Step-Through -Aboard }
     $heading = [double](Wait-AirlockLog $mark 'Bay CROSSED dir=BoardDoor .*heading=([-\d.]+)').Groups[1].Value
-    $waited = (Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$modLog.log")).Substring($mark) -match 'waits for the ship to load'
-    if ($waited -ne ($Mode -eq 'On')) { throw "Performance mode is not $Mode." }
+    $settings = [regex]::Matches((Get-Content -Raw -LiteralPath (Join-Path $Run.logs "$modLog.log")),'performanceMode=(true|false)')
+    if (!$settings.Count -or ($settings[-1].Groups[1].Value -eq 'true') -ne ($Mode -eq 'On')) { throw "Performance mode is not $Mode." }
 
     Step-Clear $heading
     Measure-Step 'afterBoarding' $Round { Set-Heading $heading } 7000

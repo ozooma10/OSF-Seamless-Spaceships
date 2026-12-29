@@ -39,11 +39,12 @@ namespace OSF::Seamless
         [[nodiscard]] BayDoorPress GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const;
 
         // What the door of a shut walk-in bay has to wait for. That is the ramp, if the player wants an airlock and the air
-        // outside is unsafe, or else the ship, which only starts to load now in performance mode. True when the press has been
-        // dealt with: the door opens by itself afterwards.
+        // outside is unsafe, or else the ship, if it has not loaded yet. A very large one takes longer than the way to the door,
+        // and in performance mode every ship only starts to load now. True when the press has been dealt with: the door opens
+        // by itself afterwards.
         [[nodiscard]] bool PrepareBay(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
-        // For a ship that the caller has asked to load. In performance mode the door is used again once it is there. False when
-        // it can open right away.
+        // For a ship that the caller has asked to load. The door is used again once it is there. False when it can open right
+        // away.
         [[nodiscard]] bool WaitForShip(std::uint32_t doorId, std::uint32_t shipCellId);
         [[nodiscard]] bool IsWaitingForShip(std::uint32_t doorId) const;
 

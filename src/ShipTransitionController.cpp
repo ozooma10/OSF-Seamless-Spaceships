@@ -1344,11 +1344,10 @@ namespace OSF::Seamless
         if (BayAirlock::IsRampRising(doorId)) {
             return true;
         }
-        const auto       cfg = ConfigManager::GetSingleton().Get().ship;
         Engine::DoorInfo info{};
         // LadderHatch has had its turn with a hatch, so the game takes the player straight through this one.
-        if ((!cfg.bayAirlock && !cfg.performanceMode) || state != DoorOpenState::kClosed ||
-            !Engine::InspectDoor(&door, info) || info.isBarred || IsLandingHatch(info.baseFormId)) {
+        if (state != DoorOpenState::kClosed || !Engine::InspectDoor(&door, info) || info.isBarred ||
+            IsLandingHatch(info.baseFormId)) {
             return false;
         }
         if (IsWaitingForShip(doorId)) {
@@ -1361,9 +1360,10 @@ namespace OSF::Seamless
             g_unopenableDoors.Contains(linkedDoor->GetFormID())) {
             return false;
         }
-        const auto ramp = cfg.bayAirlock ? BayAirlock::FindUsableRamp(walk.isBoard ? door : *linkedDoor,
-                                               Engine::ResolveLinkedDoor(walk.shipHandle).get(), walk.isBoard) :
-                                           std::nullopt;
+        const auto ramp = ConfigManager::GetSingleton().Get().ship.bayAirlock ?
+                              BayAirlock::FindUsableRamp(walk.isBoard ? door : *linkedDoor,
+                                  Engine::ResolveLinkedDoor(walk.shipHandle).get(), walk.isBoard) :
+                              std::nullopt;
         if (!ramp && !(walk.isBoard && MustWaitForShip(info.destCellFormId))) {
             return false;
         }
@@ -1385,7 +1385,7 @@ namespace OSF::Seamless
 
     bool ShipTransitionController::MustWaitForShip(std::uint32_t shipCellId) const
     {
-        return ConfigManager::GetSingleton().Get().ship.performanceMode && !m_isUsingWaitingDoor &&
+        return !m_isUsingWaitingDoor &&
                !Engine::CellHasMountedSubScene(RE::TESForm::LookupByID<RE::TESObjectCELL>(shipCellId));
     }
 

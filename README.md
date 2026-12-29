@@ -6,6 +6,8 @@ lets you board and leave ships without a loading screen.
 
 Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
 
+If the ship is still loading when you use the door or hatch, that opens by itself once the ship is there, or after five seconds at the latest. Walk away before that and it stays shut. This mostly concerns very large ships: one with 130 modules and 63 habs took almost four seconds to load on a fast PC, which is longer than the walk to its door.
+
 If you stand in the way of a walk-in bay's door while it swings open, it passes through you instead of pushing you. You still cross at the threshold. If you walk through before the door is all the way open, it finishes opening behind you.
 
 While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
@@ -18,7 +20,7 @@ Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer,
 
 `bPerformanceMode` (off by default, also in OSF Settings) keeps your own landed ship loaded and its bay open for less time:
 
-- The ship starts to load when you use its door or hatch, not as you walk up to it. The door opens by itself once the ship is there, usually after about half a second. A ship with 130 modules and 63 habs took almost four on a fast PC. If that takes longer than five seconds, it opens anyway. Walk away before that and it stays shut.
+- The ship starts to load when you use its door or hatch, not as you walk up to it. The door waits for it as described above, usually for about half a second.
 - The door or hatch shuts one to four seconds after you are through, on either side, instead of once you have walked 6 m away outside or 30 m inside.
 - The ship unloads as soon as the door has shut, without the 2.5 seconds for turning back. It stays a little longer for companions who are still on their way out.
 

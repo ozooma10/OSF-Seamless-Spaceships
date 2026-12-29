@@ -831,7 +831,7 @@ namespace OSF::Seamless
         double m_waitedMs{ 0.0 };
     };
 
-    // A door into a ship that only starts to load when the player uses that door. Their press counts once the ship is there.
+    // A door into a ship that has not loaded yet when the player uses that door. Their press counts once the ship is there.
     // From then on the ship belongs to the open door, or to the game while it moves the player. If neither has a use for it,
     // it goes again.
     class DelayedBoarding
