@@ -173,6 +173,32 @@ The `LadderAirlock` route checks the ladder bays the same way, one after the oth
 
 If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
 
+## Loading an existing save in space
+
+Use a save made aboard the home ship, either flying (`Orbit`) or docked (`Docked`). Run `xmake build -y ShipObserver`. The local queue starts a fresh game with a private copy of the save and its matching `.osf` and `.sfse` files. It sends no desktop input.
+
+```powershell
+$submit = '..\OSF Test Harness\Submit-GameRun.ps1'
+$scriptPath = 'OSF Seamless Spaceships\tools\Test-ShipLoad.ps1'
+$observer = (Resolve-Path 'build\windows\x64\releasedbg\ShipObserver.dll').Path
+$save = (Resolve-Path '<existing save>.sfs').Path
+$inputs = @('-Save',$save,'-Observer',$observer,'-Expected','Orbit')
+$pins = @($save,$observer)
+foreach ($ext in '.osf','.sfse') {
+    $sidecar = [IO.Path]::ChangeExtension($save,$ext)
+    if (Test-Path -LiteralPath $sidecar) { $pins += $sidecar }
+}
+& $submit -Script $scriptPath -ScriptArgs $inputs -Payload $pins -Purpose 'Load the ship without the mod' -Wait
+
+$control = (Resolve-Path 'artifacts\game-tests\<control run>\result.json').Path
+$zip = (Resolve-Path 'build\release\<release>.zip').Path
+& $submit -Script $scriptPath -ScriptArgs ($inputs + @('-Control',$control,'-Package',$zip)) -Payload ($pins + @($control,$zip)) -Purpose 'Load the same ship with the release' -Wait
+```
+
+For a save that needs other mods, add `'-With','Mod A,Mod B'` to `$inputs` and the paths to their required masters to `$pins` for both runs. Keep saves private.
+
+Check `result.json` under `artifacts/game-tests` for the first observation, eight seconds later and after reloading the same file. Each time the ship must own the player's cell. Compare the ship name, base, docking partner and player position with the control. A metre of movement fails the comparison. Check `settled.png` and `reload.png` for missing interiors or a misplaced camera.
+
 ## Checking the camera after takeoff
 
 The `Takeoff` route uses the [OSF Test Harness game queue](../OSF%20Test%20Harness/GAME_QUEUE.md), its fixture save and a temporary MO2 profile. It takes keyboard focus. Run it only with permission for desktop input. Build `ShipObserver` with `xmake build -y ShipObserver`. Use a local directory containing the DLL and INI for both Max-Q and Soft Landing. Keep these files out of the mod package.
