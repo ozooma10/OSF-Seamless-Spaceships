@@ -47,7 +47,11 @@ namespace
                 }
             }
             if (const auto* name = home->GetDisplayFullName()) {
-                return strcpy_s(result.name, name) == 0;
+                const auto size = strnlen_s(name, sizeof(result.name));
+                if (size == sizeof(result.name)) {
+                    return false;
+                }
+                std::memcpy(result.name, name, size);
             }
         }
         return true;
