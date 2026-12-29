@@ -159,6 +159,8 @@ Add `'-With','Suit Protocol,OSF Animation,OSF Settings 1.4.0'` to load other MO2
 
 The `LadderAirlock` route checks the ladder bays the same way, one after the other: Nova NG-6, Deimos 120LD Fore and Aft, and Hope 4. For fewer, add `'-Bays','Nova NG-6,Hope 4'`. Replace `AirlockRoute.ps1` and `BayCourses.json` in the payload with `LadderAirlockRoute.ps1`. The mod moves the lid of a hatch itself, so the observer goes by where the lid's pieces are. The player is put up through the open hatch and falls back down. The run does not climb the ladder, because that needs the keyboard.
 
+`tools/Test-BaySaves.ps1 -Build <folder>` checks that a landed ship is still there after a save and a load at Cydonia. It opens the bay by console and as the E key does it, and saves at once and 8.5 s later. After E the game does not save for 7 s, so the run also fails if it does. `-Without` leaves the mod out, for comparison. Submit it to the queue in the same way.
+
 If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
 
 ## Checking the camera after takeoff

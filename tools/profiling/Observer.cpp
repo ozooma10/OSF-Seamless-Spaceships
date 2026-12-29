@@ -346,6 +346,17 @@ namespace
         static inline REL::THookVFT Original{ RE::VTABLE::TESObjectDOOR[11], Engine::Offsets::kDoorActivateVtableSlot, Modified };
     };
 
+    // Presses the outside door as the E key does. Activating it by console or script leaves out the game's wait after a door,
+    // in which it does not save.
+    bool PressOutsideDoor(const Bench::Capture& capture)
+    {
+        using activate_t = bool (*)(RE::PlayerCharacter*, RE::NiPointer<RE::TESObjectREFR>*);
+        static REL::Relocation<activate_t> activate{ REL::ID(Engine::IDs::Player_ActivateRef) };
+        auto* const                        player = RE::PlayerCharacter::GetSingleton();
+        RE::NiPointer<RE::TESObjectREFR>   door{ RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside) };
+        return player && door && activate(player, &door);
+    }
+
     void Observe() noexcept
     {
         auto* const queue = Queue::GetSingleton();
@@ -387,6 +398,12 @@ namespace
                     if (player && player->unk10A8 != 0u) {
                         InterlockedCompareExchange(&capture.request, 9, 8);
                     }
+                    return;
+                }
+                if (request == 16) {
+                    // Answered before the press, so that it cannot happen twice.
+                    InterlockedExchange(&capture.request, 17);
+                    REX::INFO("Pressed bay door 0x{:08X}, accepted={}", capture.outside, PressOutsideDoor(capture));
                     return;
                 }
                 if (request != 1 && request != 6) {

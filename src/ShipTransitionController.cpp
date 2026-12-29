@@ -1488,20 +1488,17 @@ namespace OSF::Seamless
             static inline REL::THook Original{ REL::ID(Engine::IDs::DoorActivate), Engine::Offsets::kDoorActivateSetOpenStateCall, Modified };
         };
 
-        // Once the player has used a door that leads elsewhere, the game takes the use key away from them and refuses to save
-        // until it has moved them there, or for seven seconds. A bay moves nobody until they walk or climb through it, and its
-        // prompts need the key.
+        // Once the player has used a door that leads elsewhere, the game takes the use key away from them until it has moved them
+        // there, or for seven seconds. A bay moves nobody until they walk or climb through it, and its prompts need the key.
         struct LockAfterDoorUse
         {
             static inline std::atomic<bool> isBayUsed{ false };  // by the press that the game is dealing with
 
             static void Modified(RE::TESObjectREFR* player, const char* name, RE::USER_EVENT_FLAG controls)
             {
-                if (isBayUsed.exchange(false)) {
-                    Engine::EndDoorUseWait(*player);
-                    return;
+                if (!isBayUsed.exchange(false)) {
+                    Original(player, name, controls);
                 }
-                Original(player, name, controls);
             }
 
             static inline REL::THook Original{ REL::ID(Engine::IDs::Player_ActivateRef), Engine::Offsets::kPlayerActivateRefLockCall, Modified };
