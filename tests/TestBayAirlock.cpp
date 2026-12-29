@@ -229,7 +229,8 @@ void TestAirlockWaitsForShip()
         AirlockCycle cycle;
         Action       action{};
         cycle.Start(true);
-        CHECK(WaitFor(cycle, notLoaded(kClosed), action) <= 6000.0);
+        const double waitedMs = WaitFor(cycle, notLoaded(kClosed), action);
+        CHECK(waitedMs >= 12000.0 && waitedMs <= 16000.0);
         CHECK(action == Action::kOpenDoor);
         CHECK(cycle.IsSealed());
 

@@ -815,16 +815,19 @@ namespace OSF::Seamless
         return IsApproachEnabled(kind, cfg) && !(cfg.performanceMode && IsLandedApproach(kind));
     }
 
-    // For a door that opens once the ship behind it has loaded, so that nobody sees into nothing. After a while it opens all
-    // the same, and only the doorway still waits.
+    // A ship that takes longer to load counts as one that never will. The largest that the ship builder allows took 3.7 s on a
+    // fast PC, and one took over 4 s on a PC that was busy with something else.
+    inline constexpr double kMaxMountWaitMs = 15000.0;
+
+    // For a door that opens once the ship behind it has loaded, so that nobody sees into nothing. Nothing tells when a load has
+    // failed, and that must not lock the player out. So in the end the door opens all the same.
     class ShipLoadWait
     {
     public:
         [[nodiscard]] constexpr bool IsOver(bool isShipLoaded, double dtMs) noexcept
         {
-            constexpr double kLongestMs = 5000.0;  // usually it takes about half a second
             m_waitedMs += dtMs;
-            return isShipLoaded || m_waitedMs >= kLongestMs;
+            return isShipLoaded || m_waitedMs >= kMaxMountWaitMs;
         }
 
     private:
@@ -1032,9 +1035,7 @@ namespace OSF::Seamless
     }
 
     // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. So an unload
-    // waits for that to finish. The limit covers a load that never does.
-    inline constexpr double kMaxMountWaitMs = 15000.0;
-
+    // waits for that to finish.
     [[nodiscard]] constexpr bool ShouldWaitForMountBeforeDetach(bool mounted, double msSinceMountRequest) noexcept
     {
         return !mounted && msSinceMountRequest < kMaxMountWaitMs;

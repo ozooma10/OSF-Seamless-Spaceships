@@ -682,14 +682,14 @@ void TestDelayedBoarding()
         CHECK(ShipLoadWait{}.IsOver(true, 0.0));
     }
 
-    // A ship that does not load keeps nobody out
+    // A very large ship on a slow PC gets the time it needs, and one that does not load keeps nobody out
     {
         ShipLoadWait wait;
         double       waitedMs = 0.0;
         while (!wait.IsOver(false, 100.0) && waitedMs < 60000.0) {
             waitedMs += 100.0;
         }
-        CHECK(waitedMs >= 4000.0 && waitedMs <= 5000.0);
+        CHECK(waitedMs >= 12000.0 && waitedMs <= 15000.0);
     }
 
     // The press counts once, when the ship is there, and the ship then belongs to the open door
@@ -733,7 +733,7 @@ void TestDelayedBoarding()
     {
         DelayedBoarding boarding;
         int             uses = 0;
-        for (int i = 0; i < 80; ++i) {
+        for (int i = 0; i < 300; ++i) {
             uses += boarding.Update(kLoading) == kUseDoor;
         }
         CHECK(uses == 1);

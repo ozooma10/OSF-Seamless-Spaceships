@@ -6,7 +6,7 @@ lets you board and leave ships without a loading screen.
 
 Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
 
-If the ship is still loading when you use the door or hatch, that opens by itself once the ship is there, or after five seconds at the latest. Walk away before that and it stays shut. This mostly concerns very large ships: one with 130 modules and 63 habs took almost four seconds to load on a fast PC, which is longer than the walk to its door.
+If the ship is still loading when you use the door or hatch, that opens by itself once the ship is there, or after 15 seconds at the latest, in case the ship never loads. Walk away before that and it stays shut. This mostly concerns very large ships: one with 130 modules and 63 habs took almost four seconds to load on a fast PC, which is longer than the walk to its door.
 
 If you stand in the way of a walk-in bay's door while it swings open, it passes through you instead of pushing you. You still cross at the threshold. If you walk through before the door is all the way open, it finishes opening behind you.
 
@@ -35,7 +35,7 @@ Going straight to the cockpit, "Jump through" and doors that open without walk-t
 
 Then, where the air is unsafe:
 
-- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. If the ship is still loading, the door waits up to five seconds for it. It shuts behind you and the ramp goes down again.
+- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. If the ship is still loading, the door waits up to 15 seconds for it. It shuts behind you and the ramp goes down again.
 - Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
 - If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so use "Lower ramp" on R (the reload key) instead, or step back for three seconds. The ramp goes down once the door or hatch has shut.
 - While you are in the bay, the bells of the game's own airlock doors ring as the ramp starts to come up, and as the door shuts before it goes down.

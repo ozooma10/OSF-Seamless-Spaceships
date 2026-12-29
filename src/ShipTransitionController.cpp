@@ -30,8 +30,6 @@ namespace OSF::Seamless
 {
     namespace
     {
-        constexpr double        kShipLoadTimeoutMs = 15000.0;  // seen: over 4 s on a PC that is busy with something else
-
         // How the player themself makes the move that is under way.
         struct Passage
         {
@@ -867,7 +865,7 @@ namespace OSF::Seamless
             const bool shipSubMounted =
                 snap.isBoard && inspected && destination && Engine::CellHasMountedSubScene(destination);
             const bool shipSubPending =
-                snap.isBoard && !shipSubMounted && nextElapsedMs < kShipLoadTimeoutMs &&
+                snap.isBoard && !shipSubMounted && nextElapsedMs < kMaxMountWaitMs &&
                 ShipSubSceneManager::GetSingleton().HasManagedSubSceneForCell(snap.destCellFormId);
             const bool destReady =
                 inspected && (snap.isBoard ? (shipSubMounted || shipSubPending) : snap.destWorldSpaceFormId != 0u);
