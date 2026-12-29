@@ -144,8 +144,7 @@ function Invoke-DockedCrossings {
     Start-Sleep -Seconds 4
     Send-ShipCommand "player.moveto $($ship.id)"
     $null = Wait-ShipCell $ship.cell
-    # The Eye loads when the player goes in. Builds up to 0.2.0 loaded it ahead.
-    $partner = Wait-ShipLog 'PREMOUNT_(?:SKIP reason=SceneWaitsInside|OK) kind=DockedBoardPartner ship=0x00012894 .*?door=0x([0-9A-F]+)'
+    $partner = Wait-ShipLog 'PREMOUNT_OK kind=DockedBoardPartner ship=0x00012894 cell=0x0001285B door=0x([0-9A-F]+)'
     $door = $partner.Groups[1].Value
     Send-ShipCommand "player.moveto $door"
     Start-Sleep -Seconds 8

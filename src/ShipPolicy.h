@@ -929,12 +929,10 @@ namespace OSF::Seamless
     }
 
     // The first visit to the Key opens with a killing in its hall. The scene starts when the hall loads, and the game skips
-    // every part of it while the player is not there. The main quest has events for when the player boards the Eye. So these
-    // two, too, have to wait until the player goes through the door.
+    // every part of it while the player is not there. So this hall, too, has to wait until the player goes through the door.
     [[nodiscard]] constexpr bool DoesSceneWaitInside(std::uint32_t cellFormId) noexcept
     {
-        return cellFormId == 0x00234E05u ||  // StationTheKeyShipInterior
-               cellFormId == 0x0001285Bu;    // ssTheEyeInt
+        return cellFormId == 0x00234E05u;  // StationTheKeyShipInterior
     }
 
     // For a door that is known to lead into the ship, on a kind of approach that the settings allow.

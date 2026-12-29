@@ -535,9 +535,7 @@ def score(path):
                         re.findall(r"Bay CROSSED dir=(\w+)", log) == ["BoardDoor", "ExitDoor"]*count,
                         "Missing bay hold, crossing or close")
         if route == "Dock":
-            # Builds up to 0.2.0 loaded the Eye ahead. Later ones wait until the player goes in.
-            require(re.search(r"PREMOUNT_(SKIP reason=SceneWaitsInside|OK) kind=DockedBoardPartner", log),
-                    "Missing station door")
+            require("PREMOUNT_OK kind=DockedBoardPartner" in log, "Missing station mount")
         if route == "Ladder":
             count = bench["rounds"]
             require(result["interactive"] and "ladderClimb=true" in log and
