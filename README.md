@@ -18,7 +18,7 @@ Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer,
 
 `bPerformanceMode` (off by default, also in OSF Settings) keeps your own landed ship loaded and its bay open for less time:
 
-- The ship starts to load when you use its door or hatch, not as you walk up to it. The door opens by itself once the ship is there, usually after about half a second. If that takes longer than five seconds, it opens anyway. Walk away before that and it stays shut.
+- The ship starts to load when you use its door or hatch, not as you walk up to it. The door opens by itself once the ship is there, usually after about half a second. A ship with 130 modules and 63 habs took almost four on a fast PC. If that takes longer than five seconds, it opens anyway. Walk away before that and it stays shut.
 - The door or hatch shuts one to four seconds after you are through, on either side, instead of once you have walked 6 m away outside or 30 m inside.
 - The ship unloads as soon as the door has shut, without the 2.5 seconds for turning back. It stays a little longer for companions who are still on their way out.
 
@@ -118,6 +118,18 @@ python tools/profiling/score.py artifacts/game-tests/<run-id> --out artifacts/me
 Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedOnly'` to the argument array. Its inner door takes the player straight aboard, so it only supports the two closed-door measurements.
 
 The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
+
+## Measuring performance mode
+
+`Test-PerformanceMode.ps1` lands a ship at New Atlantis and records every frame while the player walks up, boards, stays inside, leaves and walks away. `-Mode On` and `Off` set performance mode. With `Held` the player stands still in the bay while the ship is open, shut and unloaded in turn. The ship is as large as the ship builder allows, 130 modules with 63 habs, or with `'-ShipName','Marathon'` the small one of the game. `big_ship.py` makes the large one from the game's own data for each run, so do not share it.
+
+`<build>` is a folder outside `build` with `OSF Seamless Spaceships.dll`, `ShipObserver.dll`, for `Held` also `ShipProfile.dll`, and a copy of `assets`. The [OSF Rendering](../OSF%20Rendering) frame probe times what is shown. The runs need no keyboard, but the game window may come to the front, and moving the mouse over it then spoils a run.
+
+```powershell
+$probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<run>-FrameProbe\OSFRFrameProbe.dll').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-PerformanceMode.ps1' -ScriptArgs '-Build','<build>','-Mode','On','-FrameProbe',$probe,'-Rounds','2' -Payload '<build>\OSF Seamless Spaceships.dll','<build>\ShipObserver.dll',$probe -Purpose 'Measure the largest ship with performance mode on' -Wait
+python tools/profiling/score_performance_mode.py artifacts/game-tests/<run with it on> artifacts/game-tests/<run with it off>
+```
 
 ## Checking a lap and fast boarding on walk-in bays
 
