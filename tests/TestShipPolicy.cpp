@@ -510,10 +510,14 @@ void TestApproachPreMountAndHysteresis()
     in.availPhysMB = 8192u;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
 
-    // At the Key a scene waits for the player in the hall. The Eye's hall has none.
-    in.destCellFormId = 0x00234E05u;
-    CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kSceneWaitsInside);
-    in.destCellFormId = 0x0001285Bu;
+    // The Key and the Eye wait until the player boards them, however close the door is. Other stations do not.
+    for (const std::uint32_t cell : { 0x00234E05u, 0x0001285Bu }) {
+        in.destCellFormId = cell;
+        in.distMeters = 1.0f;
+        CHECK(EvaluateShipApproachPreMount(in).reason == ShipApproachRejectReason::kSceneWaitsInside);
+    }
+    in.destCellFormId = 0x00012345u;
+    in.distMeters = 40.0f;
     CHECK(EvaluateShipApproachPreMount(in).eligible);
 
     // Any other docked ship stays unloaded, whatever the distance. Going back to the home ship does not depend on it.
