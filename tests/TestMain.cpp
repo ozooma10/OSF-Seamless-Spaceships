@@ -12,6 +12,8 @@ int main()
     TestApproachPreMountAndHysteresis();
     TestLandedBoardingIntent();
     TestLandedApproachKinds();
+    TestPerformanceMode();
+    TestDelayedBoarding();
     TestAutosaveNpcAndVisualSnapPolicies();
     TestLightingBlend();
 
@@ -34,6 +36,7 @@ int main()
     TestLadderCamera();
 
     TestAirlockCycle();
+    TestAirlockWaitsForShip();
     TestTakenRamp();
     TestSafeBay();
     TestAirlockWarning();

@@ -21,6 +21,7 @@ namespace OSF::Seamless::SettingsMenu
             bool ladderClimb{ true };
             bool autoClimb{ false };
             bool jumpPrompt{ true };
+            bool performanceMode{ false };
         };
 
         OSFSettings::API::Client g_client;
@@ -43,7 +44,8 @@ namespace OSF::Seamless::SettingsMenu
             Choices choices{ .areRead = true };
             if (Read("enabled", choices.enabled) && Read("walkThrough", choices.walkThrough) &&
                 Read("bayAirlock", choices.bayAirlock) && Read("ladderClimb", choices.ladderClimb) &&
-                Read("autoClimb", choices.autoClimb) && Read("jumpPrompt", choices.jumpPrompt)) {
+                Read("autoClimb", choices.autoClimb) && Read("jumpPrompt", choices.jumpPrompt) &&
+                Read("performanceMode", choices.performanceMode)) {
                 g_choices.store(choices);
             }
         }
@@ -73,6 +75,7 @@ namespace OSF::Seamless::SettingsMenu
             config.ship.ladderHatchClimb = choices.ladderClimb;
             config.ship.ladderHatchAutoClimb = choices.autoClimb;
             config.ship.ladderHatchJumpPrompt = choices.jumpPrompt;
+            config.ship.performanceMode = choices.performanceMode;
         }
         return config;
     }

@@ -31,6 +31,7 @@ namespace OSF::Seamless::BayAirlock
         std::uint32_t doorId{ 0 };       // that the player uses
         std::uint32_t otherDoorId{ 0 };  // behind it
         std::uint32_t shipId{ 0 };
+        std::uint32_t shipCellId{ 0 };
         bool          isBoarding{ false };
     };
     // The ramp that can shut the bay now, if there is one.

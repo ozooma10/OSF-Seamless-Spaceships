@@ -14,6 +14,16 @@ Once you're about 6 m away outside, the inner door or hatch closes. The mod keep
 
 Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.
 
+## Performance mode
+
+`bPerformanceMode` (off by default, also in OSF Settings) keeps your own landed ship loaded and its bay open for less time:
+
+- The ship starts to load when you use its door or hatch, not as you walk up to it. The door opens by itself once the ship is there, usually after about half a second. If that takes longer than five seconds, it opens anyway. Walk away before that and it stays shut.
+- The door or hatch shuts one to four seconds after you are through, on either side, instead of once you have walked 6 m away outside or 30 m inside.
+- The ship unloads as soon as the door has shut, without the 2.5 seconds for turning back. It stays a little longer for companions who are still on their way out.
+
+Going straight to the cockpit, "Jump through" and doors that open without walk-through or climbing don't wait, so the game pauses for a moment there while the ship loads. Docked ships and stations load as they do without the setting. With the airlock below, the ship loads while the ramp comes up.
+
 ## Landing bays as airlocks
 
 `bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
@@ -23,7 +33,7 @@ Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer,
 
 Then, where the air is unsafe:
 
-- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
+- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. If the ship is still loading, the door waits up to five seconds for it. It shuts behind you and the ramp goes down again.
 - Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
 - If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so use "Lower ramp" on R (the reload key) instead, or step back for three seconds. The ramp goes down once the door or hatch has shut.
 - While you are in the bay, the bells of the game's own airlock doors ring as the ramp starts to come up, and as the door shuts before it goes down.

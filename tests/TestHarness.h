@@ -31,6 +31,8 @@ void TestBayDoorCallbacks();
 void TestApproachPreMountAndHysteresis();
 void TestLandedBoardingIntent();
 void TestLandedApproachKinds();
+void TestPerformanceMode();
+void TestDelayedBoarding();
 void TestAutosaveNpcAndVisualSnapPolicies();
 void TestLightingBlend();
 
@@ -53,6 +55,7 @@ void TestLadderApproach();
 void TestLadderCamera();
 
 void TestAirlockCycle();
+void TestAirlockWaitsForShip();
 void TestTakenRamp();
 void TestSafeBay();
 void TestAirlockWarning();

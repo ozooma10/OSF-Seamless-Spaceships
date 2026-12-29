@@ -11,6 +11,15 @@
         "label": "Enable Seamless Spaceships",
         "hint": "Turn the mod on or off.",
         "default": true
+      },
+      {
+        "key": "performanceMode",
+        "type": "bool",
+        "label": "Performance mode",
+        "hint": "Keeps your landed ship loaded and its bay open for less time. Boarding takes slightly longer.",
+        "default": false,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on the mod first."
       }
     ],
     "Features": [

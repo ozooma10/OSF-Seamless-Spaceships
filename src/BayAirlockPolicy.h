@@ -177,17 +177,18 @@ namespace OSF::Seamless
         return floor.At({ straightIn, spec.metersToHinge - kRowsFromHingeMeters.front() });
     }
 
-    // After a crossing the door shuts behind the player, as there is no use for the ramp before that. In third person the
-    // camera can stay in the doorway for as long as they look away from it, and then it does not count any more.
-    [[nodiscard]] constexpr bool ShouldShutAirlockDoor(bool isPlayerClear, bool isCameraClear, double elapsedMs) noexcept
+    // After a crossing in an airlock or in performance mode, the door shuts as soon as the player is clear of it. In third
+    // person the camera can stay in the doorway for as long as they look away from it, and then it does not count any more.
+    [[nodiscard]] constexpr bool ShouldShutBehindPlayer(bool isPlayerClear, bool isCameraClear, double elapsedMs) noexcept
     {
         constexpr double kShortestMs = 1200.0;
         constexpr double kCameraMs = 4000.0;
         return isPlayerClear && elapsedMs >= (isCameraClear ? kShortestMs : kCameraMs);
     }
 
-    // An open ladder hatch while the ramp is up. It shuts as soon as the player is through. Before that they can turn back with
-    // the prompt's own button, or by stepping back. There is no room to walk away as far as they would otherwise have to.
+    // An open ladder hatch in an airlock or in performance mode. It shuts as soon as the player is through. Before that they can
+    // turn back in an airlock with the prompt's own button, or by stepping back. There is no room to walk away as far as they
+    // would otherwise have to.
     class AirlockHatchWatch
     {
     public:
@@ -200,7 +201,7 @@ namespace OSF::Seamless
             constexpr double kSteppedBackMs = 3000.0;
             if (m_msSinceCrossing) {
                 *m_msSinceCrossing += dtMs;
-                return ShouldShutAirlockDoor(isPlayerClear, true, *m_msSinceCrossing);
+                return ShouldShutBehindPlayer(isPlayerClear, true, *m_msSinceCrossing);
             }
             m_msSteppedBack = isPlayerClear && metersAway >= kPastPromptMeters ? m_msSteppedBack + dtMs : 0.0;
             return m_msSteppedBack >= kSteppedBackMs;
@@ -212,7 +213,8 @@ namespace OSF::Seamless
     };
 
     // From the press on the bay door until the ramp is down again. The ramp may never lock anyone in or out: when it does not
-    // move, or somebody is on it, the door opens without it. In the end it always comes down.
+    // move, or somebody is on it, the door opens without it. In the end it always comes down. The door also waits for the ship
+    // to load, which the ramp usually hides.
     class AirlockCycle
     {
     public:
@@ -243,6 +245,7 @@ namespace OSF::Seamless
             bool          isPlayerInBay{ false };
             bool          isPlayerWaiting{ false };
             bool          isRampTaken{ false };  // by someone who is not for this mod to move
+            bool          isShipLoaded{ true };  // or the player is in it
             double        dtMs{ 0.0 };
         };
 
@@ -279,8 +282,7 @@ namespace OSF::Seamless
                     if (input.ramp != kOpen && m_waitedMs < (m_hasDroppedRamp ? kRampStartsMs : kRampStuckMs)) {
                         return Action::kNone;
                     }
-                    Enter(Phase::kDoorInUse);
-                    return Action::kOpenDoor;
+                    return OpenOnceLoaded(input);
                 }
                 if (input.ramp == kOpen && !m_hasMovedRamp) {
                     if (!m_isBoarding && m_waitedMs < kAtOnceMs) {
@@ -291,9 +293,7 @@ namespace OSF::Seamless
                     return Action::kRaiseRamp;
                 }
                 if (input.ramp == kClosed || IsRampStuck(input.ramp == kOpen)) {
-                    Enter(Phase::kDoorInUse);
-                    m_isSealed = input.ramp == kClosed;
-                    return Action::kOpenDoor;
+                    return OpenOnceLoaded(input);
                 }
                 return Action::kNone;
 
@@ -360,6 +360,16 @@ namespace OSF::Seamless
             m_isSealed = false;
         }
 
+        [[nodiscard]] Action OpenOnceLoaded(const Input& input) noexcept
+        {
+            if (!m_shipWait.IsOver(input.isShipLoaded, input.dtMs)) {
+                return Action::kNone;
+            }
+            Enter(Phase::kDoorInUse);
+            m_isSealed = !m_isRampTaken && input.ramp == DoorOpenState::kClosed;
+            return Action::kOpenDoor;
+        }
+
         [[nodiscard]] bool IsRampStuck(bool hasNotStarted) const noexcept
         {
             return m_waitedMs >= (hasNotStarted ? kRampStartsMs : kRampStuckMs);
@@ -374,6 +384,8 @@ namespace OSF::Seamless
         bool   m_hasPlayerBoarded{ false };
         bool   m_isPlayerLeaving{ false };
         double m_waitedMs{ 0.0 };
+
+        ShipLoadWait m_shipWait{};
     };
 
     // Bells warn whoever is in the bay that the ramp moves. They begin to ring when this turns true. Before the ramp comes down

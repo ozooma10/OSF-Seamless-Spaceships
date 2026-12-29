@@ -177,6 +177,84 @@ void TestAirlockCycle()
     }
 }
 
+void TestAirlockWaitsForShip()
+{
+    const auto notLoaded = [](DoorOpenState ramp) {
+        auto input = At(ramp);
+        input.isShipLoaded = false;
+        return input;
+    };
+
+    // The ramp comes up at once, but the door only opens once the ship is there as well
+    {
+        AirlockCycle cycle;
+        cycle.Start(true);
+        CHECK(cycle.Update(notLoaded(kOpen)) == Action::kRaiseRamp);
+        CHECK(cycle.Update(notLoaded(kClosing)) == Action::kNone);
+        for (int i = 0; i < 10; ++i) {
+            CHECK(cycle.Update(notLoaded(kClosed)) == Action::kNone);
+            CHECK(cycle.GetPhase() == Phase::kRaising && cycle.IsBusy() && !cycle.IsSealed());
+        }
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+        CHECK(cycle.IsSealed());
+    }
+
+    // However long the ramp takes, that time does not count as waiting for the ship
+    {
+        AirlockCycle cycle;
+        cycle.Start(true);
+        CHECK(cycle.Update(notLoaded(kOpen)) == Action::kRaiseRamp);
+        for (int i = 0; i < 70; ++i) {
+            CHECK(cycle.Update(notLoaded(kClosing)) == Action::kNone);
+        }
+        CHECK(cycle.Update(notLoaded(kClosed)) == Action::kNone);
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+    }
+
+    // The player turns back while the ramp is still up and the ship has already gone
+    {
+        AirlockCycle cycle;
+        cycle.Start(false);
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+        CHECK(cycle.Update(At(kClosed)) == Action::kNone);
+        CHECK(cycle.GetPhase() == Phase::kLowering);
+        cycle.Start(true);
+        CHECK(cycle.Update(notLoaded(kClosed)) == Action::kNone);
+        CHECK(cycle.Update(At(kClosed)) == Action::kOpenDoor);
+        CHECK(cycle.IsSealed());
+    }
+
+    // A ship that does not load keeps nobody in the bay, and neither does the wait for it
+    {
+        AirlockCycle cycle;
+        Action       action{};
+        cycle.Start(true);
+        CHECK(WaitFor(cycle, notLoaded(kClosed), action) <= 6000.0);
+        CHECK(action == Action::kOpenDoor);
+        CHECK(cycle.IsSealed());
+
+        cycle.Start(true);
+        CHECK(cycle.Update(notLoaded(kClosed)) == Action::kNone);
+        auto gone = notLoaded(kClosed);
+        gone.isPlayerWaiting = false;
+        CHECK(cycle.Update(gone) == Action::kGiveUp);
+        LowerAgain(cycle);
+    }
+
+    // It also waits where somebody keeps the ramp down, and then the bay is not sealed
+    {
+        AirlockCycle cycle;
+        cycle.Start(true);
+        auto taken = notLoaded(kOpen);
+        taken.isRampTaken = true;
+        CHECK(cycle.Update(taken) == Action::kNone);
+        CHECK(cycle.IsBusy());
+        taken.isShipLoaded = true;
+        CHECK(cycle.Update(taken) == Action::kOpenDoor);
+        CHECK(!cycle.IsSealed());
+    }
+}
+
 void TestTakenRamp()
 {
     const auto takenAt = [](DoorOpenState ramp) {
@@ -481,9 +559,9 @@ void TestBayRamps()
         CHECK(std::hypot(spot.x - hatchPos.x, spot.y - hatchPos.y) > 1.2f);  // not below the hatch
     }
 
-    CHECK(!ShouldShutAirlockDoor(true, true, 1000.0));
-    CHECK(ShouldShutAirlockDoor(true, true, 1300.0));
-    CHECK(!ShouldShutAirlockDoor(true, false, 1300.0));
-    CHECK(ShouldShutAirlockDoor(true, false, 4000.0));
-    CHECK(!ShouldShutAirlockDoor(false, true, 60000.0));
+    CHECK(!ShouldShutBehindPlayer(true, true, 1000.0));
+    CHECK(ShouldShutBehindPlayer(true, true, 1300.0));
+    CHECK(!ShouldShutBehindPlayer(true, false, 1300.0));
+    CHECK(ShouldShutBehindPlayer(true, false, 4000.0));
+    CHECK(!ShouldShutBehindPlayer(false, true, 60000.0));
 }

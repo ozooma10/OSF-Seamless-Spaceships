@@ -38,9 +38,14 @@ namespace OSF::Seamless
         [[nodiscard]] bool         IsWalkInBayOpen() const;
         [[nodiscard]] BayDoorPress GetBayDoorPress(std::uint32_t doorId, Vec3 playerPos) const;
 
-        // Raises the ramp of a bay before its door opens, if the player wants that and the air outside is unsafe. True when
-        // the press has been dealt with: the door opens once the ramp is up.
-        [[nodiscard]] bool UseAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
+        // What the door of a shut walk-in bay has to wait for. That is the ramp, if the player wants an airlock and the air
+        // outside is unsafe, or else the ship, which only starts to load now in performance mode. True when the press has been
+        // dealt with: the door opens by itself afterwards.
+        [[nodiscard]] bool PrepareBay(RE::TESObjectREFR& door, RE::PlayerCharacter& player);
+        // For a ship that the caller has asked to load. In performance mode the door is used again once it is there. False when
+        // it can open right away.
+        [[nodiscard]] bool WaitForShip(std::uint32_t doorId, std::uint32_t shipCellId);
+        [[nodiscard]] bool IsWaitingForShip(std::uint32_t doorId) const;
 
         // Someone on their way through a landing bay, from the door they leave by (A) to the one they come out of (B). Both
         // stand open from before until after it, because their leaves swing to different sides and a change would be seen.
@@ -95,6 +100,8 @@ namespace OSF::Seamless
         void ServiceWalkThrough(double nowMs);
         void ServiceArrivalDoor(double nowMs);
         void ServiceAirlock(double nowMs);
+        void ServiceWaitingDoor(double nowMs);
+        [[nodiscard]] bool MustWaitForShip(std::uint32_t shipCellId) const;
 
         // The far door of a bay that is held open, which the player sees through the near one
         struct FarDoor
@@ -167,6 +174,14 @@ namespace OSF::Seamless
             double             elapsedActiveMs{ 0.0 };
         };
 
+        struct WaitingDoor
+        {
+            std::uint32_t   doorFormId{ 0 };
+            std::uint32_t   shipCellFormId{ 0 };
+            DelayedBoarding boarding{};
+            double          lastTickMs{ 0.0 };
+        };
+
         // Puts the player where they were meant to go once the game has moved them.
         static void FinishBayCrossing(RE::PlayerCharacter& player, const BayCrossing& crossing, bool isDoorBOpen);
         static void FinishHatchCrossing(RE::PlayerCharacter& player, const BayCrossing& crossing);
@@ -201,6 +216,8 @@ namespace OSF::Seamless
         };
 
         mutable std::mutex          m_stateMutex;
+        std::optional<WaitingDoor>  m_waitingDoor;
+        bool                        m_isUsingWaitingDoor{ false };  // on the game thread
         WalkThroughSession          m_walkThrough{};
         std::optional<BayCrossing>  m_pendingCrossing;  // from the last step up to the move itself
         ActiveCommitContext         m_activeCommit{};
