@@ -4,11 +4,54 @@
 #include "CrashNotes.h"
 
 #include <algorithm>
+#include <cstring>
 #include <unordered_map>
 
 namespace
 {
     using namespace OSF::Seamless;
+
+    // Independent of the bay scan, which requires a landed ship and an exterior player.
+    bool ReadShipLocation(Bench::ShipLocation& result)
+    {
+        auto* const player = RE::PlayerCharacter::GetSingleton();
+        const auto* const cell = player ? player->parentCell : nullptr;
+        if (!cell) {
+            return false;
+        }
+        result = {};
+        result.cell = cell->GetFormID();
+        result.attached = cell->IsAttached();
+        result.player3D = player->Get3D(false) != nullptr;
+        const auto pos = player->GetPosition();
+        result.x = pos.x;
+        result.y = pos.y;
+        result.z = pos.z;
+        if (Engine::ClassifyInteriorCell(cell) == InteriorCellKind::kSpaceshipInterior) {
+            if (const auto ship = Engine::GetShipOfCell(cell)) {
+                result.occupantShip = ship->GetFormID();
+            }
+        }
+        if (const auto home = Engine::GetPlayerHomeShipSafe(player)) {
+            result.home = home->GetFormID();
+            if (const auto base = home->GetBaseObject()) {
+                result.base = base->GetFormID();
+            }
+            result.home3D = home->Get3D(false) != nullptr;
+            result.inSpace = home->IsInSpace(true);
+            result.landed = home->IsSpaceshipLanded();
+            result.docked = home->IsSpaceshipDocked();
+            if (result.docked) {
+                if (const auto* partner = Engine::GetDockedPartnerShipRef(home.get())) {
+                    result.partner = partner->GetFormID();
+                }
+            }
+            if (const auto* name = home->GetDisplayFullName()) {
+                return strcpy_s(result.name, name) == 0;
+            }
+        }
+        return true;
+    }
 
     // A ladder hatch can face any way in its bay, so its direction is the one to the ramp.
     [[nodiscard]] float FindYawToRamp(RE::TESObjectREFR& hatch, RE::TESObjectREFR& ship)
@@ -350,11 +393,9 @@ namespace
     // in which it does not save.
     bool PressOutsideDoor(const Bench::Capture& capture)
     {
-        using activate_t = bool (*)(RE::PlayerCharacter*, RE::NiPointer<RE::TESObjectREFR>*);
-        static REL::Relocation<activate_t> activate{ REL::ID(Engine::IDs::Player_ActivateRef) };
-        auto* const                        player = RE::PlayerCharacter::GetSingleton();
-        RE::NiPointer<RE::TESObjectREFR>   door{ RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside) };
-        return player && door && activate(player, &door);
+        auto* const player = RE::PlayerCharacter::GetSingleton();
+        auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(capture.outside);
+        return player && door && Engine::UseAsPlayer(*player, *door);
     }
 
     void Observe() noexcept
@@ -404,6 +445,10 @@ namespace
                     // Answered before the press, so that it cannot happen twice.
                     InterlockedExchange(&capture.request, 17);
                     REX::INFO("Pressed bay door 0x{:08X}, accepted={}", capture.outside, PressOutsideDoor(capture));
+                    return;
+                }
+                if (request == 18) {
+                    InterlockedExchange(&capture.request, ReadShipLocation(capture.location) ? 19 : -2);
                     return;
                 }
                 if (request != 1 && request != 6) {
