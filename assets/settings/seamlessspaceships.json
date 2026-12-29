@@ -37,7 +37,7 @@
         "type": "bool",
         "label": "Use landing bays as airlocks",
         "hint": "Where the air is unsafe, the ramp rises before the bay door or ladder hatch opens. Does nothing where you go straight through.",
-        "default": false,
+        "default": true,
         "enabledWhen": { "enabled": true },
         "disabledHint": "Turn on the mod first."
       },

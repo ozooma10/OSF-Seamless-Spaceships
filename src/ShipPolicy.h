@@ -65,7 +65,7 @@ namespace OSF::Seamless
         bool landedEnabled{ true };
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
-        bool bayAirlock{ false };
+        bool bayAirlock{ true };
         bool ladderHatchClimb{ true };
         bool ladderHatchAutoClimb{ false };
         bool ladderHatchJumpPrompt{ true };

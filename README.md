@@ -10,7 +10,7 @@ If you stand in the way of a walk-in bay's door while it swings open, it passes 
 
 While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
 
-Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
+Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp where the airlock below isn't used.
 
 Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.
 
@@ -26,7 +26,7 @@ Going straight to the cockpit, "Jump through" and doors that open without walk-t
 
 ## Landing bays as airlocks
 
-`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
+`bBayAirlock` (on by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
 
 - **Walk-in:** Taiyo Ship Bed 200 and Stroud Stability Pro. Needs `bHorizontalBayWalkThrough`.
 - **Ladder:** Nova NG-6, Deimos 120LD and Hope 4. Needs `bLadderHatchClimb`. "Jump through" at a closed hatch skips the airlock.

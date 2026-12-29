@@ -17,7 +17,7 @@ namespace OSF::Seamless::SettingsMenu
             bool areRead{ false };
             bool enabled{ true };
             bool walkThrough{ true };
-            bool bayAirlock{ false };
+            bool bayAirlock{ true };
             bool ladderClimb{ true };
             bool autoClimb{ false };
             bool jumpPrompt{ true };
