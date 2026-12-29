@@ -65,10 +65,11 @@ namespace OSF::Seamless
         bool landedEnabled{ true };
         bool dockedEnabled{ true };
         bool horizontalBayWalkThrough{ true };
-        bool bayAirlock{ false };
+        bool bayAirlock{ true };
         bool ladderHatchClimb{ true };
         bool ladderHatchAutoClimb{ false };
         bool ladderHatchJumpPrompt{ true };
+        bool performanceMode{ false };
 
         bool operator==(const ShipTransitionConfig&) const = default;
     };
@@ -807,6 +808,76 @@ namespace OSF::Seamless
         return false;
     }
 
+    // Whether that ship is loaded before anybody uses its door, and stays for a moment after the door has shut. In performance
+    // mode the player's own landed ship does neither. Docked ships are the same either way.
+    [[nodiscard]] constexpr bool LoadsShipAhead(ShipApproachPreMountKind kind, const ShipTransitionConfig& cfg) noexcept
+    {
+        return IsApproachEnabled(kind, cfg) && !(cfg.performanceMode && IsLandedApproach(kind));
+    }
+
+    // A ship that takes longer to load counts as one that never will. The largest that the ship builder allows took 3.7 s on a
+    // fast PC, and one took over 4 s on a PC that was busy with something else.
+    inline constexpr double kMaxMountWaitMs = 15000.0;
+
+    // For a door that opens once the ship behind it has loaded, so that nobody sees into nothing. Nothing tells when a load has
+    // failed, and that must not lock the player out. So in the end the door opens all the same.
+    class ShipLoadWait
+    {
+    public:
+        [[nodiscard]] constexpr bool IsOver(bool isShipLoaded, double dtMs) noexcept
+        {
+            m_waitedMs += dtMs;
+            return isShipLoaded || m_waitedMs >= kMaxMountWaitMs;
+        }
+
+    private:
+        double m_waitedMs{ 0.0 };
+    };
+
+    // A door into a ship that has not loaded yet when the player uses that door. Their press counts once the ship is there.
+    // From then on the ship belongs to the open door, or to the game while it moves the player. If neither has a use for it,
+    // it goes again.
+    class DelayedBoarding
+    {
+    public:
+        struct Input
+        {
+            bool   isShipLoaded{ false };
+            bool   isPlayerThere{ false };
+            bool   isBayOpen{ false };
+            double dtMs{ 0.0 };
+        };
+
+        enum class Action : std::uint8_t
+        {
+            kNone,
+            kUseDoor,
+            kLeaveShip,  // to the door that is open now
+            kUnloadShip
+        };
+
+        [[nodiscard]] constexpr Action Update(const Input& input) noexcept
+        {
+            constexpr double kUnusedMs = 5000.0;  // a door that nobody can walk through takes a few seconds to open first
+            if (m_isDoorUsed) {
+                m_unusedMs += input.dtMs;
+                return input.isBayOpen ? Action::kLeaveShip : m_unusedMs >= kUnusedMs ? Action::kUnloadShip : Action::kNone;
+            }
+            if (!input.isPlayerThere) {
+                return Action::kUnloadShip;
+            }
+            m_isDoorUsed = m_load.IsOver(input.isShipLoaded, input.dtMs);
+            return m_isDoorUsed ? Action::kUseDoor : Action::kNone;
+        }
+
+        [[nodiscard]] constexpr bool IsWaiting() const noexcept { return !m_isDoorUsed; }
+
+    private:
+        ShipLoadWait m_load{};
+        bool         m_isDoorUsed{ false };
+        double       m_unusedMs{ 0.0 };
+    };
+
     // For a door that leads into the player's own landed ship. The Starborn ship's and any that is not in the list, as mods
     // add them, count as a hatch: the player crosses at once there too, so nothing has to be known about their shape.
     [[nodiscard]] constexpr ShipApproachPreMountKind LandedApproachKindOf(std::uint32_t baseFormId) noexcept
@@ -964,9 +1035,7 @@ namespace OSF::Seamless
     }
 
     // The engine ignores an unload while the interior is still streaming in, then mounts it with no owner. So an unload
-    // waits for that to finish. The limit covers a load that never does.
-    inline constexpr double kMaxMountWaitMs = 15000.0;
-
+    // waits for that to finish.
     [[nodiscard]] constexpr bool ShouldWaitForMountBeforeDetach(bool mounted, double msSinceMountRequest) noexcept
     {
         return !mounted && msSinceMountRequest < kMaxMountWaitMs;

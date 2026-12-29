@@ -4,6 +4,7 @@
 #include "TestHarness.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -639,6 +640,104 @@ void TestLandedApproachKinds()
     noDocked.dockedEnabled = false;
     CHECK(!IsApproachEnabled(kDockedBoardPartner, noDocked));
     CHECK(!IsApproachEnabled(kDockedReturnHome, noDocked));
+}
+
+void TestPerformanceMode()
+{
+    using enum ShipApproachPreMountKind;
+    constexpr std::array kKinds{ kLandedVerticalBay, kLandedHorizontalBay, kDockedBoardPartner, kDockedReturnHome };
+
+    const ShipTransitionConfig usual{};
+    CHECK(!usual.performanceMode);
+    for (const auto kind : kKinds) {
+        CHECK(LoadsShipAhead(kind, usual));
+    }
+
+    // A landed ship does not load ahead, and one that its door has just been shut on goes, however close the player is. The
+    // door still counts as one that the ship stays behind while it swings. Docked ships do not change.
+    ShipTransitionConfig cfg{};
+    cfg.performanceMode = true;
+    for (const auto kind : kKinds) {
+        CHECK(LoadsShipAhead(kind, cfg) == !IsLandedApproach(kind));
+        CHECK(IsApproachEnabled(kind, cfg));
+        CHECK(ShouldCancelShipApproachPreMount(kind, LoadsShipAhead(kind, cfg), true, false, false, 1.0f) == IsLandedApproach(kind));
+    }
+    CHECK(!LoadsShipAhead(kNone, cfg));
+    cfg.dockedEnabled = false;
+    CHECK(!LoadsShipAhead(kDockedBoardPartner, cfg));
+}
+
+void TestDelayedBoarding()
+{
+    using enum DelayedBoarding::Action;
+    constexpr DelayedBoarding::Input kLoading{ .isPlayerThere = true, .dtMs = 100.0 };
+    constexpr DelayedBoarding::Input kLoaded{ .isShipLoaded = true, .isPlayerThere = true, .dtMs = 100.0 };
+
+    // The door opens in the frame in which the ship is there
+    {
+        ShipLoadWait wait;
+        CHECK(!wait.IsOver(false, 16.0));
+        CHECK(!wait.IsOver(false, 500.0));
+        CHECK(wait.IsOver(true, 16.0));
+        CHECK(ShipLoadWait{}.IsOver(true, 0.0));
+    }
+
+    // A very large ship on a slow PC gets the time it needs, and one that does not load keeps nobody out
+    {
+        ShipLoadWait wait;
+        double       waitedMs = 0.0;
+        while (!wait.IsOver(false, 100.0) && waitedMs < 60000.0) {
+            waitedMs += 100.0;
+        }
+        CHECK(waitedMs >= 12000.0 && waitedMs <= 15000.0);
+    }
+
+    // The press counts once, when the ship is there, and the ship then belongs to the open door
+    {
+        DelayedBoarding boarding;
+        for (int i = 0; i < 5; ++i) {
+            CHECK(boarding.IsWaiting());
+            CHECK(boarding.Update(kLoading) == kNone);
+        }
+        CHECK(boarding.Update(kLoaded) == kUseDoor);
+        CHECK(!boarding.IsWaiting());
+        auto open = kLoaded;
+        open.isBayOpen = true;
+        CHECK(boarding.Update(open) == kLeaveShip);
+    }
+
+    // A door that nobody can walk through opens first and then the game moves the player. If it never does, the ship goes.
+    {
+        DelayedBoarding boarding;
+        CHECK(boarding.Update(kLoaded) == kUseDoor);
+        for (int i = 0; i < 40; ++i) {
+            CHECK(boarding.Update(kLoaded) == kNone);
+        }
+        auto action = kNone;
+        for (int i = 0; i < 20 && action == kNone; ++i) {
+            action = boarding.Update(kLoaded);
+        }
+        CHECK(action == kUnloadShip);
+    }
+
+    // Whoever walks away does not find the door open later, not even if the ship is there just then
+    {
+        DelayedBoarding boarding;
+        CHECK(boarding.Update(kLoading) == kNone);
+        auto gone = kLoaded;
+        gone.isPlayerThere = false;
+        CHECK(boarding.Update(gone) == kUnloadShip);
+    }
+
+    // A ship that does not load keeps nobody out, and the door is still used only once
+    {
+        DelayedBoarding boarding;
+        int             uses = 0;
+        for (int i = 0; i < 300; ++i) {
+            uses += boarding.Update(kLoading) == kUseDoor;
+        }
+        CHECK(uses == 1);
+    }
 }
 
 void TestAutosaveNpcAndVisualSnapPolicies()

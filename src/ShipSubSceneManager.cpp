@@ -961,7 +961,7 @@ namespace OSF::Seamless
                                 Engine::IsMenuOpen(Engine::Menu::kDialogue);
         const bool inSpaceCombat = Engine::IsPlayerInSpaceCombatSafe();
         if (curMode == ManagedSubSceneMode::kApproach) {
-            const bool featureEnabled = cfg.enabled && IsApproachEnabled(curKind, cfg.ship);
+            const bool featureEnabled = cfg.enabled && LoadsShipAhead(curKind, cfg.ship);
 
             bool  stillValidState = false;
             bool  keepLoaded = true;
@@ -1017,9 +1017,11 @@ namespace OSF::Seamless
             if (!keepLoaded || ShouldCancelShipApproachPreMount(
                     curKind, featureEnabled, stillValidState, blockingUi, inSpaceCombat, distMeters)) {
                 (void)DetachManagedSubSceneIfNeeded(
-                    !stillValidState ? "approach ship state changed"
-                                     : (blockingUi ? "approach blocking UI"
-                                                   : (inSpaceCombat ? "approach space combat" : "approach walk-away")));
+                    !featureEnabled  ? "approach not wanted" :
+                    !stillValidState ? "approach ship state changed" :
+                    blockingUi       ? "approach blocking UI" :
+                    inSpaceCombat    ? "approach space combat" :
+                                       "approach walk-away");
             }
             return;
         }
@@ -1113,7 +1115,7 @@ namespace OSF::Seamless
 
         // 3. Case A — The player's own landed ship, for the nearest of its entrances
         if (playerCellKind == InteriorCellKind::kNotInterior) {
-            if (!cfg.ship.landedEnabled) {
+            if (!cfg.ship.landedEnabled || cfg.ship.performanceMode) {
                 return;
             }
             if (!hs->IsSpaceshipLanded() || hs->IsSpaceshipDocked() || hs->IsInSpace(true)) {

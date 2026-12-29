@@ -260,8 +260,8 @@ namespace OSF::Seamless::LadderClimb
             static inline float  s_turn = 0.0f;
         };
 
-        // A view of the player's puts the camera into its place. Where that is far from the last frame because the view has
-        // changed or a climb has started or ended, the camera now glides there.
+        // A view of the player's puts the camera into its place. Where that is far from the last frame because third person has
+        // begun or a climb has started or ended in it, the camera now glides there.
         class ViewGlide
         {
         public:
@@ -270,7 +270,6 @@ namespace OSF::Seamless::LadderClimb
             template <class Hook>
             static void Run(void* view, void* nextView)
             {
-                constexpr double  kLongestMs = 1000.0;  // since the ladder has had the camera. A change of cells takes a while
                 const auto* const camera = RE::PlayerCamera::GetSingleton();
                 const auto* const player = RE::PlayerCharacter::GetSingleton();
                 auto* const       root = camera ? camera->cameraRoot.get() : nullptr;
@@ -281,15 +280,12 @@ namespace OSF::Seamless::LadderClimb
                 const auto shown = ReadPose(*root, s_last);
                 Hook::Original(view, nextView);
 
-                const Frame now{
-                    .view = view, .isClimbing = player->unk10A8 != 0u, .playerPos = ToVec3(player->GetPosition()), .heading = player->GetAngleZ()
-                };
-                const auto nowMs = Engine::NowMs();
-                const bool hasChanged = s_last.view && (now.view != s_last.view || now.isClimbing != s_last.isClimbing);
+                const Frame now{ .view = { .view = Hook::kView, .isClimbing = player->unk10A8 != 0u },
+                    .playerPos = ToVec3(player->GetPosition()),
+                    .heading = player->GetAngleZ() };
+                const auto  nowMs = Engine::NowMs();
+                s_glide.Follow(s_last.view, now.view, shown, nowMs - g_cameraMs.load(), nowMs);
                 s_last = now;
-                if (hasChanged && nowMs - g_cameraMs.load() < kLongestMs) {
-                    s_glide.Start(shown, nowMs);
-                }
                 if (s_glide.IsUnderWay(nowMs)) {
                     const auto wanted = ReadPose(*root, now);
                     Show(*root, wanted, s_glide.ComputePose(wanted, nowMs));
@@ -299,10 +295,9 @@ namespace OSF::Seamless::LadderClimb
         private:
             struct Frame
             {
-                void* view{ nullptr };
-                bool  isClimbing{ false };
-                Vec3  playerPos{};
-                float heading{ 0.0f };
+                ViewFrame view{};
+                Vec3      playerPos{};
+                float     heading{ 0.0f };
             };
 
             [[nodiscard]] static CameraAxes ReadAxes(const RE::NiAVObject& root)
@@ -338,6 +333,8 @@ namespace OSF::Seamless::LadderClimb
 
         struct FirstPersonUpdate
         {
+            static constexpr auto kView = PlayerView::kFirstPerson;
+
             static void Modified(void* view, void* nextView) { ViewGlide::Run<FirstPersonUpdate>(view, nextView); }
 
             static inline REL::THookVFT Original{ RE::VTABLE::FirstPersonState[0], Engine::Offsets::kFirstPersonUpdateVtableSlot, Modified };
@@ -345,6 +342,8 @@ namespace OSF::Seamless::LadderClimb
 
         struct ThirdPersonUpdate
         {
+            static constexpr auto kView = PlayerView::kThirdPerson;
+
             static void Modified(void* view, void* nextView) { ViewGlide::Run<ThirdPersonUpdate>(view, nextView); }
 
             static inline REL::THookVFT Original{ RE::VTABLE::ThirdPersonState[0], Engine::Offsets::kThirdPersonUpdateVtableSlot, Modified };

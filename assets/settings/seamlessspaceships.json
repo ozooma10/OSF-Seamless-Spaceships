@@ -11,6 +11,15 @@
         "label": "Enable Seamless Spaceships",
         "hint": "Turn the mod on or off.",
         "default": true
+      },
+      {
+        "key": "performanceMode",
+        "type": "bool",
+        "label": "Performance mode",
+        "hint": "Can raise the frame rate near your landed ship. Try it if the game gets choppy there. The ship loads only when you use its door or hatch, which shuts soon after you're through. Once you're outside, the ship unloads. You wait about half a second for the door, or a few seconds on a very large ship.",
+        "default": false,
+        "enabledWhen": { "enabled": true },
+        "disabledHint": "Turn on the mod first."
       }
     ],
     "Features": [
@@ -28,7 +37,7 @@
         "type": "bool",
         "label": "Use landing bays as airlocks",
         "hint": "Where the air is unsafe, the ramp rises before the bay door or ladder hatch opens. Does nothing where you go straight through.",
-        "default": false,
+        "default": true,
         "enabledWhen": { "enabled": true },
         "disabledHint": "Turn on the mod first."
       },

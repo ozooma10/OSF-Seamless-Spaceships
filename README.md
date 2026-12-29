@@ -6,24 +6,36 @@ lets you board and leave ships without a loading screen.
 
 Within 12 m of your home ship's entrance, the mod checks your movement about ten times a second. Two consecutive steps must head toward the door or hatch on a path that passes within 2 m of it. You can look around while walking. Standing within 1 m of the entrance also counts. Using the door or hatch works even if the mod missed your approach.
 
+If the ship is still loading when you use the door or hatch, that opens by itself once the ship is there, or after 15 seconds at the latest, in case the ship never loads. Walk away before that and it stays shut. This mostly concerns very large ships: one with 130 modules and 63 habs took almost four seconds to load on a fast PC, which is longer than the walk to its door.
+
 If you stand in the way of a walk-in bay's door while it swings open, it passes through you instead of pushing you. You still cross at the threshold. If you walk through before the door is all the way open, it finishes opening behind you.
 
 While a walk-in bay is open, the prompt at the door on your side says "Close". There is none while you stand in the doorway, where the door stays open.
 
-Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp unless you turn on the airlock below.
+Once you're about 6 m away outside, the inner door or hatch closes. The mod keeps the interior loaded through the closing animation and for another 2.5 seconds in case you turn back. If you turn away from a closed door before boarding, the same 2.5 seconds run from your last approach. Docked ships keep their usual behavior, and so does the ramp where the airlock below isn't used.
 
 Loaded ahead, a transition takes less than 30 ms. If one takes 250 ms or longer, the log gets an `[Arrival]` warning that says whether the ship was loaded ahead and what the game waited for. A long frame right after a transition gets a `SETTLED` warning. Release builds log both. The log is `Seamless Spaceships.log`, without OSF.
 
+## Performance mode
+
+`bPerformanceMode` (off by default, also in OSF Settings) keeps your own landed ship loaded and its bay open for less time:
+
+- The ship starts to load when you use its door or hatch, not as you walk up to it. The door waits for it as described above, usually for about half a second.
+- The door or hatch shuts one to four seconds after you are through, on either side, instead of once you have walked 6 m away outside or 30 m inside.
+- The ship unloads as soon as the door has shut, without the 2.5 seconds for turning back. It stays a little longer for companions who are still on their way out.
+
+Going straight to the cockpit, "Jump through" and doors that open without walk-through or climbing don't wait, so the game pauses for a moment there while the ship loads. Docked ships and stations load as they do without the setting. With the airlock below, the ship loads while the ramp comes up.
+
 ## Landing bays as airlocks
 
-`bBayAirlock` (off by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
+`bBayAirlock` (on by default, also in OSF Settings) keeps the ramp and the bay door or ladder hatch from being open together where the air outside is unsafe. It works on your own landed ship with these bays:
 
 - **Walk-in:** Taiyo Ship Bed 200 and Stroud Stability Pro. Needs `bHorizontalBayWalkThrough`.
 - **Ladder:** Nova NG-6, Deimos 120LD and Hope 4. Needs `bLadderHatchClimb`. "Jump through" at a closed hatch skips the airlock.
 
 Then, where the air is unsafe:
 
-- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. It shuts behind you and the ramp goes down again.
+- Going in, use the bay door or hatch as usual. The prompt says "Raising ramp" while the ramp comes up, then the door opens. If the ship is still loading, the door waits up to 15 seconds for it. It shuts behind you and the ramp goes down again.
 - Going out, the ramp is already up when the door opens. It goes down once the door has shut behind you.
 - If you change your mind, use the open door to shut it. At a ladder hatch E climbs, so use "Lower ramp" on R (the reload key) instead, or step back for three seconds. The ramp goes down once the door or hatch has shut.
 - While you are in the bay, the bells of the game's own airlock doors ring as the ramp starts to come up, and as the door shuts before it goes down.
@@ -109,6 +121,18 @@ Use `00055FBF` for the Marathon. For the Stronghold (`00055FC2`), add `'-ClosedO
 
 The player stands two metres from the bay door in first person. The route rotates the order of the states, waits three seconds after each change and takes first-round screenshots before timing. The private build holds the requested state independently of movement. The observer checks the door, mounted scene and player pose on every sampled update. Compare the two closed windows to isolate unloading. Compare the two loaded windows to isolate opening. The report measures game-thread intervals, process memory and GPU counters. It cannot establish presented FPS or how much memory the engine will retain over long sessions.
 
+## Measuring performance mode
+
+`Test-PerformanceMode.ps1` lands a ship at New Atlantis and records every frame while the player walks up, boards, stays inside, leaves and walks away. `-Mode On` and `Off` set performance mode. With `Held` the player stands still in the bay while the ship is open, shut and unloaded in turn. The ship is as large as the ship builder allows, 130 modules with 63 habs, or with `'-ShipName','Marathon'` the small one of the game. `big_ship.py` makes the large one from the game's own data for each run, so do not share it.
+
+`<build>` is a folder outside `build` with `OSF Seamless Spaceships.dll`, `ShipObserver.dll`, for `Held` also `ShipProfile.dll`, and a copy of `assets`. The [OSF Rendering](../OSF%20Rendering) frame probe times what is shown. The runs need no keyboard, but the game window may come to the front, and moving the mouse over it then spoils a run.
+
+```powershell
+$probe = (Resolve-Path '..\OSF Rendering\artifacts\runs\<run>-FrameProbe\OSFRFrameProbe.dll').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-PerformanceMode.ps1' -ScriptArgs '-Build','<build>','-Mode','On','-FrameProbe',$probe,'-Rounds','2' -Payload '<build>\OSF Seamless Spaceships.dll','<build>\ShipObserver.dll',$probe -Purpose 'Measure the largest ship with performance mode on' -Wait
+python tools/profiling/score_performance_mode.py artifacts/game-tests/<run with it on> artifacts/game-tests/<run with it off>
+```
+
 ## Checking a lap and fast boarding on walk-in bays
 
 The `Marathon` route uses the normal DLL and a disposable save. It runs around the hull, passing about 10 m in front of the bay, then lines up 16 m out. The first run must cross into the ship without moving more than 10 cm backward or off the doorway centerline. A successful retry from 4 m still counts as a failed first run.
@@ -162,6 +186,32 @@ The `LadderAirlock` route checks the ladder bays the same way, one after the oth
 `tools/Test-BaySaves.ps1 -Build <folder>` checks that a landed ship is still there after a save and a load at Cydonia. It opens the bay by console and as the E key does it, and saves at once and 8.5 s later. After E the game does not save for 7 s, so the run also fails if it does. `-Without` leaves the mod out, for comparison. Submit it to the queue in the same way.
 
 If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
+
+## Loading an existing save in space
+
+Use a save made aboard the home ship, either flying (`Orbit`) or docked (`Docked`). Run `xmake build -y ShipObserver`. The local queue starts a fresh game with a private copy of the save and its matching `.osf` and `.sfse` files. It sends no desktop input.
+
+```powershell
+$submit = '..\OSF Test Harness\Submit-GameRun.ps1'
+$scriptPath = 'OSF Seamless Spaceships\tools\Test-ShipLoad.ps1'
+$observer = (Resolve-Path 'build\windows\x64\releasedbg\ShipObserver.dll').Path
+$save = (Resolve-Path '<existing save>.sfs').Path
+$inputs = @('-Save',$save,'-Observer',$observer,'-Expected','Orbit')
+$pins = @($save,$observer)
+foreach ($ext in '.osf','.sfse') {
+    $sidecar = [IO.Path]::ChangeExtension($save,$ext)
+    if (Test-Path -LiteralPath $sidecar) { $pins += $sidecar }
+}
+& $submit -Script $scriptPath -ScriptArgs $inputs -Payload $pins -Purpose 'Load the ship without the mod' -Wait
+
+$control = (Resolve-Path 'artifacts\game-tests\<control run>\result.json').Path
+$zip = (Resolve-Path 'build\release\<release>.zip').Path
+& $submit -Script $scriptPath -ScriptArgs ($inputs + @('-Control',$control,'-Package',$zip)) -Payload ($pins + @($control,$zip)) -Purpose 'Load the same ship with the release' -Wait
+```
+
+For a save that needs other mods, add `'-With','Mod A,Mod B'` to `$inputs` and the paths to their required masters to `$pins` for both runs. Keep saves private.
+
+Check `result.json` under `artifacts/game-tests` for the first observation, eight seconds later and after reloading the same file. Each time the ship must own the player's cell. Compare the ship name, base, docking partner and player position with the control. A metre of movement fails the comparison. Check `settled.png` and `reload.png` for missing interiors or a misplaced camera.
 
 ## Checking the camera after takeoff
 

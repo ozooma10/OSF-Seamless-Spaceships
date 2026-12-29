@@ -107,11 +107,16 @@ namespace OSF::Seamless
             .up = turn(tilt(axes.up, Add({}, -1.0f, axes.ahead))) };
     }
 
-    void CameraGlide::Start(const CameraPose& from, double nowMs) noexcept
+    void CameraGlide::Follow(const ViewFrame& last, const ViewFrame& now, const CameraPose& shown, double sinceLadderMs, double nowMs) noexcept
     {
-        m_from = from;
-        m_startedMs = nowMs;
-        m_isStarted = true;
+        constexpr double kLongestMs = 1000.0;  // a change of cells takes a while
+        if (now.view == PlayerView::kFirstPerson) {
+            m_isStarted = false;
+        } else if (last.view != PlayerView::kNone && now != last && sinceLadderMs < kLongestMs) {
+            m_from = shown;
+            m_startedMs = nowMs;
+            m_isStarted = true;
+        }
     }
 
     bool CameraGlide::IsUnderWay(double nowMs) const noexcept

@@ -16,10 +16,11 @@ void TestConfigParsing()
         "bLandedShipTransitions = false\n"
         "bDockedShipTransitions = 0\n"
         "bHorizontalBayWalkThrough = 0\n"
-        "bBayAirlock = 1\n"
+        "bBayAirlock = 0\n"
         "bLadderHatchClimb = 0\n"
         "bLadderHatchAutoClimb = 1\n"
         "bLadderHatchJumpPrompt = 0\n"
+        "bPerformanceMode = 1\n"
     };
 
     RuntimeConfig cfg{};
@@ -29,10 +30,11 @@ void TestConfigParsing()
     CHECK(!cfg.ship.landedEnabled);
     CHECK(!cfg.ship.dockedEnabled);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
-    CHECK(cfg.ship.bayAirlock);
+    CHECK(!cfg.ship.bayAirlock);
     CHECK(!cfg.ship.ladderHatchClimb);
     CHECK(cfg.ship.ladderHatchAutoClimb);
     CHECK(!cfg.ship.ladderHatchJumpPrompt);
+    CHECK(cfg.ship.performanceMode);
 
     // Anything that is not a yes or no leaves the default
     {
@@ -62,9 +64,11 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
     CHECK(fromIni.ship.bayAirlock == defaults.ship.bayAirlock);
-    CHECK(!fromIni.ship.bayAirlock);
+    CHECK(fromIni.ship.bayAirlock);
     CHECK(fromIni.ship.ladderHatchClimb == defaults.ship.ladderHatchClimb);
     CHECK(fromIni.ship.ladderHatchAutoClimb == defaults.ship.ladderHatchAutoClimb);
     CHECK(!fromIni.ship.ladderHatchAutoClimb);
     CHECK(fromIni.ship.ladderHatchJumpPrompt == defaults.ship.ladderHatchJumpPrompt);
+    CHECK(fromIni.ship.performanceMode == defaults.ship.performanceMode);
+    CHECK(!fromIni.ship.performanceMode);
 }

@@ -315,6 +315,14 @@ namespace OSF::Seamless::Engine
         }
     }
 
+    bool UseAsPlayer(RE::PlayerCharacter& player, RE::TESObjectREFR& ref)
+    {
+        using activate_t = bool (*)(RE::PlayerCharacter*, RE::NiPointer<RE::TESObjectREFR>*);
+        static REL::Relocation<activate_t> activate{ REL::ID(IDs::Player_ActivateRef) };
+        RE::NiPointer<RE::TESObjectREFR>   target{ &ref };
+        return activate(&player, &target);
+    }
+
     void PlayDoorOpenSound(RE::TESObjectREFR* doorRef, RE::TESObjectREFR* emitter) noexcept
     {
         PlayDoorSound(doorRef, &RE::TESObjectDOOR::openSound, emitter);

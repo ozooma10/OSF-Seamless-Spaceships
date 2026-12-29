@@ -22,6 +22,16 @@ namespace Bench
     };
     static_assert(sizeof(Event) == 16);
 
+    // Read once on the game thread for each request, including in the control run.
+    struct ShipLocation
+    {
+        std::uint32_t home, base, cell, occupantShip, partner;
+        std::uint32_t inSpace, docked, landed, attached, player3D, home3D;
+        float x, y, z;
+        char name[256];
+    };
+    static_assert(offsetof(ShipLocation, name) == 56);
+
     struct Capture
     {
         LONG count;
@@ -32,8 +42,10 @@ namespace Bench
         std::uint32_t camera, stackDepth, stackTop;
         std::uint32_t seat;
         Event samples[524288];
+        ShipLocation location;
     };
     static_assert(offsetof(Capture, samples) == 64);
+    static_assert(offsetof(Capture, location) == 64 + 524288 * 16);
     inline Capture* g_capture = nullptr;
     inline HANDLE g_mapping = nullptr;
 

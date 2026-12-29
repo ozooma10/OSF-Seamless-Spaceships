@@ -53,6 +53,11 @@ namespace
         return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z);
     }
 
+    constexpr ViewFrame kEyes{ .view = PlayerView::kFirstPerson };
+    constexpr ViewFrame kEyesClimbing{ .view = PlayerView::kFirstPerson, .isClimbing = true };
+    constexpr ViewFrame kBehind{ .view = PlayerView::kThirdPerson };
+    constexpr ViewFrame kBehindClimbing{ .view = PlayerView::kThirdPerson, .isClimbing = true };
+
     // Goes through a glide in frames of 20 ms. The game wants the camera in the same place all the time.
     void CheckGlide(const CameraPose& from, const CameraPose& to)
     {
@@ -60,7 +65,7 @@ namespace
         constexpr double kFrameMs = 20.0;
         CameraGlide      glide;
         CHECK(!glide.IsUnderWay(kStartMs));
-        glide.Start(from, kStartMs);
+        glide.Follow(kBehind, kBehindClimbing, from, 0.0, kStartMs);
         CHECK(IsSamePlace(glide.ComputePose(to, kStartMs).pos, from.pos));
         CHECK(Near(glide.ComputePose(to, kStartMs).yaw, from.yaw) && Near(glide.ComputePose(to, kStartMs).pitch, from.pitch));
 
@@ -79,6 +84,39 @@ namespace
         CHECK(IsSamePlace(glide.ComputePose(to, ms).pos, to.pos) && Near(WrapAnglePi(glide.ComputePose(to, ms).yaw - to.yaw), 0.0f));
     }
 
+    void TestGlideStarts()
+    {
+        constexpr double     kNowMs = 5000.0;
+        constexpr CameraPose kShown{ .pos = { 0.2f, -0.9f, 1.95f } };
+        const auto           startsGlide = [&](const ViewFrame& last, const ViewFrame& now, double sinceLadderMs = 0.0) {
+            CameraGlide glide;
+            glide.Follow(last, now, kShown, sinceLadderMs, kNowMs);
+            return glide.IsUnderWay(kNowMs);
+        };
+        CHECK(startsGlide(kEyes, kBehind));
+        CHECK(startsGlide(kEyes, kBehindClimbing));
+        CHECK(startsGlide(kBehind, kBehindClimbing));
+        CHECK(startsGlide(kBehindClimbing, kBehind));
+        CHECK(startsGlide(kBehindClimbing, kBehind, 900.0));  // the change of cells came in between
+        CHECK(!startsGlide(kBehindClimbing, kBehindClimbing));
+        CHECK(!startsGlide(kEyes, kBehind, 1100.0));  // the player's own change of the view, away from a ladder
+        CHECK(!startsGlide({}, kBehind));
+
+        // The arms of first person are there at once, so the camera has to be in front of them at once.
+        CHECK(!startsGlide(kBehindClimbing, kEyes));
+        CHECK(!startsGlide(kBehindClimbing, kEyesClimbing));
+        CHECK(!startsGlide(kBehind, kEyes));
+        CHECK(!startsGlide(kEyesClimbing, kEyes));
+
+        // That is also so when a climb is given up while the camera is still on its way, whenever the ladder last had it.
+        CameraGlide glide;
+        glide.Follow(kEyes, kBehind, kShown, 0.0, kNowMs);
+        glide.Follow(kBehind, kBehind, kShown, 100.0, kNowMs + 100.0);
+        CHECK(glide.IsUnderWay(kNowMs + 100.0));
+        glide.Follow(kBehind, kEyes, kShown, 1100.0, kNowMs + 200.0);
+        CHECK(!glide.IsUnderWay(kNowMs + 200.0));
+    }
+
     void TestGlide()
     {
         // East is to the right of north, and up is up.
@@ -95,10 +133,9 @@ namespace
         CHECK(Near(pose.yaw, -0.3f) && Near(pose.pitch, -0.2f));
         CHECK(IsSamePlace(ComputeCameraPos(pose, player, kPi / 2.0f), camera));
 
-        // The user's climbs: out of the eyes at the foot, back into them at the top, and from a view to the side.
+        // The user's climbs: out of the eyes at the foot, and from a view to the side.
         const CameraPose eyes{ .pos = { 0.0f, -0.02f, 1.67f }, .pitch = 0.9f };
         CheckGlide(eyes, { .pos = { 0.48f, -1.41f, 1.05f }, .pitch = 0.9f });
-        CheckGlide({ .pos = { 0.2f, -0.9f, 1.95f }, .yaw = 0.4f }, eyes);
         CheckGlide({ .pos = { -0.93f, -0.15f, 1.9f }, .yaw = 1.94f }, { .pos = { 0.19f, -0.95f, 2.05f } });
         CheckGlide({ .pos = { -0.3f, 0.9f, 1.9f }, .yaw = 3.0f }, { .pos = { -0.2f, -0.9f, 1.9f }, .yaw = -0.1f });
     }
@@ -141,6 +178,7 @@ void TestLadderCamera()
     // The same for a climber who faces west.
     CHECK(Near(ComputeCameraTurn(Vec3{}, 1.5f * kSouth, Vec3{ 1.39f, 0.49f, 0.0f }, kThere), missing));
 
+    TestGlideStarts();
     TestGlide();
 
     // Straight above there is no side.

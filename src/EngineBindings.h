@@ -504,6 +504,8 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             ResolveBayDestination(RE::TESObjectREFR& door, RE::TESObjectCELL*& cell);
     // Whether the game turns away whoever uses the door: it is locked, on either side, or a quest has blocked it.
     [[nodiscard]] bool                             IsDoorBarred(const RE::TESObjectREFR& door);
+    // What the E key does. False when the game does not let the player use it.
+    [[nodiscard]] bool                             UseAsPlayer(RE::PlayerCharacter& player, RE::TESObjectREFR& ref);
     // Has the HUD fill in the buttons at a door again. Without effect once it shows something else. The listener may be gone.
     void RefreshDoorPrompt(const DoorPromptView* listener);
     [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> ResolveLinkedDoor(std::uint32_t handle) noexcept;

@@ -51,12 +51,29 @@ namespace OSF::Seamless
     // Turns the view up and then to the right.
     [[nodiscard]] CameraAxes TurnCameraAxes(const CameraAxes& axes, float yaw, float pitch) noexcept;
 
-    // The game cuts to third person for a climb and back after it, and turns the view behind the player in one frame. This
-    // takes the camera there from where it was, around the player.
+    enum class PlayerView : std::uint8_t
+    {
+        kNone,
+        kFirstPerson,
+        kThirdPerson
+    };
+
+    struct ViewFrame
+    {
+        PlayerView view{ PlayerView::kNone };
+        bool       isClimbing{ false };
+
+        bool operator==(const ViewFrame&) const = default;
+    };
+
+    // The game cuts to third person for a climb, and turns the view behind the player in one frame. This takes the camera
+    // there from where it was, around the player. The way back to first person stays a cut, as after the game's own ladders:
+    // the arms of that view are there at once, and a camera still on its way to the eyes would pass through them.
     class CameraGlide
     {
     public:
-        void Start(const CameraPose& from, double nowMs) noexcept;
+        // Starts when the view changes at a ladder. That is from where the camera was in the last frame.
+        void Follow(const ViewFrame& last, const ViewFrame& now, const CameraPose& shown, double sinceLadderMs, double nowMs) noexcept;
 
         [[nodiscard]] bool       IsUnderWay(double nowMs) const noexcept;
         // Where to put the camera, when the game wants it there.

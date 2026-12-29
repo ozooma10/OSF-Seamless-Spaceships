@@ -607,6 +607,7 @@ namespace OSF::Seamless::LadderHatch
             BayAirlock::Start({ .doorId = hatch.HatchOn(hatch.isPlayerInside),
                                   .otherDoorId = hatch.HatchOn(!hatch.isPlayerInside),
                                   .shipId = hatch.shipFormId,
+                                  .shipCellId = hatch.pair.insideCellFormId,
                                   .isBoarding = !hatch.isPlayerInside },
                 *ramp);
             return true;
@@ -618,6 +619,7 @@ namespace OSF::Seamless::LadderHatch
             kReady
         };
 
+        // Also true when the hatch opens later, for the ramp or the ship.
         [[nodiscard]] bool Open(RE::TESObjectREFR& door, RE::PlayerCharacter& player, Airlock airlock)
         {
             constexpr float kFarthestClimbMeters = 2.6f;
@@ -651,6 +653,10 @@ namespace OSF::Seamless::LadderHatch
                     return true;
                 }
                 BayAirlock::Abort(kReason);
+                if (way.isBoard &&
+                    ShipTransitionController::GetSingleton().WaitForShip(info.doorFormId, hatch->pair.insideCellFormId)) {
+                    return true;
+                }
             }
             g_isCellGone.store(false);
             g_hatch = std::move(hatch);
@@ -784,7 +790,8 @@ namespace OSF::Seamless::LadderHatch
         if (isClimbSkipped) {
             return false;
         }
-        return BayAirlock::IsRampRising(door.GetFormID()) || Open(door, player, Airlock::kStart);
+        return BayAirlock::IsRampRising(door.GetFormID()) ||
+               ShipTransitionController::GetSingleton().IsWaitingForShip(door.GetFormID()) || Open(door, player, Airlock::kStart);
     }
 
     bool OpenInAirlock(RE::TESObjectREFR& door, RE::PlayerCharacter& player)
@@ -886,9 +893,12 @@ namespace OSF::Seamless::LadderHatch
         }
         const bool isClear = !IsInHatchsWay(hatch.shaft, pos, hatch.isPlayerInside) &&
                              IsClearOfLadder(hatch.shaft, pos, hatch.isPlayerInside);
-        const bool isDoneWithAirlock = BayAirlock::IsSealed() &&
-            hatch.airlockWatch.ShouldShut(isClear, MetersFromHatch(hatch.shaft, pos, hatch.isPlayerInside), elapsedSec * 1000.0);
-        if (!hatch.isRoofOpen && (isDoneWithAirlock || ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside))) {
+        // Only an airlock is too small to walk away from its hatch, so only there does stepping back count.
+        const bool  isInAirlock = BayAirlock::IsSealed();
+        const float metersAway = isInAirlock ? MetersFromHatch(hatch.shaft, pos, hatch.isPlayerInside) : 0.0f;
+        const bool  isDone = (isInAirlock || ConfigManager::GetSingleton().Get().ship.performanceMode) &&
+                            hatch.airlockWatch.ShouldShut(isClear, metersAway, elapsedSec * 1000.0);
+        if (!hatch.isRoofOpen && (isDone || ShouldShutHatch(hatch.shaft, pos, hatch.isPlayerInside))) {
             StartShutting("the player has left it", true);
         }
     }

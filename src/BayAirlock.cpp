@@ -392,6 +392,8 @@ namespace OSF::Seamless::BayAirlock
             .isPlayerWaiting = door && !player->IsDead() && isPlayerInBay == passage.isBoarding &&
                                player->GetPosition().GetDistance(door->GetPosition()) <= before->waitMeters,
             .isRampTaken = takenBy != 0u,
+            .isShipLoaded = !isRaising || !passage.isBoarding ||
+                            Engine::CellHasMountedSubScene(RE::TESForm::LookupByID<RE::TESObjectCELL>(passage.shipCellId)),
             .dtMs = dtMs,
         };
 
