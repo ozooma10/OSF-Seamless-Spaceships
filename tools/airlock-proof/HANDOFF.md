@@ -2,7 +2,7 @@
 
 ## Continue on another PC
 
-Use the `dev` branches of [OSF Seamless Spaceships](https://github.com/ozooma10/OSF-Seamless-Spaceships/tree/dev) and [OSF RE](https://github.com/ozooma10/osf-re/tree/dev). The tested observer source is at `234b9d3`. The [engine evidence](https://github.com/ozooma10/osf-re/blob/722f8a72c5db0c50b8aefd634375077f8d3b3762/tools/ghidra/context_repo/modules/world.seamless_transitions_core.json) is at `722f8a7`. Read the [docked runbook](../../README.md#checking-a-docked-ship-and-station) and [observer](observer/RoomObserver.cpp).
+Use the `dev` branches of [OSF Seamless Spaceships](https://github.com/ozooma10/OSF-Seamless-Spaceships/tree/dev) and [OSF RE](https://github.com/ozooma10/osf-re/tree/dev). The Stage 4 observer source is at `234b9d3`. The [engine evidence](https://github.com/ozooma10/osf-re/blob/722f8a72c5db0c50b8aefd634375077f8d3b3762/tools/ghidra/context_repo/modules/world.seamless_transitions_core.json) is at `722f8a7`. Read the [docked runbook](../../README.md#checking-a-docked-ship-and-station) and [observer](observer/RoomObserver.cpp).
 
 The proof used Starfield Steam 1.16.244.0, Address Library v21 and recursive submodules CommonLibSF `f2d6ebb33` and commonlib-shared `42aa24353`. From a fresh mod checkout, rebuild the private payload with
 
@@ -22,11 +22,19 @@ Returning from The Eye through the unowned chamber requested Narion instead of A
 
 Run `20261230-193118-753` preserved vessel placements, kept the galaxy attached during the chamber leg and supplied Alpha Centauri on the verified return to the Silent Runner. All 60 samples retained the dock and doors. Both exterior models stayed loaded and the two corridor views were correct. A deliberate `InstantUndock` released both links and the partner. Lighting continuity still failed. Suppressing the whole boarding call can leave only sky visible even with correct docking telemetry.
 
-## First Stage 5 experiment awaiting a live run
+## Stage 5 baseline and live docking pair
 
-Keep the proven setup and change only how the observer obtains the system ID. The failed trial `20261230-193745-188` both removed `LeaveOrbit` and tried `RE::BSGalaxy::GetSystemFormID(partner->GetFormID())` on return. It logged no correction and lost the dock. That result does not isolate which change mattered.
+The failed trial `20261230-193745-188` both removed `LeaveOrbit` and tried `RE::BSGalaxy::GetSystemFormID(partner->GetFormID())` on return. It logged no correction and lost the dock. That result does not isolate which change mattered.
 
-Repeat `-Docked -Film` on the Silent Runner and The Eye. Keep the same ESM, direct boarding controls, ship loader, placement, `LeaveOrbit`, camera setup and intentional undock. The candidate at `66f98d0` calls `BGSPlanet::GetCurrentBodyFormID()` and then `BSGalaxy::GetSystemFormID(body)` immediately before each native entry. It checks that the result names a star. This lookup sequence exists in the installed game, but its result at a docked endpoint needs live proof.
+The controlled baseline `20261230-203730-782` at `e27a46f` retained the orbit. The observer calls `BGSPlanet::GetCurrentBodyFormID()` and then `BSGalaxy::GetSystemFormID(body)` immediately before each native entry. It checks that the result names a star. Both lookups resolved Alpha Centauri, and the ship return corrected Narion. The fixture still used fixed partner, interior and exterior IDs.
+
+Run `20261230-205950-719` tested `d9862a1` with scorer `e17d0cf`. Only the route setup selects The Eye. The observer requires a single pair of reciprocal stock doors connecting the home ship's interior to one owned by its current partner. Each unoccupied vessel's exterior parent comes from observing the opposite endpoint during stock boarding. The occupied vessel uses GalaxyCell. In the chamber the galaxy stays attached even though `space=false`. Compare both `mounted=` lines with the direct boarding controls before interpreting the walk.
+
+Both runs passed four native transfers, kept both models and the dock and original links for 91/91 observations, and released the pair and links on request. The maximum deck error went from 0 to 1.8 mm after reboarding, within the 10 mm limit. No blank frames were detected in 774 and 756 frames respectively. All four changes still failed exposure continuity in both runs. This proves the live checks only for this pair.
+
+The docked clips run from the walk into the open doorway until the far door opens. Preserve the recorder exit check. The first live-pair attempt `20261230-205126-020` stopped on an intermittent `OSFTestInput.exe` crash after writing the outbound clip. Windows reported `GraphicsCapture.dll_unloaded`. The identical repeat finished both clips.
+
+## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
 
@@ -35,4 +43,4 @@ Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongs
 3. Require `dock.system.status=corrected` for proof. A correct native return is `unexercised`. Missing observations, a rejected lookup or guard, and inconsistent evidence are reported separately. An early stop on the 35 cm positioning check says nothing about a later correction.
 4. Check all four transfers, deck height, both exterior poses and models, the dock and both original links through the five-second hold. Inspect the two corridors and settled view, then verify that only the requested undock clears the partner and both links. Report exposure, blank frames and capture gaps separately even if the system test passes.
 
-If this works, replace The Eye's fixed partner, interior and orbit checks with the live pair and stock parents in a separate trial on the same route. Then vary the station and system. Keep changes to lighting and port geometry in later runs.
+For a separate compatibility trial, vary the destination while holding the ship, camera, geometry, orbit retention and system selection code fixed. Keep lighting changes separate.
