@@ -18,6 +18,7 @@ OUTPUT = ROOT / "build" / "airlock-proof" / "OSFTransitionRoom.esm"
 VERSION = 581
 LOCAL = 0x01000000  # Starfield.esm is the only master
 ROOM = 0x802
+DOOR_SCENERY = LOCAL | 0x803
 DOORS = (0x0025ECD5, 0x00245B8E)  # GenIntRmSmWallMid_DoorA00 and DoorA01
 # A close callback can run on a chamber door before the player has changed
 # cells. Keep the raw player coordinates outside the other cells' door boxes.
@@ -26,11 +27,30 @@ BOUND = 0x0009C014  # TransitionCellBound
 DECK = 0x0003A278  # BKit_Floor04x04_01 starts at its southwest corner
 WALL = 0x00052D3B  # GenIntParSmWallA_MidFull01, 4 m along local X
 FRAME = 0x00052D3A  # GenIntParSmWallA_MidFull_ExSm01
-LIGHTS = (0x00108323, 0x000027BB, 0x00108321)  # warm, cool, neutral
+# Warm at A, neutral in the lock and cool at B. Give the closed door the
+# same light from either side regardless of which room currently owns it.
+LIGHTS = (0x00079324, 0x003250F9, 0x000E6F6F)
+SILL = -0.06  # recess the raised threshold under the continuous deck
 
 
 def group(label: int, kind: int, body: bytes) -> bytes:
     return struct.pack("<4sIIIII", b"GRUP", 24 + len(body), label, kind, 0, 0) + body
+
+
+def closed_door() -> bytes:
+    # Both door bases use this mesh. The far end of an endpoint's copy of the
+    # chamber needs a closed leaf without an activation prompt or a third exit.
+    model = rb"Architecture\Generic\Animated\Doors\GenIntRmSmWallMid_DoorA00\GenIntRmSmWallMid_DoorA00.nif"
+    return pack_record(b"STAT", DOOR_SCENERY, VERSION, [
+        (b"EDID", b"OSFTransitionClosedDoor\0"),
+        (b"OBND", struct.pack("<6f", -.08, -1.08, -.08, .08, 1.08, 2.68)),
+        (b"ODTY", bytes(4)),
+        (b"BFCB", b"BGSKeywordForm_Component\0"),
+        (b"BFCE", b""),
+        (b"MODL", model + b"\0"),
+        (b"FLLD", struct.pack("<I", 1)),
+        (b"DNAM", struct.pack("<2f", 1, 1)),
+    ])
 
 
 def cell(number: int) -> bytes:
@@ -47,43 +67,56 @@ def cell(number: int) -> bytes:
         (b"LTMP", bytes(4)),
         (b"XCLW", struct.pack("<I", 0x7F7FFFFF)),
         (b"XILS", struct.pack("<f", 1)),
-        (b"XCIM", struct.pack("<I", 0x001C6C37)),  # LGT_NoLut
+        (b"XCIM", struct.pack("<I", 0x0003D205)),  # LGT_LUT_Int_Gen_v05_curve
+        (b"XEMP", b"Data\\Textures\\cubemaps\\blackcube.dds\0"),
     ])
     persistent, temporary = [], []
 
     def place(base, x, y, z=0, yaw=0, *, ref=None, extra=()):
-        local = ref if ref is not None else 0x830 + number * 0x10 + len(temporary)
+        local = ref if ref is not None else 0x830 + number * 0x40 + len(temporary)
         position = struct.pack("<6f", x + ORIGINS[number], y, z, 0, 0, yaw)
         items = [(b"NAME", struct.pack("<I", base)), *extra, (b"DATA", position)]
         records = persistent if ref is not None else temporary
         records.append(pack_record(b"REFR", LOCAL | local, VERSION, items, flags=0x400 if ref is not None else 0))
 
-    # Walk along +Y from A and -Y from B. The chamber is centered at the origin.
-    center = (-2, 2, 0)[number]
-    place(DECK, -2, center - 2)
-    place(DECK, -2, center - 2, 4.6)
-    place(WALL, -2, center - 2, yaw=-math.pi / 2)
-    place(WALL, 2, center + 2, yaw=math.pi / 2)
-    place(LIGHTS[number], 0, center, 2.8)
+    def shell(y):
+        # The deck spans four metres from its SW corner. Its underside also
+        # forms the ceiling. Each active cell supplies its own walkable floor.
+        place(DECK, -2, y - 2)
+        place(DECK, -2, y - 2, 4.6 + SILL)
+        place(WALL, -2, y - 2, SILL, yaw=-math.pi / 2)
+        place(WALL, 2, y + 2, SILL, yaw=math.pi / 2)
+
+    # Walk along +Y from A and -Y from B. Both the projection and the
+    # destination arrival pose use this exact translation of the room.
+    middle = (2, -2, 0)[number]
+    shell(middle)
+    for offset, light in zip((-4, 0, 4), LIGHTS):
+        place(light, 0, middle + offset, 2.8)
+    for side, base in enumerate(DOORS):
+        direction = 1 if side == 0 else -1
+        y = middle - 2 * direction
+        place(FRAME, -2, y, SILL)
+        if local_id == ROOM:
+            place(base, 0, y, SILL, yaw=direction * math.pi / 2, ref=0x812 + side)
+        elif side != number:
+            place(DOOR_SCENERY, 0, y, SILL, yaw=direction * math.pi / 2)
+
     if local_id == ROOM:
         # XPRM stores half-extents. The loader doubles them before constructing the box.
         box = struct.pack("<7fI", 1.7, 1.7, 3, 0.8, 0.3, 0.2, 0.3, 1)
         place(BOUND, 0, 0, ref=0x822, extra=[(b"XPRM", box)])
-        for side, base in enumerate(DOORS):
-            direction = 1 if side == 0 else -1
-            place(base, 0, -2 * direction, yaw=direction * math.pi / 2, ref=0x812 + side)
-            place(FRAME, -2, -2 * direction)
     else:
+        center = -middle
+        shell(center)
         direction = 1 if number == 0 else -1
         # XTEL destination, arrival pose facing away from door, ordinary flags, transition CELL.
         teleport = struct.pack("<I6fII", LOCAL | (0x811 - number), ORIGINS[1 - number], -center, 0.1,
                                0, 0, number * math.pi, 0, LOCAL | ROOM)
-        place(DOORS[number], 0, 0, yaw=direction * math.pi / 2, ref=0x810 + number, extra=[(b"XTEL", teleport)])
+        place(DOORS[number], 0, 0, SILL, yaw=direction * math.pi / 2, ref=0x810 + number, extra=[(b"XTEL", teleport)])
         place(0x32, 0, center, 0.1, number * math.pi, ref=0x820 + number)  # COCMarkerHeading
-        place(WALL, -2, 2 * center)
+        place(WALL, -2, 2 * center, SILL)
         place((0x0012B4A8, 0x001E4FD7)[number], -1.1 * direction, center * 1.5)  # wood / Crimson Fleet
-        # A missing projected floor should produce a measurable drop, never a fall into the void.
-        place(DECK, -2, -center - 2, -0.60)
 
     children = group(cell_id, 8, b"".join(persistent)) + group(cell_id, 9, b"".join(temporary))
     # The three consecutive local IDs have distinct interior blocks.
@@ -107,7 +140,7 @@ def records(data: bytes, start=0, end=None):
 
 
 def build() -> bytes:
-    groups = pack_group(b"CELL", [cell(n) for n in range(3)])
+    groups = pack_group(b"STAT", [closed_door()]) + pack_group(b"CELL", [cell(n) for n in range(3)])
     rows = list(records(groups))
     entries = {form & 0xFFFFFF: values for _, form, values in rows if form is not None}
     if len(entries) != sum(form is not None for _, form, _ in rows):
