@@ -226,7 +226,7 @@ In the first experiment the projected space looked empty until the door closed a
 
 Matching the geometry alone left two black frames at each filmed cell change. The private SFSE helper now applies the game's request to skip the loading screen as soon as the door queues the move. It waits for `PositionPlayer` to return before re-enabling deferred Havok additions. Starfield still chooses the destination and places the player.
 
-Two fresh starts on 1.16.244 passed four round trips, two on foot. All 16 transfers returned at deck height. The largest observed height change was 1.4 mm. One on-foot round trip was filmed, with no blank frames in 1,876 captured. This covers a solo player in fixed interiors. Companions can still freeze travel, and the test does not establish that a docked ship will stay loaded. See `world.seamless_transitions_core` in OSF RE for the captures, companion lock and close callback.
+Three fresh starts on 1.16.244 passed six round trips, three on foot. All 24 transfers returned at deck height. The largest observed height change was 1.4 mm. Two on-foot round trips were filmed, with no blank frames in 3,989 captured. This covers a solo player in fixed interiors. Companions can still freeze travel, and the test does not establish that a docked ship will stay loaded. See `world.seamless_transitions_core` in OSF RE for the captures, companion lock and close callback.
 
 `-Film` uses the sibling OSF Seamless recorder and the harness's `OSFTestInput.exe`. Allow about 2 GB for both clips. The offline scorer uses NumPy, Pillow and the sibling `flight.py`. Omit `-Film` to check travel and height alone. The scorer requires both videos for a pass.
 
