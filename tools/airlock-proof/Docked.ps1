@@ -110,25 +110,30 @@ function Measure-DenDeck([string]$Phase) {
         $null = Wait-Observed "Settled $Phase deck at Y=$y" { Get-GameState } {
             param($s)
             $p = $s.position
+            # The controller can slide on landing. Reject the wrong area here,
+            # then pair settled world positions rather than commanded positions.
             if (!$s.loaded -or $s.snapshotStale -or $s.cellFormId -ne $cell -or $s.pauseRequestCount -or
-                [Math]::Abs($p.x-$x) -gt .002 -or [Math]::Abs($p.y-$y) -gt .002 -or $p.z -ge $z+.19) {
+                [Math]::Abs($p.x-$x) -gt .10 -or [Math]::Abs($p.y-$y) -gt .25 -or $p.z -ge $z+.19) {
                 $samples.Clear()
                 return $false
             }
             if ($samples.Count -and $s.tickCount -le $samples[-1].tick) { return $false }
             $sample = @{tick=$s.tickCount; time=$s.snapshotAtUtcMs; x=$p.x; y=$p.y; z=$p.z}
             $samples.Add($sample)
-            $range = $samples.z | Measure-Object -Minimum -Maximum
-            if ($range.Maximum - $range.Minimum -gt .001) {
-                $samples.Clear()
-                $samples.Add($sample)
+            foreach ($axis in 'x','y','z') {
+                $range = $samples.$axis | Measure-Object -Minimum -Maximum
+                if ($range.Maximum - $range.Minimum -gt .001) {
+                    $samples.Clear()
+                    $samples.Add($sample)
+                    break
+                }
             }
             $samples.Count -ge 3 -and $sample.time - $samples[0].time -ge 500
         } 6
-        $mean = ($samples.z | Measure-Object -Average).Average
-        $mm = [Math]::Round(($mean-$z)*1000,3)
-        $Run.deckProfile[$Phase] += @{y=$y; heightMm=$mm; samples=$samples.ToArray()}
-        Write-Host "$Phase Y=$y height=$mm mm"
+        $at = $samples[-1]
+        $mm = [Math]::Round(($at.z-$z)*1000,3)
+        $Run.deckProfile[$Phase] += @{targetY=$y; x=$at.x; y=$at.y; heightMm=$mm; samples=$samples.ToArray()}
+        Write-Host "$Phase target=$y Y=$([Math]::Round($at.y,5)) height=$mm mm"
     }
     Test-DockState 'B' -After (Read-DockLine 'home=').tick
 }
@@ -178,6 +183,16 @@ function Invoke-DockedRoom {
     if ($DeckProfile) {
         # Repeat the original boarding route. Keep the drops out of the native walk.
         Measure-StockDock -Mounted
+        $profile = $Run.deckProfile
+        $profile.pairs = @(for ($i=0; $i -lt $profile.stock.Count; $i++) {
+            $a = $profile.stock[$i]
+            $b = $profile.mounted[$i]
+            $separation = 1000*[Math]::Sqrt([Math]::Pow($a.x-$b.x,2) + [Math]::Pow($a.y-$b.y,2))
+            $delta = if ($separation -le 2) { [Math]::Round($b.heightMm-$a.heightMm,3) }
+            @{targetY=$a.targetY; separationMm=$separation; deltaMm=$delta}
+        })
+        $matched = @($profile.pairs | Where-Object { $null -ne $_.deltaMm }).Count
+        Assert-Test ($matched -eq $profile.stock.Count) "Matched $matched of $($profile.stock.Count) settled positions within 2 mm" $profile.pairs
         return
     }
     Test-RoomWalk 'A' 'B' 1
