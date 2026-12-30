@@ -277,7 +277,7 @@ function Test-RoomFilm([string]$Clip,[string]$From) {
     Assert-Test ($recording.completed -and $video.frames -gt 0 -and (Get-Item "$Clip\video.bgra").Length -eq $expected) "Captured walk from $From" $video
 }
 
-function Test-RoomFloor {
+function Measure-RoomFloor {
     # Include transfer frames and excursions between screenshots, including the
     # first sample in the destination before the door finishes opening.
     $observations = Get-Content -LiteralPath $observerLog
@@ -298,6 +298,10 @@ function Test-RoomFloor {
     }
     $range = $heights | Measure-Object -Minimum -Maximum
     $Run.floorRange = @{ min=$range.Minimum; max=$range.Maximum }
+    $range
+}
+
+function Test-RoomFloor($range) {
     Assert-Test ($range.Count -gt 8 -and $range.Minimum -gt -.01 -and $range.Maximum -lt .01) 'Height stayed within 1 cm of the deck during travel' $Run.floorRange
 }
 
@@ -350,7 +354,7 @@ try {
         Invoke-RoomWalk 'A' -1 'back in A'
         Test-RoomWalk 'A' 'B' 1
         Test-RoomWalk 'B' 'A' -1
-        Test-RoomFloor
+        Test-RoomFloor (Measure-RoomFloor)
     }
     $outcome = 'passed'
     $message = if ($Docked) { 'Dock scenario complete. Check the evidence separately.' } else { 'Two native round trips completed, including one on foot. Review the screenshots separately.' }
