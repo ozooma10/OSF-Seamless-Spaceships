@@ -2,27 +2,27 @@
 #include "Orbit.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <format>
 #include <numbers>
 #include <string>
+#include <vector>
 
 // Only used by the disposable docked fixture. Resolve both ends through the
 // current home ship, never through a recorded FF reference or a fixed port.
 namespace Dock
 {
     namespace Engine = OSF::Seamless::Engine;
-    constexpr RE::TESFormID kEye = 0x12894;
-    constexpr RE::TESFormID kHall = 0x1285B;
-    constexpr RE::TESFormID kOrbit = 0x1285A;
 
     inline bool g_enabled{};
-    inline std::atomic<RE::TESFormID> g_shipCell{};
 
     struct End
     {
+        RE::TESFormID vessel{};
         RE::TESFormID port{};
         RE::TESFormID cell{};
+        RE::TESFormID exterior{};
         RE::NiPoint3 origin{};
         float yaw{};
 
@@ -40,19 +40,66 @@ namespace Dock
         }
     };
 
+    // The survey owns these IDs until Mount publishes the completed pair.
+    // They stay immutable for the rest of the single-run fixture.
     inline std::array<End, 2> g_ends{};
+    inline RE::TESFormID g_galaxy{};
+    inline std::atomic<bool> g_mounted{};
+
+    inline bool MatchesPair(const RE::TESObjectREFR* home, const RE::TESObjectREFR* partner)
+    {
+        return home && partner && home->GetFormID() == g_ends[0].vessel && partner->GetFormID() == g_ends[1].vessel &&
+               !home->IsDisabled() && !home->IsDeleted() && !partner->IsDisabled() && !partner->IsDeleted();
+    }
+
+    inline bool OrbitAttached(const Orbit::State& orbit)
+    {
+        return orbit.attached && orbit.galaxy == g_galaxy;
+    }
+
+    inline RE::NiPointer<RE::TESObjectREFR> LinkedDoor(RE::TESObjectREFR* door)
+    {
+        const auto* extra = door && door->extraDataList ? door->extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
+        return extra && extra->teleportData ? extra->teleportData->linkedDoor.get() : nullptr;
+    }
+
+    inline bool IsDoor(const RE::TESObjectREFR* ref)
+    {
+        if (!ref || !ref->parentCell || ref->IsDisabled() || ref->IsDeleted()) {
+            return false;
+        }
+        const auto base = ref->GetBaseObject();
+        return base && base->Is(RE::FormType::kDOOR);
+    }
+
+    inline bool PortsMatch()
+    {
+        for (std::size_t i = 0; i < g_ends.size(); ++i) {
+            const auto& end = g_ends[i];
+            auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(end.port);
+            if (!IsDoor(door) || door->parentCell->GetFormID() != end.cell) {
+                return false;
+            }
+            const auto owner = Engine::GetShipOfCell(door->parentCell);
+            const auto linked = LinkedDoor(door);
+            if (!owner || owner->GetFormID() != end.vessel || !linked || linked->GetFormID() != g_ends[1 - i].port) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     inline bool IsEndpoint(RE::TESFormID cell, RE::TESFormID room)
     {
-        if (const auto ship = g_shipCell.load()) {
-            return cell == ship || cell == kHall;
+        if (g_mounted.load()) {
+            return cell == g_ends[0].cell || cell == g_ends[1].cell;
         }
         return room && (cell == room - 2 || cell == room - 1);
     }
 
     inline RE::NiPoint3 Local(RE::TESFormID cell, const RE::NiPoint3& pos)
     {
-        if (!g_shipCell.load()) {
+        if (!g_mounted.load()) {
             return pos;
         }
         for (const auto& end : g_ends) {
@@ -93,8 +140,8 @@ namespace Dock
                 return false;
             }
         }
-        REX::INFO("[Dock] mounted={:08X} x={:.4f} y={:.4f} z={:.4f} yaw={:.6f}", end.cell,
-            end.origin.x, end.origin.y, end.origin.z, end.yaw);
+        REX::INFO("[Dock] mounted={:08X} x={:.4f} y={:.4f} z={:.4f} yaw={:.6f} vessel={:08X} exterior={:08X}",
+            end.cell, end.origin.x, end.origin.y, end.origin.z, end.yaw, end.vessel, end.exterior);
         return true;
     }
 
@@ -103,9 +150,11 @@ namespace Dock
         const auto home = Engine::GetPlayerHomeShipSafe(&player);
         const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
         const auto orbit = Orbit::Observe();
-        if (!partner || partner->GetFormID() != kEye || !home->IsInSpace(true) || home->IsSpaceshipLanded() ||
-            !orbit.attached || !orbit.space || !g_ends[0].cell || g_ends[0].cell != player.parentCell->GetFormID() ||
-            Engine::GetShipOfCell(player.parentCell) != home) {
+        if (!MatchesPair(home.get(), partner) || !home->IsInSpace(true) || home->IsSpaceshipLanded() ||
+            !OrbitAttached(orbit) || !orbit.space || !g_ends[0].exterior || !g_ends[1].exterior ||
+            !home->parentCell || home->parentCell->GetFormID() != g_galaxy ||
+            !partner->parentCell || partner->parentCell->GetFormID() != g_ends[1].exterior ||
+            g_ends[0].cell != player.parentCell->GetFormID() || !PortsMatch()) {
             REX::ERROR("[Dock] Cannot verify dock");
             return;
         }
@@ -117,33 +166,87 @@ namespace Dock
         }
         g_ends[0].origin.z = player.GetPositionZ();
         if (Place(g_ends[1], index, 1) && Place(g_ends[0], index, 0)) {
-            g_shipCell = g_ends[0].cell;
+            g_mounted = true;
         }
     }
 
     // Preload via the ship's own loader while the player is still approaching.
     // A generic preload can produce a loaded cell with no ship modules.
-    inline void PrepareDestination(bool fromShip)
+    [[nodiscard]] inline bool PrepareDestination(bool fromShip)
     {
-        const auto ship = g_shipCell.load();
+        const auto& origin = g_ends[fromShip ? 0 : 1];
+        const auto& destination = g_ends[fromShip ? 1 : 0];
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !player->parentCell || player->parentCell->GetFormID() != (fromShip ? ship : kHall)) {
-            return;
+        if (!player || !player->parentCell || player->parentCell->GetFormID() != origin.cell) {
+            return false;
         }
         const auto home = Engine::GetPlayerHomeShipSafe(player);
         auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
-        auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(fromShip ? kHall : ship);
+        auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(destination.cell);
         auto* target = fromShip ? partner : home.get();
-        if (!cell || !partner || partner->GetFormID() != kEye || Engine::GetShipOfCell(cell).get() != target ||
-            !home->IsInSpace(true) || partner->IsDisabled() || partner->IsDeleted()) {
+        if (!cell || !MatchesPair(home.get(), partner) || !home->IsInSpace(true) ||
+            !OrbitAttached(Orbit::Observe()) || !PortsMatch() || Engine::GetShipOfCell(cell).get() != target) {
             REX::ERROR("[Dock] Destination is no longer docked");
-            return;
+            return false;
         }
         if (!Engine::CellHasMountedSubScene(cell) && !Engine::AttachSpaceshipInteriorCell(target)) {
             REX::ERROR("[Dock] Cannot prepare {:08X}", cell->GetFormID());
-            return;
+            return false;
         }
         REX::INFO("[Dock] Prepared {:08X}", cell->GetFormID());
+        return true;
+    }
+
+    // Discover one reciprocal boarding path into the current partner's interior.
+    // Multiple matches would make the choice of passage ambiguous.
+    inline void FindPorts(RE::TESObjectCELL& cell, const RE::TESObjectREFR& home,
+        const RE::TESObjectREFR& partner, RE::TESFormID galaxy)
+    {
+        // Resolve links and cell ownership outside the source cell's read lock.
+        std::vector<RE::NiPointer<RE::TESObjectREFR>> doors;
+        cell.ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+            if (IsDoor(ref.get()) && ref->parentCell == &cell) {
+                doors.push_back(ref);
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        RE::TESObjectREFR* source = nullptr;
+        RE::NiPointer<RE::TESObjectREFR> destination;
+        for (const auto& ref : doors) {
+            const auto linked = LinkedDoor(ref.get());
+            if (!IsDoor(linked.get()) || linked->parentCell == &cell || !linked->parentCell->IsInterior() ||
+                LinkedDoor(linked.get()) != ref || Engine::GetShipOfCell(linked->parentCell).get() != &partner) {
+                continue;
+            }
+            if (source) {
+                REX::ERROR("[Dock] Ambiguous boarding doors to {:08X}", partner.GetFormID());
+                return;
+            }
+            source = ref.get();
+            destination = linked;
+        }
+        if (!source) {
+            return;
+        }
+        g_galaxy = galaxy;
+        for (auto* door : { source, destination.get() }) {
+            const auto pos = door->GetPosition();
+            const auto rot = door->GetAngle();
+            const bool ship = door == source;
+            const auto direction = ship ? 1.f : -1.f;
+            auto& end = g_ends[ship ? 0 : 1];
+            end.vessel = (ship ? home : partner).GetFormID();
+            end.port = door->GetFormID();
+            end.cell = door->parentCell->GetFormID();
+            end.yaw = std::remainder(rot.z + direction * std::numbers::pi_v<float> * .5f, 2.f * std::numbers::pi_v<float>);
+            // Build back into the accessible passage. Leave the stock docking
+            // hardware and the station's integral wall collision untouched.
+            constexpr float kSetback = 4.6f;
+            end.origin = { pos.x - kSetback * std::cos(rot.z), pos.y + kSetback * std::sin(rot.z), pos.z };
+            REX::INFO("[Dock] port={:08X} ref={:08X} base={:08X} x={:.4f} y={:.4f} z={:.4f} yaw={:.6f} pitch={} roll={} vessel={:08X} peer={:08X}",
+                end.cell, end.port, door->GetBaseObject()->GetFormID(), pos.x, pos.y, pos.z, rot.z, rot.x, rot.y,
+                end.vessel, (ship ? destination.get() : source)->parentCell->GetFormID());
+        }
     }
 
     inline void Survey(RE::PlayerCharacter& player)
@@ -159,11 +262,12 @@ namespace Dock
             return;
         }
         const bool docked = home->IsSpaceshipDocked();
-        const auto* partner = Engine::GetDockedPartnerShipRef(home.get());
+        auto* partner = Engine::GetDockedPartnerShipRef(home.get());
         auto* cell = player.parentCell;
         const auto owner = cell->IsInterior() ? Engine::GetShipOfCell(cell) : nullptr;
         const auto orbit = Orbit::Observe();
-        auto* station = RE::TESForm::LookupByID<RE::TESObjectREFR>(kEye);
+        // Keep observing the original exterior and both doors after undocking.
+        auto* station = g_ends[1].vessel ? RE::TESForm::LookupByID<RE::TESObjectREFR>(g_ends[1].vessel) : partner;
         const auto placement = [](const RE::TESObjectREFR* ref) {
             if (!ref) {
                 return std::string("missing");
@@ -174,12 +278,8 @@ namespace Dock
         };
         const auto port = [](const End& end) -> RE::TESFormID {
             auto* door = end.port ? RE::TESForm::LookupByID<RE::TESObjectREFR>(end.port) : nullptr;
-            const auto* extra = door && door->extraDataList ? door->extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
-            if (extra && extra->teleportData) {
-                const auto linked = extra->teleportData->linkedDoor.get();
-                return linked ? linked->GetFormID() : 0;
-            }
-            return 0;
+            const auto linked = LinkedDoor(door);
+            return linked ? linked->GetFormID() : 0;
         };
         REX::INFO("[Dock] home={:08X} cell={:08X} owner={:08X} partner={:08X} inSpace={} docked={} landed={} home3D={} "
                   "galaxy={:08X} space={} attached={} parent={:08X} stationParent={:08X} linkA={:08X} linkB={:08X} tick={} "
@@ -190,46 +290,26 @@ namespace Dock
             station && station->parentCell ? station->parentCell->GetFormID() : 0,
             port(g_ends[0]), port(g_ends[1]), now, station && station->Get3D(false) != nullptr,
             placement(home.get()), placement(station));
-        if (!docked || !partner || partner->GetFormID() != kEye || !owner || owner.get() != home.get() ||
-            !cell->IsAttached() || g_ends[0].cell) {
+        if (g_mounted.load() || !docked || !partner || partner == home.get() || partner->IsDisabled() || partner->IsDeleted() ||
+            !owner || !cell->IsAttached() || !orbit.attached || !orbit.space || !orbit.galaxy) {
             return;
         }
-        RE::NiPointer<RE::TESObjectREFR> source;
-        RE::NiPointer<RE::TESObjectREFR> destination;
-        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
-            using enum RE::BSContainer::ForEachResult;
-            if (ref && !ref->IsDisabled() && !ref->IsDeleted()) {
-                const auto base = ref->GetBaseObject();
-                Engine::DoorInfo info{};
-                if (base && base->Is(RE::FormType::kDOOR) && Engine::InspectDoor(ref.get(), info) &&
-                    info.destCellFormId == kHall) {
-                    source = ref;
-                    destination = Engine::ResolveLinkedDoor(info.linkedDoorHandle);
-                    return kStop;
-                }
-            }
-            return kContinue;
-        });
-        if (!source || !destination || !destination->parentCell || destination->parentCell->GetFormID() != kHall ||
-            Engine::GetShipOfCell(destination->parentCell).get() != partner) {
+        if (!g_ends[0].cell && owner == home) {
+            FindPorts(*cell, *home, *partner, orbit.galaxy);
+        }
+        if (!MatchesPair(home.get(), partner) || orbit.galaxy != g_galaxy ||
+            !owner->parentCell || owner->parentCell->GetFormID() != g_galaxy) {
             return;
         }
-        for (auto* door : { source.get(), destination.get() }) {
-            const auto pos = door->GetPosition();
-            const auto rot = door->GetAngle();
-            const bool ship = door == source.get();
-            const auto direction = ship ? 1.f : -1.f;
-            auto& end = g_ends[ship ? 0 : 1];
-            end.port = door->GetFormID();
-            end.cell = door->parentCell->GetFormID();
-            end.yaw = std::remainder(rot.z + direction * std::numbers::pi_v<float> * .5f, 2.f * std::numbers::pi_v<float>);
-            // Build back into the accessible passage. Leave the stock docking
-            // hardware and the station's integral wall collision untouched.
-            constexpr float kSetback = 4.6f;
-            end.origin = { pos.x - kSetback * std::cos(rot.z), pos.y + kSetback * std::sin(rot.z), pos.z };
-            REX::INFO("[Dock] port={:08X} ref={:08X} base={:08X} x={:.4f} y={:.4f} z={:.4f} yaw={:.6f} pitch={} roll={}",
-                door->parentCell->GetFormID(), door->GetFormID(), door->GetBaseObject()->GetFormID(),
-                pos.x, pos.y, pos.z, rot.z, rot.x, rot.y);
+        // Stock boarding puts the occupied vessel in GalaxyCell. Learn each
+        // vessel's exterior parent from the opposite endpoint before mounting.
+        const bool aboard = owner == home;
+        const auto& occupied = g_ends[aboard ? 0 : 1];
+        auto& other = g_ends[aboard ? 1 : 0];
+        const auto* exterior = (aboard ? partner : home.get())->parentCell;
+        if (!other.exterior && occupied.vessel == owner->GetFormID() && occupied.cell == cell->GetFormID() &&
+            exterior && exterior->GetFormID() != g_galaxy && PortsMatch()) {
+            other.exterior = exterior->GetFormID();
         }
     }
 }

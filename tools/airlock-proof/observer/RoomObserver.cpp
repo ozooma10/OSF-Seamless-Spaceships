@@ -46,9 +46,12 @@ namespace
             status = "world-reset";
         } else if (!partner || partner->IsDisabled() || partner->IsDeleted()) {
             status = "no-partner";
-        } else if (!Orbit::Observe().attached) {
+        } else if (!Dock::MatchesPair(home.get(), partner) || !Dock::PortsMatch()) {
+            status = "pair-changed";
+        } else if (!Dock::OrbitAttached(Orbit::Observe())) {
             status = "orbit-detached";
-        } else if (Engine::GetShipOfCell(player.parentCell).get() != (from == Dock::g_shipCell.load() ? home.get() : partner)) {
+        } else if ((from != Dock::g_ends[0].cell && from != Dock::g_ends[1].cell) ||
+                   Engine::GetShipOfCell(player.parentCell).get() != (from == Dock::g_ends[0].cell ? home.get() : partner)) {
             status = "owner-mismatch";
         } else {
             body = RE::BGSPlanet::GetCurrentBodyFormID().value_or(0);
@@ -69,7 +72,7 @@ namespace
     }
 
     // A chamber has no vessel. The normal fallback at 102642+D14 can then
-    // place The Eye billions of metres from its docked ship. Keep the frame
+    // place the partner billions of metres from its docked ship. Keep the frame
     // of the docked pair, but let the game choose and move to its cell.
     struct DockPlacement
     {
@@ -77,11 +80,15 @@ namespace
             RE::NiPoint3* position, RE::NiMatrix3* orientation, bool useParent)
         {
             Original(source, parent, position, orientation, useParent);
-            const auto ship = Dock::g_shipCell.load();
+            if (!Dock::g_mounted.load() || !g_positioning.load() || useParent || !source || !position ||
+                !orientation || !parent || !*parent) {
+                return;
+            }
             const auto origin = g_fixtureCell.load();
-            if (!ship || !g_positioning.load() || useParent || !source || !position || !orientation ||
-                !parent || !*parent || (*parent)->GetFormID() != Dock::kOrbit ||
-                (origin != ship && origin != Dock::kHall)) {
+            const bool fromShip = origin == Dock::g_ends[0].cell;
+            const auto& departing = Dock::g_ends[fromShip ? 0 : 1];
+            if (origin != departing.cell || (*parent)->GetFormID() != departing.exterior ||
+                !Dock::OrbitAttached(Orbit::Observe())) {
                 return;
             }
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -90,7 +97,7 @@ namespace
             }
             const auto home = Engine::GetPlayerHomeShipSafe(player);
             const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
-            if (!partner || partner->GetFormID() != Dock::kEye || source != (origin == ship ? home.get() : partner)) {
+            if (!Dock::MatchesPair(home.get(), partner) || source != (fromShip ? home.get() : partner)) {
                 return;
             }
             // The angle extractor following this call reads the transposed
@@ -98,7 +105,7 @@ namespace
             *position = source->GetPosition();
             RE::NiQuaternion::EulerZXY(source->GetAngle()).ToMatrix(*orientation);
             *orientation = orientation->Transpose();
-            g_boarding = (origin == ship ? partner : home.get())->GetFormID();
+            g_boarding = (fromShip ? partner : home.get())->GetFormID();
             REX::INFO("[Dock] Preserved placement of {:08X} entering the chamber", source->GetFormID());
         }
 
@@ -134,7 +141,7 @@ namespace
         if (Engine::IsWorldGoingAway()) {
             return "world-reset";
         }
-        if (!Orbit::Observe().attached) {
+        if (!Dock::OrbitAttached(Orbit::Observe())) {
             return "orbit-detached";
         }
         const auto home = Engine::GetPlayerHomeShipSafe(RE::PlayerCharacter::GetSingleton());
@@ -145,7 +152,7 @@ namespace
         if (!partner || partner->GetFormID() != entry.partner || partner->IsDisabled() || partner->IsDeleted()) {
             return "partner-changed";
         }
-        if (!home->parentCell || home->parentCell->GetFormID() != Dock::kOrbit) {
+        if (!home->parentCell || home->parentCell->GetFormID() != Dock::g_ends[0].exterior) {
             return "parent-changed";
         }
         if (system == entry.system) {
@@ -162,7 +169,7 @@ namespace
     {
         static void Modified(RE::TESFormID system, RE::TESFormID vessel)
         {
-            if (Dock::g_shipCell.load() && g_positioning.load() && g_fixtureCell.load() == g_roomId.load()) {
+            if (Dock::g_mounted.load() && g_positioning.load() && g_fixtureCell.load() == g_roomId.load()) {
                 const auto requested = system;
                 std::string_view status = "observed";
                 if constexpr (Offset == 0x35E) {
@@ -244,7 +251,7 @@ namespace
             g_positioning = true;
             if (cell != g_roomId.load()) {
                 EndCrossing();
-                if (Dock::g_shipCell.load()) {
+                if (Dock::g_mounted.load()) {
                     g_dockSystem.store(CaptureSystem(*player, cell));
                 }
             }
@@ -317,7 +324,7 @@ namespace
                 const auto base = ref->GetBaseObject();
                 // 61381 selects even the fixed HopeTech tunnel mesh. Leave only
                 // our named lining in place. Other candidates still fail.
-                if (cell == room && Dock::g_shipCell.load() && ref->GetFormID() == room + 0x21 &&
+                if (cell == room && Dock::g_mounted.load() && ref->GetFormID() == room + 0x21 &&
                     base && base->Is(RE::FormType::kSTAT) && base->GetFormID() == 0x1E0501) {
                     REX::INFO("[Room] Held chamber lining ref={:08X}", ref->GetFormID());
                     return false;
@@ -445,9 +452,9 @@ namespace
 
         void Update(const State& state, RE::TESFormID index, float y, ULONGLONG now)
         {
-            const auto ship = Dock::g_shipCell.load();
-            const bool a = state.cell == (ship ? ship : index + 0x800);
-            const bool b = state.cell == (ship ? Dock::kHall : index + 0x801);
+            const bool mounted = Dock::g_mounted.load();
+            const bool a = state.cell == (mounted ? Dock::g_ends[0].cell : index + 0x800);
+            const bool b = state.cell == (mounted ? Dock::g_ends[1].cell : index + 0x801);
             const auto& door = state.doors[b ? 1 : 0];
             const bool allowed = (a || b) && door.state == DoorOpenState::kOpen && !state.loading && !state.fader;
             if (m_cell) {
@@ -457,12 +464,12 @@ namespace
                     REX::INFO("[Room] Walk end y={:.3f} timeout={}", y, now >= m_deadline);
                 }
             } else if (allowed && ::WaitForSingleObject(m_trigger.get(), 0) == WAIT_OBJECT_0 && std::abs(y) > 0.6f) {
-                m_cell = state.cell;
                 m_heading = y < 0 ? 1.f : -1.f;
                 const bool goingIn = a == (m_heading > 0);
-                if (ship && goingIn) {
-                    Dock::PrepareDestination(a);
+                if (mounted && goingIn && !Dock::PrepareDestination(a)) {
+                    return;
                 }
+                m_cell = state.cell;
                 m_distance = goingIn ? 1.15f : 1.55f;
                 m_deadline = now + 5000;
                 Engine::SetPlayerAutoMove(true);
@@ -534,7 +541,7 @@ namespace
         }
         if (Dock::g_enabled && !state.loading && !state.fader && player->parentCell->IsAttached()) {
             Dock::Survey(*player);
-            if (!Dock::g_shipCell.load()) {
+            if (!Dock::g_mounted.load()) {
                 g_walk.Setup(*player, *index);
             }
         }
@@ -551,7 +558,7 @@ namespace
         }
         RE::TESObjectCELL* room = nullptr;
         for (std::uint32_t i = 0; i < state.cells.size(); ++i) {
-            const auto id = i < 2 && Dock::g_shipCell.load() ? Dock::g_ends[i].cell : *index + 0x800 + i;
+            const auto id = i < 2 && Dock::g_mounted.load() ? Dock::g_ends[i].cell : *index + 0x800 + i;
             auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(id);
             state.cells[i] = cell ? cell->cellState.underlying() : -1;
             if (i == 2) {

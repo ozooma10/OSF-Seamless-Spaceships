@@ -23,36 +23,40 @@ function Enter-DockedShip {
         $null = $walkEvent.Set()
         $null = Wait-Observed 'Dismiss new ship notice' { Get-GameState } { param($s) 'MessageBoxMenu' -notin $s.menus } 7
     }
-    Send-ShipCommand 'cgf "Game.FastTravel" 00012894'
+    # Only the scenario chooses The Eye. Discover the berth from the live ship.
+    $target = '00012894'
+    Send-ShipCommand ('cgf "Game.FastTravel" ' + $target)
     Start-Sleep -Seconds 5
     $null = Wait-Observed "Cell $($pad.cellFormId) (outside=True)" { Get-GameState } {
         param($s)
         $s.loaded -and !$s.snapshotStale -and $s.cellFormId -and $s.cellFormId -ne $pad.cellFormId
     } 180
-    Send-ShipCommand "$shipId.InstantDock 00012894"
+    Send-ShipCommand "$shipId.InstantDock $target"
     Start-Sleep -Seconds 4
     Send-ShipCommand "player.moveto $shipId"
-    $aboard = Wait-Observed 'In the home ship docked at The Eye' { Read-DockLine 'home=' } {
+    $aboard = Wait-Observed 'In the home ship docked at the requested destination' { Read-DockLine 'home=' } {
         param($row)
-        $row -and $row.home -eq $shipId -and $row.owner -eq $shipId -and $row.partner -eq '00012894' -and
+        $row -and $row.home -eq $shipId -and $row.owner -eq $shipId -and $row.partner -eq $target -and
             $row.inSpace -eq 'true' -and $row.docked -eq 'true' -and $row.landed -eq 'false'
     } 45
-    $shipPort = Wait-Observed 'Linked boarding door' { Read-DockLine "port=$($aboard.cell)" } { param($row) !!$row } 12
-    $eyePort = Read-DockLine 'port=0001285B'
-    if (!$eyePort) { throw 'Missing Eye port.' }
-    $Run.berth = @{ home=$shipId; ship=$shipPort; station=$eyePort; orbit=$aboard.galaxy }
+    $stationPort = Wait-Observed 'Linked boarding door' { Read-DockLine "port=\w+ .*vessel=$($aboard.partner) peer=$($aboard.cell)" } { param($row) !!$row } 12
+    $shipPort = Read-DockLine "port=$($aboard.cell) .*vessel=$shipId peer=$($stationPort.port)"
+    if (!$shipPort -or $shipPort.port -eq $stationPort.port -or $shipPort.ref -eq $stationPort.ref) {
+        throw '[blocked] Cannot identify both ends of the live docking pair.'
+    }
+    $Run.berth = @{ home=$shipId; partner=$aboard.partner; ship=$shipPort; station=$stationPort; orbit=$aboard.galaxy }
     Write-Host ($Run.berth | ConvertTo-Json -Compress)
     Start-Sleep -Seconds 3
 }
 
 function Test-DockState([string]$Side, [long]$After = 0) {
-    $owner = @{ A=$Run.berth.home; B='00012894'; Room='00000000' }[$Side]
+    $owner = @{ A=$Run.berth.home; B=$Run.berth.partner; Room='00000000' }[$Side]
     $row = Wait-Observed "Observe vessel in $Side" { Read-DockLine 'home=' } {
         param($r) $r -and $r.cell -eq $cells[$Side] -and [long]$r.tick -gt $After
     } 6
     $Run.dockStates += $row
     Assert-Test ($row.owner -eq $owner -and $row.home -eq $Run.berth.home -and
-        $row.partner -eq '00012894' -and $row.docked -eq 'true' -and $row.inSpace -eq 'true' -and
+        $row.partner -eq $Run.berth.partner -and $row.docked -eq 'true' -and $row.inSpace -eq 'true' -and
         $row.landed -eq 'false' -and $row.galaxy -eq $Run.berth.orbit -and
         $row.linkA -eq $Run.berth.station.ref -and $row.linkB -eq $Run.berth.ship.ref) "Dock and stock doors remain linked in $Side" $row
     if ($Side -ne 'Room') {
@@ -79,7 +83,10 @@ function Mount-Dock {
     Save-RoomState 'stock-ship'
     $null = $walkEvent.Set()
     $null = Wait-Observed 'Mounted in the live ship' { Read-DockLine "mounted=$($port.port)" } { param($r) !!$r } 10
-    $Run.kits = @{A=Read-DockLine "mounted=$($port.port)"; B=Read-DockLine 'mounted=0001285B'}
+    $Run.kits = @{A=Read-DockLine "mounted=$($port.port)"; B=Read-DockLine "mounted=$($Run.berth.station.port)"}
+    Assert-Test ($Run.kits.A.vessel -eq $Run.berth.home -and $Run.kits.B.vessel -eq $Run.berth.partner -and
+        $Run.kits.A.exterior -eq $Run.control.B.parent -and $Run.kits.B.exterior -eq $Run.control.A.stationParent
+    ) 'Mounted pair and exterior parents match stock boarding' $Run.kits
     Start-Sleep -Seconds 2
 }
 
@@ -90,12 +97,14 @@ function Measure-StockDock {
     Start-Sleep -Seconds 4
     foreach ($side in 'B','A') {
         $door = if ($side -eq 'B') { $Run.berth.ship.ref } else { $Run.berth.station.ref }
-        $owner = if ($side -eq 'B') { '00012894' } else { $Run.berth.home }
+        $owner = if ($side -eq 'B') { $Run.berth.partner } else { $Run.berth.home }
         Send-ShipCommand "$door.activate player 1"
         $null = Wait-ShipCell ([Convert]::ToUInt32($cells[$side],16))
         $row = Wait-Observed "Stock dock in $side" { Read-DockLine 'home=' } {
             param($r) $r -and $r.cell -eq $cells[$side] -and $r.owner -eq $owner -and $r.docked -eq 'true' -and
-                $r.partner -eq '00012894' -and $r.attached -eq 'true' -and $r.space -eq 'true'
+                $r.home -eq $Run.berth.home -and $r.partner -eq $Run.berth.partner -and
+                $r.linkA -eq $Run.berth.station.ref -and $r.linkB -eq $Run.berth.ship.ref -and
+                $r.galaxy -eq $Run.berth.orbit -and $r.attached -eq 'true' -and $r.space -eq 'true'
         } 12
         $Run.control[$side] = $row
         Write-Host "Control $side $($row.parent) $($row.stationParent)"
