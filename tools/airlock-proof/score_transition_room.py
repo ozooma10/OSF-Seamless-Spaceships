@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from deck_height import check_deck
 
 # The recorder checkout has two names across test machines.
 for sibling in ("OSF Seamless", "OSF Seamless Transitions"):
@@ -257,10 +258,12 @@ def main():
               and all(c["covered"] and c["stable"] and not c["blankFrames"] for c in clips.values()))
     report = dict(passed=passed, height=result.get("floorRange"), views=views, clips=clips)
     if docked:
+        report["floorCheck"] = check_deck(result, log)
         dock = check_dock(result, log) if "walk-A-start" in result.get("stages", {}) else {}
         report["dock"] = dock
         report["endpointDetail"] = endpoint_detail(folder)
-        report["passed"] = (passed and dock.get("confirmed", False) and dock["docked"] and dock["matchesStock"]
+        report["passed"] = (passed and report["floorCheck"]["passed"]
+                            and dock.get("confirmed", False) and dock["docked"] and dock["matchesStock"]
                             and report["endpointDetail"]["passed"]
                             and dock["undockedOnRequest"] is True and dock["exteriorsLoaded"] is True
                             and dock["placement"] is not None and dock["placement"]["matched"]

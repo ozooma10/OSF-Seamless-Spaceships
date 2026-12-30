@@ -228,7 +228,7 @@ function Invoke-DockedRoom {
     Save-RoomState 'settled-ship'
     # Freeze the walking measurements before undocking. A deck mismatch
     # still fails the run after the independent release check.
-    $floorRange = Measure-RoomFloor
+    $floorLog = Measure-RoomFloor
     Test-DockState 'A' -After (Read-DockLine 'home=').tick
 
     # Ordinary undocking must still release the ship and both boarding doors.
@@ -241,5 +241,5 @@ function Invoke-DockedRoom {
             $r.docked -eq 'false' -and $r.partner -eq '00000000' -and
             $r.linkA -eq '00000000' -and $r.linkB -eq '00000000'
     } 15
-    Test-RoomFloor $floorRange
+    Test-RoomFloor $floorLog
 }

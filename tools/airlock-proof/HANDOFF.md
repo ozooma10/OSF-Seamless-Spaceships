@@ -46,7 +46,7 @@ Two fixture details matter when repeating the test. In `20261230-212819-389` the
 
 ## The Den deck comparison
 
-The stock station reproduces the rise. Keep the existing geometry and 10 mm travel check. Use the [docked runbook](../../README.md#checking-a-docked-ship-and-station) with the following alternative queue arguments for a separate survey. Both passes board through the original doors and use the same world coordinates before and after mounting. Neither requests chamber travel, filming or deliberate undocking.
+The stock station reproduces the rise. Use the [docked runbook](../../README.md#checking-a-docked-ship-and-station) with the following alternative queue arguments for a separate survey. Both passes board through the original doors and use the same world coordinates before and after mounting. Neither requests chamber travel, filming or deliberate undocking.
 
 - `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile'` measures 22 stationary positions per pass in the stock boarding view. The first attempt stopped because landing shifted Y by 2.7 mm. Run `20261230-223154-501` at `b3b8d03` compared actual positions and failed full coverage. Two landings were 4.5 and 7.3 mm apart. The other 20 pairs differed in height by at most 0.097 mm.
 - Append `,'-WalkDeck'` for ten short first-person walks per pass with the private observer built at `2d38190`. Only this mode creates the per-process deck event. Each walk stops short of the transition door. Run `20261230-223950-370` matched 10/10 starts within 0.82 mm horizontally and 0.607 mm vertically. All 55 stock and 52 mounted station observations retained the dock, both links and both models.
@@ -54,6 +54,25 @@ The stock station reproduces the rise. Keep the existing geometry and 10 mm trav
 Read `result.json` → `deckProfile` and the `[Dock] deckWalk=` lines in `RoomObserver.log`. Each path stores elapsed milliseconds and world X, Y, Z in metres, separated by commas, with a pipe between samples. Compare heights relative to the stock station door pivot (Z = 2 m). Use the recorded positions after settling. The stationary and moving passes use different views and movement histories. At Y 42.047 m the stationary survey reported about +12 mm. Both first-person setups reported +58.942 mm before walking. Only compare stock against mounted within the same test. Survey success measures coverage, independent of the native travel score.
 
 The flat deck is +10 mm. The strongest candidate for the crest is the stock cable cover `00187490` (base `002A8EB3`) centered near Y 42.042 m. Its collision top including the apparent convex margin is about +58.94 mm. Each walk first reached its recorded maximum inside the cover's bounds. In some traces the player held that height past the edge. Median peaks were +61.9 mm stock and +62.8 mm mounted, with substantial repeat variation. The probe measures player position. Direct contact IDs remain unverified. See `Deck-comparison.md` and `Deck-comparison.html` in the walking run folder for traces and limits.
+
+## Scoring deck height
+
+The private docked runner freezes the log before deliberate undocking and checks height after testing release. It needs Python 3 on PATH. Both the runner and the offline film scorer use [deck_height.py](deck_height.py). To inspect height without changing the saved results or processing the video, run
+
+```powershell
+python -B tools/airlock-proof/deck_height.py 'artifacts/game-tests/<run>-DockedTransitionRoom'
+```
+
+`floorRange` retains the raw minimum and maximum in metres. Read `floorCheck` in `result.json` or `visibility.json` for millimetres, the four transfers, the first station observation, the largest observed error and any missing evidence. A pass requires **less than 10 mm** error in either direction.
+
+- `level` uses the original zero datum on the ship, in the chamber and at stations without a matching survey. Fixed interior tests keep their original eight-transfer check.
+- `stock-relief` requires The Den's surveyed door, passage placement, runtime, ESM and direct boarding control. The transfer and stationary samples each use the first-person stock starts at their own local Y, interpolated only from −2887.1 to −2747.0 mm and within 2 mm of the centerline. For this passage, local Y in metres is 39.3 minus world Y.
+- During the first walk off the cover, interpolate each overlapping stock walk at the observed Y. Measure error from the closest edge of that range, with zero error inside. Each trace stays at +10 mm after settling. Require observations on the crest, descent and flat deck. From Y = −2055.2 mm onward and throughout the walk back, use only the +10 mm deck. Mounted measurements never set the limits.
+- `height-error` records the first violation, its expected range, signed error and log line. It identifies a discrepancy against stock. It cannot establish the cause on its own. `unverified` blocks a pass when comparisons are missing or unreliable. The read-only command exits 0 for a pass, 1 for a height error and 2 for unverified evidence.
+
+Rebuild the private observer before the next requested run. It logs XY at `PositionPlayer` return and numbers the station observations so gaps and unlocated extrema are detectable. A repeated `zMax` alone cannot locate a bump.
+
+Offline checks used the recorded station samples inside simulated round trips. All eight comparable stock and eight mounted paths from `20261230-223950-370` fit the profile at observer precision. The largest mounted error was 9.648 mm. Two starts per pass at local Y = −3200 mm were outside the arrival survey. The Eye replay `20261230-205950-719` stayed at 1.8 mm. The earlier Den films `20261230-213742-743` and `20261230-220227-268` lack transfer XY and complete sample positions, so their deck results remain unverified under this check. No new live round trip has verified the scorer.
 
 ## Reading the evidence
 

@@ -96,7 +96,8 @@ function Initialize-RoomProfile {
         if ($Run.hashes[$name] -ne (Get-FileHash "$bin\$name").Hash) { throw "Wrong staged $name" }
     }
     Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$PSScriptRoot\observer\RoomObserver.cpp",
-        "$PSScriptRoot\observer\Dock.h","$PSScriptRoot\observer\Orbit.h","$PSScriptRoot\Docked.ps1" $Run.path
+        "$PSScriptRoot\observer\Dock.h","$PSScriptRoot\observer\Orbit.h","$PSScriptRoot\Docked.ps1",
+        "$PSScriptRoot\deck_height.py" $Run.path
 }
 
 function Read-Room {
@@ -304,11 +305,34 @@ function Measure-RoomFloor {
     }
     $range = $heights | Measure-Object -Minimum -Maximum
     $Run.floorRange = @{ min=$range.Minimum; max=$range.Maximum }
+    if ($Docked) {
+        $Run.floorLogLines = $observations.Count
+        return $observations -join "`n"
+    }
     $range
 }
 
-function Test-RoomFloor($range) {
-    Assert-Test ($range.Count -gt 8 -and $range.Minimum -gt -.01 -and $range.Maximum -lt .01) 'Height stayed within 1 cm of the deck during travel' $Run.floorRange
+function Test-RoomFloor($measurement) {
+    if (!$Docked) {
+        Assert-Test ($measurement.Count -gt 8 -and $measurement.Minimum -gt -.01 -and $measurement.Maximum -lt .01) 'Height stayed within 1 cm of the deck during travel' $Run.floorRange
+        return
+    }
+    # Run the same scorer as offline replay, on the frozen pre-undock observations.
+    $request = @{result=$Run; log=$measurement} | ConvertTo-Json -Depth 30 -Compress
+    $json = $request | & python -B -X utf8 "$($Run.path)\deck_height.py"
+    if ($LASTEXITCODE -ne 0 -or !$json) { throw '[blocked] Cannot score deck evidence.' }
+    $Run.floorCheck = $json | ConvertFrom-Json -AsHashtable
+    $check = $Run.floorCheck
+    if ($check.status -eq 'unverified') {
+        throw "[blocked] Deck evidence incomplete. $($check.missing -join ', ')"
+    }
+    $message = if ($check.passed) {
+        "Deck check $($check.status) with maximum error $($check.maxObservedErrorMm) mm"
+    } else {
+        $errorAt = $check.violation
+        "Deck error $($errorAt.errorMm) mm during $($errorAt.phase) in cell $($errorAt.cell) at log line $($errorAt.line)"
+    }
+    Assert-Test ($check.passed -eq $true) $message $check
 }
 
 $lock = $null
