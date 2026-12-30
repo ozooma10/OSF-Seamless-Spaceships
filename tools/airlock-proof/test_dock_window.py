@@ -1,8 +1,28 @@
 """An intentional undock must never hide a broken return."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
-from score_transition_room import dock_window, placement
+from PIL import Image
+
+from score_transition_room import dock_window, endpoint_detail, placement
+
+
+class EndpointTest(unittest.TestCase):
+    def test_each_exit_and_the_settled_return_need_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            detail = Image.new("L", (540, 226))
+            for x in range(0, 540, 20):
+                detail.paste(120, (x, 0, x + 10, 226))
+            for side in ("A", "B"):
+                detail.save(folder / f"walk-{side}-clear.png")
+            self.assertFalse(endpoint_detail(folder)["passed"])
+            detail.save(folder / "settled-ship.png")
+            self.assertTrue(endpoint_detail(folder)["passed"])
+            Image.linear_gradient("L").save(folder / "walk-A-clear.png")
+            self.assertFalse(endpoint_detail(folder)["passed"])
 
 
 def survey(*rows):

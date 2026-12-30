@@ -38,6 +38,22 @@ def compare(folder, phase):
                 matched=contrast >= 4 and error < 10 and correlation > .90)
 
 
+def endpoint_detail(folder):
+    """Reject the star field seen with both exterior models still loaded."""
+    edges = {}
+    for name in ("walk-A-clear", "walk-B-clear", "settled-ship"):
+        path = folder / f"{name}.png"
+        if not path.exists():
+            continue
+        with Image.open(path) as source:
+            gray = center(np.asarray(source.convert("L").resize((540, 226)), np.float32))
+        edges[name] = round(float((np.abs(np.diff(gray, axis=1)) > 16).mean()), 4)
+    # The two fixed corridors measured 8–14% in the test shots. The star
+    # field measured below 0.1% even with a planet in view. This only checks
+    # for missing detail. A detailed view can still be the wrong interior.
+    return dict(edgeFractions=edges, passed=len(edges) == 3 and min(edges.values()) >= .02)
+
+
 def review_clip(folder, log):
     shape, ticks = read_video(folder)
     clock = read_json(folder / "clock.json")
@@ -173,7 +189,9 @@ def main():
     if docked:
         dock = check_dock(result, log) if "walk-A-start" in result.get("stages", {}) else {}
         report["dock"] = dock
+        report["endpointDetail"] = endpoint_detail(folder)
         report["passed"] = (passed and dock.get("confirmed", False) and dock["docked"] and dock["matchesStock"]
+                            and report["endpointDetail"]["passed"]
                             and dock["undockedOnRequest"] is True and dock["exteriorsLoaded"] is True
                             and dock["placement"] is not None and dock["placement"]["matched"]
                             and dock["originalDoorsLinked"] and not dock["loadingOrFade"] and not dock["guardedTransfers"])
