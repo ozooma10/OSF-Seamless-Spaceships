@@ -234,6 +234,28 @@ The run checks eight transfers and a height error under 1 cm, including at the r
 
 Look under `artifacts/game-tests/<run>-NativeTransitionRoom`. The screenshots cover both sides of each cell change. Compare them with the parent cell and position in `result.json`. In `logs/RoomObserver.log`, A, B, RA and RB report the door ID, open state, linked door, transition cell and native inside test in that order. An inside value of -1 means the test did not run. The three cell states are A, B and room. State 6 is loaded and 10 is attached.
 
+### Checking a docked ship and station
+
+Stage 3 uses a separate test ESM and the same private observer. **Use only the isolated queue run.** It changes the home ship in the disposable game, dismisses the companion and moves test fixtures into two existing interiors. It has no save, teardown or undocking support for normal play.
+
+```powershell
+python tools/airlock-proof/transition_room.py --docked
+xmake build -y RoomObserver
+$bin = (Resolve-Path 'build\airlock-proof').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -ScriptArgs '-Docked','-Film' -Payload "$bin\OSFDockedRoom.esm","$bin\RoomObserver.dll" -Purpose 'Compare the native airlock and stock boarding at The Eye' -TimeoutMinutes 8 -Wait
+python tools/airlock-proof/score_transition_room.py 'artifacts/game-tests/<run>-DockedTransitionRoom'
+```
+
+The setup gives the player a Silent Runner, travels to The Eye and calls `InstantDock`. The observer follows the home ship's live door link to the station. A direct round trip through the original pair establishes which cells own the ships. The occupied vessel moves to `GalaxyCell` and the other one sits in `scTheEye`. Check **both** parents again after each crossing. The ship can lose the link a moment after a successful move.
+
+The observer uses the two original docking doors as anchors. It puts separate test doors 4.6 m back in the passages, leaving the original door records and docking hardware intact. The pilot's initial placement and facing are scripted. Both filmed crossings use auto-move and scripted door activation. Starfield links the inner doors, chooses the destinations and positions the player. The test checks height relative to the local deck because the two interiors have different floor elevations.
+
+The observer starts the ship's own interior loader on approach. Without this step the ship's original corridor disappeared on return. The ship, chamber and station each have a HopeTech passage. Starfield tries to move even the chamber's static passage during a transfer. The helper holds this one fixture reference in place and records each occurrence as `Held chamber lining`. Any other attempted object transfer or recursive close fails the test.
+
+**Stage 3 fails docking and visual continuity on 1.16.244.** In `20261230-182643-631-DockedTransitionRoom` the player walked clear both ways. All four native transfers returned at deck height and the largest measured deviation was 5.3 mm. The original doors stayed linked, but the home ship reported no docking partner about a second after return and remained undocked at the final check. Direct boarding held the dock. The videos contain no blank frames in 2,039 captured, but the lighting changes abruptly and the longest capture gap at a transfer was 142 ms. The test uses the game's ordinary orbit handling. See `world.seamless_transitions_core` for the unsuccessful experiments and timing.
+
+In `visibility.json`, `dock.confirmed` checks the four player moves. Read `dock.originalDoorsLinked`, `dock.docked` and `dock.matchesStock` separately. Only the top-level `passed` includes the footage and the complete test. Use `-Docked` without `-Film` for screenshots and logs alone, or `-Docked -Survey` for the direct boarding control.
+
 ## Loading an existing save in space
 
 Use a save made aboard the home ship, either flying (`Orbit`) or docked (`Docked`). Run `xmake build -y ShipObserver`. The local queue starts a fresh game with a private copy of the save and its matching `.osf` and `.sfse` files. It sends no desktop input.
