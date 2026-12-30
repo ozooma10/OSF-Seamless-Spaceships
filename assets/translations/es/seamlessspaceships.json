@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Entra y sal de las naves sin pantallas de carga.",
+  "groups": {
+    "General": {
+      "label": "General"
+    },
+    "Features": {
+      "label": "Funciones"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Activar Seamless Spaceships",
+      "hint": "Activa o desactiva el mod."
+    },
+    "performanceMode": {
+      "label": "Modo de rendimiento",
+      "hint": "Puede aumentar los fotogramas por segundo cerca de tu nave aterrizada. Pruébalo si el juego va a tirones allí. La nave solo se carga cuando usas su puerta o escotilla, que se cierra poco después de que pases. Cuando ya estás fuera, la nave se elimina de la memoria. La puerta tarda alrededor de medio segundo en abrirse, o unos segundos en una nave muy grande.",
+      "disabledHint": "Activa primero el mod."
+    },
+    "walkThrough": {
+      "label": "Cruzar a pie las puertas del muelle",
+      "hint": "Desactivado: la puerta te lleva directamente al otro lado, sin pantalla de carga.",
+      "disabledHint": "Activa primero el mod."
+    },
+    "bayAirlock": {
+      "label": "Usar los muelles de aterrizaje como esclusas",
+      "hint": "Donde el aire es peligroso, la rampa sube antes de que se abra la puerta del muelle o la escotilla con escalera. No tiene efecto donde pasas directamente al otro lado.",
+      "disabledHint": "Activa primero el mod."
+    },
+    "ladderClimb": {
+      "label": "Abrir escotillas con escalera",
+      "hint": "Desactivado: la escotilla te lleva directamente al otro lado, sin pantalla de carga.",
+      "disabledHint": "Activa primero el mod."
+    },
+    "autoClimb": {
+      "label": "Usar la escalera al abrir escotillas",
+      "hint": "Desactivado: al pulsar E se abre la escotilla. Después puedes usar la mochila propulsora, dejarte caer o volver a pulsar E para usar la escalera.",
+      "disabledHint": "Activa primero el mod y «Abrir escotillas con escalera»."
+    },
+    "jumpPrompt": {
+      "label": "Mostrar «Cruzar de un salto» en las escotillas",
+      "hint": "Permite pasar directamente por una escotilla cerrada con la tecla de salto.",
+      "disabledHint": "Activa primero el mod y «Abrir escotillas con escalera»."
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Raumschiffe ohne Ladebildschirme betreten und verlassen.",
+  "groups": {
+    "General": {
+      "label": "Allgemein"
+    },
+    "Features": {
+      "label": "Funktionen"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Seamless Spaceships aktivieren",
+      "hint": "Schaltet den Mod ein oder aus."
+    },
+    "performanceMode": {
+      "label": "Leistungsmodus",
+      "hint": "Kann die Bildrate in der Nähe deines gelandeten Schiffs erhöhen. Probiere ihn aus, wenn das Spiel dort ruckelt. Das Schiff lädt erst, wenn du seine Tür oder Luke benutzt. Sie schließt sich, kurz nachdem du hindurch bist. Sobald du draußen bist, wird das Schiff aus dem Speicher entfernt. Du wartest etwa eine halbe Sekunde auf die Tür, bei einem sehr großen Schiff ein paar Sekunden.",
+      "disabledHint": "Aktiviere zuerst den Mod."
+    },
+    "walkThrough": {
+      "label": "Durch die Türen von Landebuchten gehen",
+      "hint": "Aus: Die Tür bringt dich direkt hindurch, ohne Ladebildschirm.",
+      "disabledHint": "Aktiviere zuerst den Mod."
+    },
+    "bayAirlock": {
+      "label": "Landebuchten als Luftschleusen nutzen",
+      "hint": "Wo die Luft gefährlich ist, fährt die Rampe hoch, bevor sich die Tür der Landebucht oder die Leiterluke öffnet. Ohne Wirkung, wo es direkt hindurchgeht.",
+      "disabledHint": "Aktiviere zuerst den Mod."
+    },
+    "ladderClimb": {
+      "label": "Leiterluken öffnen",
+      "hint": "Aus: Die Luke bringt dich direkt hindurch, ohne Ladebildschirm.",
+      "disabledHint": "Aktiviere zuerst den Mod."
+    },
+    "autoClimb": {
+      "label": "Beim Öffnen von Luken automatisch klettern",
+      "hint": "Aus: E öffnet die Luke. Danach kannst du das Boostpack benutzen, dich fallen lassen oder noch einmal E drücken, um zu klettern.",
+      "disabledHint": "Aktiviere zuerst den Mod und „Leiterluken öffnen“."
+    },
+    "jumpPrompt": {
+      "label": "„Hindurchspringen“ an Leiterluken anzeigen",
+      "hint": "Damit kommst du mit der Sprungtaste direkt durch eine geschlossene Luke.",
+      "disabledHint": "Aktiviere zuerst den Mod und „Leiterluken öffnen“."
+    }
+  }
+}

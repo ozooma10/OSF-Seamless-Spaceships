@@ -42,20 +42,22 @@ try {
     $zip = Join-Path $releaseDir "OSF-Seamless-Spaceships-v$version.zip"
 
     Remove-Item -Recurse -Force $stage, $zip -ErrorAction Ignore
-    $schemas = "$stage\SFSE\Plugins\OSF\Settings\schemas"
-    New-Item -ItemType Directory -Force "$stage\SFSE\Plugins", $schemas, $symbols | Out-Null
+    $settings = "$stage\SFSE\Plugins\OSF\Settings"
+    New-Item -ItemType Directory -Force "$settings\schemas", $symbols | Out-Null
     Copy-Item "$built\$name.dll", "assets\$name.ini" "$stage\SFSE\Plugins"
-    Copy-Item 'assets\settings\seamlessspaceships.json' $schemas
+    Copy-Item 'assets\settings\seamlessspaceships.json' "$settings\schemas"
+    Copy-Item -Recurse 'assets\translations' $settings
     Copy-Item -Recurse 'assets\Meshes', 'assets\Geometries' $stage
     Copy-Item "$built\$name.pdb" $symbols
 
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
     Remove-Item -Recurse -Force $stage
 
-    # git keeps the ladder pieces, so anything else in those folders is not part of the release.
+    # git keeps the ladder pieces and the translations, so anything else in those folders is not part of the release.
     $pieces = git ls-files assets/Meshes assets/Geometries | ForEach-Object { $_ -replace '^assets/', '' }
+    $translations = git ls-files assets/translations | ForEach-Object { $_ -replace '^assets/', 'SFSE/Plugins/OSF/Settings/' }
     $expected = @("SFSE/Plugins/$name.dll", "SFSE/Plugins/$name.ini",
-        'SFSE/Plugins/OSF/Settings/schemas/seamlessspaceships.json') + $pieces
+        'SFSE/Plugins/OSF/Settings/schemas/seamlessspaceships.json') + $pieces + $translations
     $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
     try { $entries = $archive.Entries.FullName -replace '\\', '/' | Where-Object { $_ -notlike '*/' } } finally { $archive.Dispose() }
     if (Compare-Object $expected $entries) { throw "Unexpected content: $($entries -join ', ')" }

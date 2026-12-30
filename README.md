@@ -46,6 +46,15 @@ Companions who are on the ramp or below it while it moves come into the bay, and
 
 The bay works as it does without the setting in a fight, on worlds with safe air and when anybody else stands on the ramp. If they step on it while it comes up, it goes back down and the door opens without the airlock. Before it comes down it waits up to three seconds for them to walk out from below it. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
 
+## Languages
+
+With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. Without OSF Settings, the prompts are in English.
+
+- **Settings page:** `assets/translations/<language>/seamlessspaceships.json`, which OSF Settings reads from `SFSE/Plugins/OSF/Settings/translations`. Its [localization guide](https://github.com/ozooma10/osf-settings/blob/main/docs/LOCALIZATION.md) describes the format. Anyone can add or replace a language there without a new build.
+- **Prompts at doors and hatches:** `src/PromptText.h`. OSF Settings has no text for these, so a new language needs a build.
+
+`tools/audit-hygiene.py` checks that both have the same languages, that no text is missing and that the page quotes the prompts as they are.
+
 ## Building
 
 You need Visual Studio 2022 with C++ and [xmake](https://xmake.io).

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Montez à bord des vaisseaux et quittez-les sans écran de chargement.",
+  "groups": {
+    "General": {
+      "label": "Général"
+    },
+    "Features": {
+      "label": "Fonctionnalités"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Activer Seamless Spaceships",
+      "hint": "Active ou désactive le mod."
+    },
+    "performanceMode": {
+      "label": "Mode performance",
+      "hint": "Peut augmenter la fréquence d'images près de votre vaisseau posé. Essayez-le si le jeu saccade à cet endroit. Le vaisseau ne se charge que lorsque vous utilisez sa porte ou sa trappe, qui se referme peu après votre passage. Une fois que vous êtes dehors, le vaisseau est retiré de la mémoire. La porte met environ une demi-seconde à s'ouvrir, ou quelques secondes sur un très grand vaisseau.",
+      "disabledHint": "Activez d'abord le mod."
+    },
+    "walkThrough": {
+      "label": "Franchir à pied les portes des baies",
+      "hint": "Désactivé : la porte vous fait passer directement, sans écran de chargement.",
+      "disabledHint": "Activez d'abord le mod."
+    },
+    "bayAirlock": {
+      "label": "Utiliser les baies d'atterrissage comme sas",
+      "hint": "Là où l'air est dangereux, la rampe remonte avant que la porte de la baie ou la trappe à échelle ne s'ouvre. Sans effet là où vous passez directement.",
+      "disabledHint": "Activez d'abord le mod."
+    },
+    "ladderClimb": {
+      "label": "Ouvrir les trappes à échelle",
+      "hint": "Désactivé : la trappe vous fait passer directement, sans écran de chargement.",
+      "disabledHint": "Activez d'abord le mod."
+    },
+    "autoClimb": {
+      "label": "Prendre l'échelle à l'ouverture des trappes",
+      "hint": "Désactivé : appuyer sur E ouvre la trappe. Vous pouvez ensuite utiliser le jet-pack, vous laisser tomber ou appuyer de nouveau sur E pour prendre l'échelle.",
+      "disabledHint": "Activez d'abord le mod et « Ouvrir les trappes à échelle »."
+    },
+    "jumpPrompt": {
+      "label": "Afficher « Passer d'un saut » aux trappes",
+      "hint": "Permet de passer directement par une trappe fermée avec la touche de saut.",
+      "disabledHint": "Activez d'abord le mod et « Ouvrir les trappes à échelle »."
+    }
+  }
+}

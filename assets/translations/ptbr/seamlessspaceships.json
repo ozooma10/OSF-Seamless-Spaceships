@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Entre e saia de naves sem telas de carregamento.",
+  "groups": {
+    "General": {
+      "label": "Geral"
+    },
+    "Features": {
+      "label": "Recursos"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Ativar Seamless Spaceships",
+      "hint": "Ativa ou desativa o mod."
+    },
+    "performanceMode": {
+      "label": "Modo de desempenho",
+      "hint": "Pode aumentar a taxa de quadros perto da sua nave pousada. Experimente se o jogo engasgar ali. A nave só é carregada quando você usa a porta ou a escotilha, que se fecha logo depois que você passa. Quando você está do lado de fora, a nave é removida da memória. A porta leva cerca de meio segundo para abrir, ou alguns segundos em uma nave muito grande.",
+      "disabledHint": "Ative o mod primeiro."
+    },
+    "walkThrough": {
+      "label": "Atravessar a pé as portas da doca",
+      "hint": "Desativado: a porta leva você direto para o outro lado, sem tela de carregamento.",
+      "disabledHint": "Ative o mod primeiro."
+    },
+    "bayAirlock": {
+      "label": "Usar docas de aterrissagem como eclusas",
+      "hint": "Onde o ar é perigoso, a rampa sobe antes que a porta da doca ou a escotilha com escada se abra. Não tem efeito onde você vai direto para o outro lado.",
+      "disabledHint": "Ative o mod primeiro."
+    },
+    "ladderClimb": {
+      "label": "Abrir escotilhas com escada",
+      "hint": "Desativado: a escotilha leva você direto para o outro lado, sem tela de carregamento.",
+      "disabledHint": "Ative o mod primeiro."
+    },
+    "autoClimb": {
+      "label": "Usar a escada ao abrir escotilhas",
+      "hint": "Desativado: pressionar E abre a escotilha. Depois você pode usar a mochila propulsora, se deixar cair ou pressionar E de novo para usar a escada.",
+      "disabledHint": "Ative primeiro o mod e \"Abrir escotilhas com escada\"."
+    },
+    "jumpPrompt": {
+      "label": "Mostrar \"Atravessar com um pulo\" nas escotilhas",
+      "hint": "Permite atravessar direto uma escotilha fechada com a tecla de pulo.",
+      "disabledHint": "Ative primeiro o mod e \"Abrir escotilhas com escada\"."
+    }
+  }
+}

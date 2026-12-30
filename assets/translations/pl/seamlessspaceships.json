@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Wchodź na statki i wychodź z nich bez ekranów ładowania.",
+  "groups": {
+    "General": {
+      "label": "Ogólne"
+    },
+    "Features": {
+      "label": "Funkcje"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Włącz Seamless Spaceships",
+      "hint": "Włącza lub wyłącza mod."
+    },
+    "performanceMode": {
+      "label": "Tryb wydajności",
+      "hint": "Może zwiększyć liczbę klatek na sekundę w pobliżu twojego statku po wylądowaniu. Wypróbuj go, jeśli gra się tam przycina. Statek wczytuje się dopiero, gdy użyjesz jego drzwi lub włazu, a te zamykają się krótko po twoim przejściu. Gdy jesteś na zewnątrz, statek jest usuwany z pamięci. Na otwarcie drzwi czeka się około pół sekundy, a przy bardzo dużym statku kilka sekund.",
+      "disabledHint": "Najpierw włącz mod."
+    },
+    "walkThrough": {
+      "label": "Przechodź pieszo przez drzwi furty",
+      "hint": "Wyłączone: drzwi przenoszą cię od razu na drugą stronę, bez ekranu ładowania.",
+      "disabledHint": "Najpierw włącz mod."
+    },
+    "bayAirlock": {
+      "label": "Używaj furt jako śluz",
+      "hint": "Tam, gdzie powietrze jest niebezpieczne, rampa podnosi się, zanim otworzą się drzwi furty lub właz z drabiną. Nie działa tam, gdzie przechodzisz od razu na drugą stronę.",
+      "disabledHint": "Najpierw włącz mod."
+    },
+    "ladderClimb": {
+      "label": "Otwieraj włazy z drabiną",
+      "hint": "Wyłączone: właz przenosi cię od razu na drugą stronę, bez ekranu ładowania.",
+      "disabledHint": "Najpierw włącz mod."
+    },
+    "autoClimb": {
+      "label": "Używaj drabiny od razu po otwarciu włazu",
+      "hint": "Wyłączone: naciśnięcie E otwiera właz. Potem możesz użyć plecaka odrzutowego, zeskoczyć lub ponownie nacisnąć E, aby użyć drabiny.",
+      "disabledHint": "Najpierw włącz mod i „Otwieraj włazy z drabiną”."
+    },
+    "jumpPrompt": {
+      "label": "Pokazuj „Przeskocz” przy włazach z drabiną",
+      "hint": "Pozwala od razu przejść przez zamknięty właz klawiszem skoku.",
+      "disabledHint": "Najpierw włącz mod i „Otwieraj włazy z drabiną”."
+    }
+  }
+}

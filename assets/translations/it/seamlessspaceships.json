@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Sali e scendi dalle astronavi senza schermate di caricamento.",
+  "groups": {
+    "General": {
+      "label": "Generale"
+    },
+    "Features": {
+      "label": "Funzionalità"
+    }
+  },
+  "settings": {
+    "enabled": {
+      "label": "Attiva Seamless Spaceships",
+      "hint": "Attiva o disattiva la mod."
+    },
+    "performanceMode": {
+      "label": "Modalità prestazioni",
+      "hint": "Può aumentare la frequenza dei fotogrammi vicino alla tua astronave atterrata. Provala se lì il gioco va a scatti. L'astronave si carica solo quando ne usi la porta o il portello, che si chiude poco dopo il tuo passaggio. Quando sei fuori, l'astronave viene rimossa dalla memoria. La porta impiega circa mezzo secondo ad aprirsi, o qualche secondo su un'astronave molto grande.",
+      "disabledHint": "Attiva prima la mod."
+    },
+    "walkThrough": {
+      "label": "Attraversa a piedi le porte di atterraggio",
+      "hint": "Disattivato: la porta ti porta direttamente dall'altra parte, senza schermata di caricamento.",
+      "disabledHint": "Attiva prima la mod."
+    },
+    "bayAirlock": {
+      "label": "Usa le sezioni di atterraggio come camere stagne",
+      "hint": "Dove l'aria è pericolosa, la rampa si solleva prima che si apra la porta della sezione di atterraggio o il portello con scala. Non ha effetto dove passi direttamente dall'altra parte.",
+      "disabledHint": "Attiva prima la mod."
+    },
+    "ladderClimb": {
+      "label": "Apri i portelli con scala",
+      "hint": "Disattivato: il portello ti porta direttamente dall'altra parte, senza schermata di caricamento.",
+      "disabledHint": "Attiva prima la mod."
+    },
+    "autoClimb": {
+      "label": "Usa la scala quando apri un portello",
+      "hint": "Disattivato: premendo E si apre il portello. Poi puoi usare il boostpack, lasciarti cadere o premere di nuovo E per usare la scala.",
+      "disabledHint": "Attiva prima la mod e \"Apri i portelli con scala\"."
+    },
+    "jumpPrompt": {
+      "label": "Mostra \"Attraversa con un salto\" ai portelli",
+      "hint": "Ti permette di attraversare direttamente un portello chiuso con il tasto di salto.",
+      "disabledHint": "Attiva prima la mod e \"Apri i portelli con scala\"."
+    }
+  }
+}
