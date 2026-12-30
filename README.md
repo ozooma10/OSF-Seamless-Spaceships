@@ -54,6 +54,15 @@ Each language is one file, `assets/translations/<language>/seamlessspaceships.js
 
 `tools/audit-hygiene.py` checks that no text is missing and that the page quotes the prompts as they are.
 
+To read the page and the prompts of a ladder hatch in the game, build `ShipObserver` and `SettingsProbe` without `XSE_SF_MODS_PATH` and submit the test to the game queue with a language from `assets/translations`. It plays the installed OSF Settings and this mod alone, with private settings and saves.
+
+```powershell
+$bin = (Resolve-Path 'build\windows\x64\releasedbg').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\Test-Languages.ps1' -ScriptArgs '-Language','de' -Payload "$bin\ShipObserver.dll","$bin\SettingsProbe.dll" -Purpose 'Read the settings page and the hatch prompts in German' -Wait
+```
+
+Look at `prompt-1` to `prompt-3` and `page` in the run's folder. The run fails if the game's language is not found, a text is missing or the player's own settings files change. It does not show "Close". At the open door of the Warwolf the crosshair did not find the door from any of five spots in the bay.
+
 ## Building
 
 You need Visual Studio 2022 with C++ and [xmake](https://xmake.io).
