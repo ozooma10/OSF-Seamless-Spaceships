@@ -24,7 +24,13 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Reports.ps1"
 . "$PSScriptRoot\..\profiling\ShipRoute.ps1"
 if ($Docked) { . "$PSScriptRoot\Docked.ps1" }
-if ($Film) { . "$project\..\OSF Seamless\tools\live\Film.ps1" }
+if ($Film) {
+    if (Test-Path -LiteralPath "$project\..\OSF Seamless\tools\live\Film.ps1") {
+        . "$PSScriptRoot\..\..\..\OSF Seamless\tools\live\Film.ps1"
+    } else {
+        . "$PSScriptRoot\..\..\..\OSF Seamless Transitions\tools\live\Film.ps1"
+    }
+}
 $Route = 'TransitionRoom'
 $script:AllowInteractive = $false
 $script:ArtifactRoot = "$project\artifacts\game-tests"

@@ -10,8 +10,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# The sibling recorder's reader also supports its lossless delta archives.
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "OSF Seamless/tools/profiling"))
+# The recorder checkout has two names across test machines.
+for sibling in ("OSF Seamless", "OSF Seamless Transitions"):
+    reader = Path(__file__).resolve().parents[3] / sibling / "tools/profiling"
+    if (reader / "flight.py").is_file():
+        sys.path.insert(0, str(reader))
+        break
 from flight import frames, read_video
 
 
@@ -131,6 +135,52 @@ def placement(control, endpoints):
                 matched=max(offsets) < .01 and max(turns) < .001)
 
 
+def dock_system(walk, origins, home, partner, attached, route):
+    """Compare each pre-entry lookup with the native call made on that leg's exit."""
+    order, captures, calls = [], [], []
+    retained = "Retaining orbit for the chamber"
+    for event, fields in re.findall(rf"\[(?:Dock|Room)\] (systemCapture|systemCall|{retained}|PositionPlayer)\b(.*)", walk):
+        order.append(event)
+        if event in ("systemCapture", "systemCall"):
+            rows = captures if event == "systemCapture" else calls
+            rows.append(dict(re.findall(r"(\w+)=(\S+)", fields)))
+
+    def report(status):
+        return dict(status=status, passed=status == "corrected", captures=captures, calls=calls,
+                    retained=order.count(retained))
+
+    if (any("status" in row and row["status"] != "ready" for row in captures)
+            or any(row.get("status") not in (None, "observed", "corrected", "already-requested") for row in calls)):
+        return report("rejected")
+    # PositionPlayer logs on return, after orbit retention on entry or system selection on exit.
+    expected = ["systemCapture", retained, "PositionPlayer", "systemCall", "PositionPlayer"] * 2
+    if (len(order) < len(expected) or len(attached) < 2
+            or any(not {"from", "home", "partner", "body", "system", "status"} <= row.keys() for row in captures)
+            or any(not {"site", "vessel", "requested", "applied", "status"} <= row.keys() for row in calls)):
+        return report("missing")
+    if order != expected or not route or attached != [True, True]:
+        return report("mismatch")
+    system = captures[0]["system"]
+    station, ship = calls
+    if any(value in ("00000000", "FFFFFFFF") or not re.fullmatch(r"[0-9A-F]{8}", value)
+           for value in (system, captures[0]["body"], captures[1]["body"], ship["requested"])):
+        return report("mismatch")
+    for capture, origin in zip(captures, origins):
+        if (capture["from"] != origin or capture["home"] != home or capture["partner"] != partner
+                or capture["system"] != system):
+            return report("mismatch")
+    if (station["site"] != "BBB" or station["status"] != "observed" or station["vessel"] != partner
+            or station["requested"] != system or station["applied"] != system
+            or ship["vessel"] != home or ship["applied"] != system):
+        return report("mismatch")
+    native = (ship["site"], ship["status"]) in (("BBB", "observed"), ("35E", "already-requested"))
+    if native and ship["requested"] == system:
+        return report("unexercised")
+    if ship["site"] == "35E" and ship["status"] == "corrected" and ship["requested"] != system:
+        return report("corrected")
+    return report("mismatch")
+
+
 def check_dock(result, log):
     berth = result["berth"]
     rows = result.get("dockStates", [])
@@ -139,7 +189,7 @@ def check_dock(result, log):
     path = [ship, room, station, room, ship]
     owners = [berth["home"], "00000000", "00012894", "00000000", berth["home"]]
     moves = re.findall(r"PositionPlayer from=(\w+) .*?returned=true to=(\w+) z=", log)
-    walk = log.rpartition("[Dock] mounted=")[2]
+    _, mounted, walk = log.rpartition("[Dock] mounted=")
     samples, released = dock_window(result, walk)
     # The occupied vessel can change parent when the player boards. Compare
     # both actual parents with a direct boarding of the same pair of ships.
@@ -159,10 +209,13 @@ def check_dock(result, log):
                     for k in ("owner", "parent", "stationParent", "space", "attached", "partner", "docked")) for row in endpoints))
     route = moves == list(zip(path, path[1:]))
     ownership = [row["cell"] for row in rows] == path and [row["owner"] for row in rows] == owners
+    attached = [r["attached"] == "true" for r in rows if r["cell"] == room]
+    partner = control.get(station, {}).get("owner")
+    system = dock_system(walk if mounted else "", (ship, station), berth["home"], partner, attached, route)
     return dict(path=path, confirmed=route, samples=len(samples), docked=docked, matchesStock=same and ownership,
                 originalDoorsLinked=links, undockedOnRequest=released, galaxy=berth["orbit"],
                 placement=poses, exteriorsLoaded=exterior, markerKept=walk.count("Kept occupied docking marker"),
-                attachedInRoom=[r["attached"] == "true" for r in rows if r["cell"] == room],
+                attachedInRoom=attached, system=system,
                 liningHeld=walk.count("Held chamber lining"), guardedTransfers=walk.count("Prevented "),
                 loadingOrFade=bool(re.search(r"\[Room\] cell=.*(?:loading=1|fader=1)", walk)))
 
@@ -195,6 +248,9 @@ def main():
                             and dock["undockedOnRequest"] is True and dock["exteriorsLoaded"] is True
                             and dock["placement"] is not None and dock["placement"]["matched"]
                             and dock["originalDoorsLinked"] and not dock["loadingOrFade"] and not dock["guardedTransfers"])
+        # Older recordings have no system telemetry. Keep their original visual and docking checks.
+        if dock and (dock["system"]["captures"] or dock["system"]["calls"]):
+            report["passed"] = report["passed"] and dock["system"]["passed"]
     summary = json.dumps(report, indent=2)
     print(summary)
     (folder / "visibility.json").write_text(summary + "\n", encoding="utf-8")
