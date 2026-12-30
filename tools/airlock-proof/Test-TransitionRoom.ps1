@@ -9,11 +9,13 @@ param(
     [switch]$Film,
     [switch]$Docked,
     [switch]$Survey,
-    [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness')
+    [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
+    [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
+if ($PSBoundParameters.ContainsKey('DockTarget') -and !$Docked) { throw '-DockTarget requires -Docked.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"
