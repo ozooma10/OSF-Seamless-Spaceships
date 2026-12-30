@@ -1,6 +1,8 @@
 // Private fixture only. Leave travel decisions and all door data to the game.
 #include "EngineBindings.h"
 
+#include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace
@@ -11,6 +13,59 @@ namespace
     std::atomic<bool> g_positioning{};
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_fixtureCell{};
+
+    // The engine requests a no-fade move but does not set the corresponding
+    // global until PositionPlayer+D42. Main::Update can start a spinner first.
+    // Only cover that window for this fixture. Do not change either request.
+    std::atomic<double> g_skipUntil{};
+
+    void EndSkip()
+    {
+        if (g_skipUntil.exchange(0) && !Engine::ReadGlobalLoadingScreenActive()) {
+            Engine::WriteGlobalSkipLoadingScreen(0);
+            Engine::WriteGlobalLoadingMenuSpinnerOnly(0);
+            Engine::WriteGlobalAllowDeferredHavokAdd(1);
+        }
+    }
+
+    template <std::uint64_t Caller, std::ptrdiff_t Offset>
+    struct Request
+    {
+        static void Modified(void* slot, Engine::TeleportRequestView* request)
+        {
+            const auto cell = g_fixtureCell.load();
+            const auto room = g_roomId.load();
+            if (cell && room && request && request->skipLoadingScreen && request->interiorCell) {
+                const auto target = request->interiorCell->GetFormID();
+                if (target >= room - 2 && target <= room && (cell == room) != (target == room) &&
+                    !Engine::ReadGlobalLoadingScreenActive() && !Engine::ReadGlobalSkipLoadingScreen()) {
+                    Engine::WriteGlobalSkipLoadingScreen(1);
+                    g_skipUntil = Engine::NowMs() + 3000;
+                    REX::INFO("[Room] Early skip from={:08X} to={:08X} requestedZ={:.4f}", cell, target, request->position.z);
+                }
+            }
+            Original(slot, request);
+        }
+
+        static inline REL::THook Original{ REL::ID(Caller), Offset, Modified };
+    };
+
+    struct StartLoading
+    {
+        static void Modified(void* context, bool first, std::uint32_t type, bool second, bool third)
+        {
+            const bool armed = g_skipUntil.load() && Engine::ReadGlobalSkipLoadingScreen() && !Engine::ReadGlobalLoadingScreenActive();
+            Original(context, first, type, second, third);
+            if (armed && !Engine::ReadGlobalLoadingScreenActive()) {
+                // Leave deferred Havok adds disabled until the move finishes.
+                // The freshly attached floor must participate in placement.
+                Engine::WriteGlobalLoadingMenuSpinnerOnly(0);
+                REX::INFO("[Room] Early skip intercepted spinner");
+            }
+        }
+
+        static inline REL::THook Original{ REL::ID(Engine::IDs::MainUpdate), Engine::Offsets::kMainUpdateStartLoadingCall, Modified };
+    };
 
     // Record both native PositionPlayer calls. Keep the observer out of the swap itself.
     template <std::uint64_t Caller, std::ptrdiff_t Offset>
@@ -25,8 +80,19 @@ namespace
             const auto start = Engine::NowMs();
             g_positioning = true;
             const bool result = Original(player);
+            const auto duration = Engine::NowMs() - start;
+            EndSkip();
+            const auto* main = RE::Main::GetSingleton();
+            auto* current = main && !main->quitGame && !main->resetGame ? RE::PlayerCharacter::GetSingleton() : nullptr;
+            const auto destination = current && current->parentCell ? current->parentCell->GetFormID() : 0;
+            const float height = destination ? current->GetPosition().z : 0.f;
             g_positioning = false;
-            REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={}", cell, Engine::NowMs() - start, result);
+            if (destination) {
+                REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={} to={:08X} z={:.4f}",
+                    cell, duration, result, destination, height);
+            } else {
+                REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={}", cell, duration, result);
+            }
             return result;
         }
 
@@ -209,14 +275,43 @@ namespace
 
     Walk g_walk;
 
+    // Track one visit at a time, including sub-centimetre motion between emitted rows.
+    struct Height
+    {
+        RE::TESFormID cell{};
+        float emitted{};
+        float low{};
+        float high{};
+
+        bool Sample(RE::TESFormID fixtureCell, float z)
+        {
+            if (!fixtureCell || cell != fixtureCell) {
+                *this = { fixtureCell, z, z, z };
+                return fixtureCell != 0;
+            }
+            low = std::min(low, z);
+            high = std::max(high, z);
+            constexpr float kFloorTolerance = 0.01f;  // Test-TransitionRoom.ps1
+            return std::abs(z - emitted) >= kFloorTolerance ||
+                   (std::abs(z) >= kFloorTolerance) != (std::abs(emitted) >= kFloorTolerance);
+        }
+    };
+
     void Sample()
     {
         if (g_positioning.load()) {
             return;
         }
+        if (const auto until = g_skipUntil.load(); until && Engine::NowMs() > until) {
+            EndSkip();
+            REX::WARN("[Room] Early skip expired");
+        }
+        static Height height{};
         const auto* main = RE::Main::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!main || main->quitGame || main->resetGame || !player || !player->parentCell) {
+            height = {};
+            g_fixtureCell = 0;
             return;
         }
         static const auto index = FixtureIndex();
@@ -225,11 +320,17 @@ namespace
         }
         g_roomId = *index + 0x802;
         State state{ .cell = player->parentCell->GetFormID() };
-        g_fixtureCell = state.cell >= *index + 0x800 && state.cell <= *index + 0x802 ? state.cell : 0;
+        const auto fixtureCell = state.cell >= *index + 0x800 && state.cell <= *index + 0x802 ? state.cell : 0;
+        g_fixtureCell = fixtureCell;
         if (const auto* ui = RE::UI::GetSingleton()) {
             static const RE::BSFixedString loading("LoadingMenu"), fader("FaderMenu");
             state.loading = ui->IsMenuOpen(loading);
             state.fader = ui->IsMenuOpen(fader);
+        }
+        // COC briefly assigns the seed's old height before the first cell
+        // attaches. Once sampling has started, include every handoff.
+        if (!height.cell && fixtureCell && (!player->parentCell->IsAttached() || state.loading || state.fader)) {
+            return;
         }
         RE::TESObjectCELL* room = nullptr;
         for (std::uint32_t i = 0; i < state.cells.size(); ++i) {
@@ -242,21 +343,22 @@ namespace
         for (std::uint32_t i = 0; i < state.doors.size(); ++i) {
             state.doors[i] = ReadDoor(*index + 0x810 + i, room, *player);
         }
-        // Compare discrete events every drain. Coordinates accompany each event and heartbeat.
+        // Compare height and discrete events every drain, including both walks.
         const auto now = ::GetTickCount64();
         const auto pos = player->GetPosition();
         g_walk.Update(state, *index, pos.y, now);
         static State previous{};
         static ULONGLONG last{};
-        if (previous == state && now - last < 1000) {
+        if (!height.Sample(fixtureCell, pos.z) && previous == state && now - last < 1000) {
             return;
         }
+        height.emitted = pos.z;
         previous = state;
         last = now;
-        REX::INFO("[Room] cell={:08X} x={:.3f} y={:.3f} z={:.3f} loading={} fader={} cells={},{},{} A={} B={} RA={} RB={} ms={}",
+        REX::INFO("[Room] cell={:08X} x={:.3f} y={:.3f} z={:.4f} loading={} fader={} cells={},{},{} A={} B={} RA={} RB={} ms={} zMin={:.4f} zMax={:.4f}",
             state.cell, pos.x, pos.y, pos.z, int(state.loading), int(state.fader),
             state.cells[0], state.cells[1], state.cells[2], state.doors[0].Text(), state.doors[1].Text(),
-            state.doors[2].Text(), state.doors[3].Text(), now);
+            state.doors[2].Text(), state.doors[3].Text(), now, height.low, height.high);
     }
 
     void Observe() noexcept
@@ -294,7 +396,8 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     using namespace OSF::Seamless::Engine;
     if (!AreInstalled<PositionPlayer<IDs::MainPositionPlayerCaller1, Offsets::kMainCaller1PositionCall>,
                       PositionPlayer<IDs::MainPositionPlayerCaller2, Offsets::kMainCaller2PositionCall>,
-                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x21>, CloseVolume>()) {
+                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x21>, CloseVolume,
+                      Request<61402, 0x4E6>, Request<61390, 0x1746>, StartLoading>()) {
         return false;
     }
     const auto* messages = SFSE::GetMessagingInterface();

@@ -6,6 +6,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch]$Film,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness')
 )
 Set-StrictMode -Version Latest
@@ -19,6 +20,7 @@ $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Environment.ps1"
 . "$HarnessRoot\scripts\Reports.ps1"
 . "$PSScriptRoot\..\profiling\ShipRoute.ps1"
+if ($Film) { . "$project\..\OSF Seamless\tools\live\Film.ps1" }
 $Route = 'TransitionRoom'
 $script:AllowInteractive = $false
 $script:ArtifactRoot = "$project\artifacts\game-tests"
@@ -195,6 +197,48 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     }
 }
 
+function Test-RoomWalk([string]$From,[string]$To,[int]$Sign) {
+    if (!$Film) {
+        Invoke-RoomCrossing $From $To $Sign -Walk
+        return
+    }
+    $state = Get-GameState
+    if (!$state.loaded -or $state.snapshotStale) { throw '[blocked] Need fresh gameplay to film the crossing.' }
+    $clip = Start-Film "crossing-$From"
+    try {
+        Invoke-RoomCrossing $From $To $Sign -Walk
+    } finally {
+        Stop-Film $clip
+        if (!$script:Filming.WaitForExit(5000) -or $script:Filming.ExitCode -ne 0) {
+            throw "[blocked] Recording failed in $clip."
+        }
+    }
+    $recording = Read-JsonFile "$clip\recording.json"
+    $video = $recording.video
+    $expected = 4L * $video.width * $video.height * $video.frames
+    Assert-Test ($recording.completed -and $video.frames -gt 0 -and (Get-Item "$clip\video.bgra").Length -eq $expected) "Captured walk from $From" $video
+}
+
+function Test-RoomFloor {
+    # Include transfer frames and excursions between screenshots, including the
+    # first sample in the destination before the door finishes opening.
+    $observations = Get-Content -LiteralPath $observerLog
+    $Run.swaps = @($observations -match 'PositionPlayer from=')
+    $Run.prevented = @($observations -match 'Prevented ')
+    Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention' $Run.prevented
+    Assert-Test ($Run.swaps.Count -eq 8 -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq 8) 'Eight player transfers were recorded' $Run.swaps
+    $heights = foreach ($line in $observations) {
+        if ($line -match "\[Room\] (cell|PositionPlayer from)=${prefix}00080[012] ") {
+            foreach ($match in [regex]::Matches($line, ' z(?:Min|Max)?=(\S+)')) {
+                [double]$match.Groups[1].Value
+            }
+        }
+    }
+    $range = $heights | Measure-Object -Minimum -Maximum
+    $Run.floorRange = @{ min=$range.Minimum; max=$range.Maximum }
+    Assert-Test ($range.Count -gt 8 -and $range.Minimum -gt -.01 -and $range.Maximum -lt .01) 'Height stayed within 1 cm of the deck during travel' $Run.floorRange
+}
+
 $lock = $null
 $walkEvent = $null
 $outcome = 'blocked'
@@ -239,15 +283,9 @@ try {
     # Walk clear of the last exit. No setpos commands on the second lap.
     Send-ShipCommand 'player.setangle z 180'
     Invoke-RoomWalk 'A' -1 'back in A'
-    Invoke-RoomCrossing 'A' 'B' 1 -Walk
-    Invoke-RoomCrossing 'B' 'A' -1 -Walk
-    foreach ($end in 'A','B','walk-A','walk-B') {
-        Assert-Test ([Math]::Abs($Run.floor[$end]) -lt .3) "Chamber floor held at $end" $Run.floor[$end]
-    }
-    $Run.swaps = @(Select-String -Path $observerLog -Pattern 'PositionPlayer from=' | ForEach-Object Line)
-    Assert-Test ($Run.swaps.Count -eq 8) 'Eight player transfers were recorded' $Run.swaps
-    $Run.prevented = @(Select-String -Path $observerLog -Pattern 'Prevented ' | ForEach-Object Line)
-    Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention' $Run.prevented
+    Test-RoomWalk 'A' 'B' 1
+    Test-RoomWalk 'B' 'A' -1
+    Test-RoomFloor
     $outcome = 'passed'
     $message = 'Two native round trips completed, including one on foot. Review the screenshots separately.'
 } catch {
