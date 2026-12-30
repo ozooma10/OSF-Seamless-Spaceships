@@ -184,7 +184,8 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     $exitDoor = $ids["R$To"]
     $heading = if ($Sign -eq 1) { 0 } else { 180 }
     if ($Docked) { $heading = ($heading + [double]$Run.kits[$From].yaw * 180 / [Math]::PI + 360) % 360 }
-    Send-ShipCommand "player.setangle z $heading"
+    # A half-turn at a rotated port can wrap close to zero. Keep exponents out of the console command.
+    Send-ShipCommand ('player.setangle z ' + $heading.ToString('0.###############',[Globalization.CultureInfo]::InvariantCulture))
     Send-ShipCommand "player.setangle x 0"
     if (!$Walk) { Send-ShipCommand "player.setpos y $(-1.85*$Sign)" }
     Start-Sleep -Milliseconds 500
