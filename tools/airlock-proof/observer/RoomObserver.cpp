@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string_view>
 
 namespace
 {
@@ -15,6 +16,57 @@ namespace
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_fixtureCell{};
     std::atomic<RE::TESFormID> g_boarding{};
+
+    // One chamber visit. A failed lookup must not disarm placement or LeaveOrbit.
+    struct DockSystem
+    {
+        RE::TESFormID home{};
+        RE::TESFormID partner{};
+        RE::TESFormID system{};
+    };
+    std::atomic<DockSystem> g_dockSystem{};
+
+    void EndCrossing()
+    {
+        g_boarding = 0;
+        g_dockSystem.store({});
+    }
+
+    // The player still belongs to the departing interior here. Steam .244
+    // RVAs 16E83AB and 16E83B7 resolve a system from the current body.
+    DockSystem CaptureSystem(RE::PlayerCharacter& player, RE::TESFormID from)
+    {
+        const bool live = RE::PlayerCharacter::GetSingleton() == &player && !Engine::IsWorldGoingAway();
+        const auto home = live ? Engine::GetPlayerHomeShipSafe(&player) : nullptr;
+        const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
+        DockSystem pair{ home ? home->GetFormID() : 0, partner ? partner->GetFormID() : 0 };
+        RE::TESFormID body{};
+        std::string_view status;
+        if (!live) {
+            status = "world-reset";
+        } else if (!partner || partner->IsDisabled() || partner->IsDeleted()) {
+            status = "no-partner";
+        } else if (!Orbit::Observe().attached) {
+            status = "orbit-detached";
+        } else if (Engine::GetShipOfCell(player.parentCell).get() != (from == Dock::g_shipCell.load() ? home.get() : partner)) {
+            status = "owner-mismatch";
+        } else {
+            body = RE::BGSPlanet::GetCurrentBodyFormID().value_or(0);
+            const auto system = body ? RE::BSGalaxy::GetSystemFormID(body).value_or(0) : 0;
+            const auto* star = system ? RE::TESForm::LookupByID(system) : nullptr;
+            if (!system) {
+                status = body ? "no-system" : "no-body";
+            } else if (!star || !star->Is(RE::FormType::kSTDT) || star->IsDeleted()) {
+                status = "invalid-star";
+            } else {
+                pair.system = system;
+                status = "ready";
+            }
+        }
+        REX::INFO("[Dock] systemCapture from={:08X} home={:08X} partner={:08X} body={:08X} system={:08X} status={}",
+            from, pair.home, pair.partner, body, pair.system, status);
+        return pair;
+    }
 
     // A chamber has no vessel. The normal fallback at 102642+D14 can then
     // place The Eye billions of metres from its docked ship. Keep the frame
@@ -70,26 +122,59 @@ namespace
         static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), 0x1234, Modified };
     };
 
-    // The Eye and its docked ship are in the same system. Only correct
-    // a request to switch systems on the way back from this chamber.
+    std::string_view CorrectReturn(RE::TESFormID& system, RE::TESFormID vessel)
+    {
+        const auto entry = g_dockSystem.load();
+        if (!entry.system) {
+            return "no-capture";
+        }
+        if (!vessel || vessel != entry.home || vessel != g_boarding.load()) {
+            return "unexpected-vessel";
+        }
+        if (Engine::IsWorldGoingAway()) {
+            return "world-reset";
+        }
+        if (!Orbit::Observe().attached) {
+            return "orbit-detached";
+        }
+        const auto home = Engine::GetPlayerHomeShipSafe(RE::PlayerCharacter::GetSingleton());
+        if (!home || home->GetFormID() != entry.home || !home->IsSpaceshipDocked()) {
+            return "home-not-docked";
+        }
+        const auto* partner = Engine::GetDockedPartnerShipRef(home.get());
+        if (!partner || partner->GetFormID() != entry.partner || partner->IsDisabled() || partner->IsDeleted()) {
+            return "partner-changed";
+        }
+        if (!home->parentCell || home->parentCell->GetFormID() != Dock::kOrbit) {
+            return "parent-changed";
+        }
+        if (system == entry.system) {
+            return "already-requested";
+        }
+        system = entry.system;
+        return "corrected";
+    }
+
+    // 102641 calls 97891 on both branches. Observe the matching system
+    // untouched at +BBB. Only +35E can change the argument on ship return.
+    template <std::ptrdiff_t Offset>
     struct ChangeSystem
     {
-        static void Modified(std::uint32_t system, RE::TESFormID vessel)
+        static void Modified(RE::TESFormID system, RE::TESFormID vessel)
         {
-            if (vessel && vessel != Dock::kEye && vessel == g_boarding.load() &&
-                g_positioning.load() && g_fixtureCell.load() == g_roomId.load() && Orbit::Observe().attached) {
-                const auto home = Engine::GetPlayerHomeShipSafe(RE::PlayerCharacter::GetSingleton());
-                const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
-                if (partner && partner->GetFormID() == Dock::kEye && home->GetFormID() == vessel &&
-                    home->parentCell && home->parentCell->GetFormID() == Dock::kOrbit) {
-                    REX::INFO("[Dock] Preserving The Eye system instead of {:08X} at {:08X}", system, vessel);
-                    system = 0x5E60A;
+            if (Dock::g_shipCell.load() && g_positioning.load() && g_fixtureCell.load() == g_roomId.load()) {
+                const auto requested = system;
+                std::string_view status = "observed";
+                if constexpr (Offset == 0x35E) {
+                    status = CorrectReturn(system, vessel);
                 }
+                REX::INFO("[Dock] systemCall site={:X} vessel={:08X} requested={:08X} applied={:08X} status={}",
+                    Offset, vessel, requested, system, status);
             }
             Original(system, vessel);
         }
 
-        static inline REL::THook Original{ REL::ID(102641), 0x35E, Modified };
+        static inline REL::THook Original{ REL::ID(102641), Offset, Modified };
     };
 
     // The engine requests a no-fade move but does not set the corresponding
@@ -153,13 +238,17 @@ namespace
         {
             const auto cell = g_fixtureCell.load();
             if (!cell || !player || !player->parentCell || player->parentCell->GetFormID() != cell) {
+                EndCrossing();
                 return Original(player);
             }
-            const auto start = Engine::NowMs();
-            if (cell != g_roomId.load()) {
-                g_boarding = 0;
-            }
             g_positioning = true;
+            if (cell != g_roomId.load()) {
+                EndCrossing();
+                if (Dock::g_shipCell.load()) {
+                    g_dockSystem.store(CaptureSystem(*player, cell));
+                }
+            }
+            const auto start = Engine::NowMs();
             const bool result = Original(player);
             const auto duration = Engine::NowMs() - start;
             EndSkip();
@@ -167,8 +256,8 @@ namespace
             auto* current = main && !main->quitGame && !main->resetGame ? RE::PlayerCharacter::GetSingleton() : nullptr;
             const auto destination = current && current->parentCell ? current->parentCell->GetFormID() : 0;
             const float height = destination ? Dock::Local(destination, current->GetPosition()).z : 0.f;
-            if (!result || destination != g_roomId.load()) {
-                g_boarding = 0;
+            if (!result || cell == g_roomId.load() || destination != g_roomId.load() || !g_boarding.load()) {
+                EndCrossing();
             }
             g_positioning = false;
             if (destination) {
@@ -420,6 +509,7 @@ namespace
         }
         if (const auto until = g_skipUntil.load(); until && Engine::NowMs() > until) {
             EndSkip();
+            EndCrossing();
             REX::WARN("[Room] Early skip expired");
         }
         static Height height{};
@@ -428,7 +518,7 @@ namespace
         if (!main || main->quitGame || main->resetGame || !player || !player->parentCell) {
             height = {};
             g_fixtureCell = 0;
-            g_boarding = 0;
+            EndCrossing();
             return;
         }
         static const auto index = FixtureIndex();
@@ -451,6 +541,9 @@ namespace
         const auto roomId = *index + 0x802;
         const auto fixtureCell = state.cell == roomId || Dock::IsEndpoint(state.cell, roomId) ? state.cell : 0;
         g_fixtureCell = fixtureCell;
+        if (g_boarding.load() && fixtureCell != roomId) {
+            EndCrossing();
+        }
         // COC briefly assigns the seed's old height before the first cell
         // attaches. Once sampling has started, include every handoff.
         if (!height.cell && fixtureCell && (!player->parentCell->IsAttached() || state.loading || state.fader)) {
@@ -521,7 +614,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     using namespace OSF::Seamless::Engine;
     if (!AreInstalled<PositionPlayer<IDs::MainPositionPlayerCaller1, Offsets::kMainCaller1PositionCall>,
                       PositionPlayer<IDs::MainPositionPlayerCaller2, Offsets::kMainCaller2PositionCall>,
-                      DockPlacement, LeaveOrbit, ChangeSystem, CloseVolume,
+                      DockPlacement, LeaveOrbit, ChangeSystem<0x35E>, ChangeSystem<0xBBB>, CloseVolume,
                       RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x33, RE::TESObjectREFR*>,
                       Request<61402, 0x4E6>, Request<61390, 0x1746>, StartLoading>()) {
         return false;
