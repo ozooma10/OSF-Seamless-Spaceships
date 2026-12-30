@@ -48,7 +48,7 @@ The bay works as it does without the setting in a fight, on worlds with safe air
 
 ## Languages
 
-With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. The prompts at doors and hatches need an OSF Settings release after 1.4.1. With an older one, or none, they are in English.
+With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. The prompts at doors and hatches need OSF Settings 1.5.0. With an older one, or none, they are in English.
 
 Each language is one file, `assets/translations/<language>/seamlessspaceships.json`, which OSF Settings reads from `SFSE/Plugins/OSF/Settings/translations`. `text` has the prompts, the rest is the settings page. The [OSF Settings localization guide](https://github.com/ozooma10/osf-settings/blob/main/docs/LOCALIZATION.md) describes the format. Anyone can add or replace a language there without a new build.
 
