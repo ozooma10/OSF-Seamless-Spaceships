@@ -267,14 +267,14 @@ namespace
             const auto* main = RE::Main::GetSingleton();
             auto* current = main && !main->quitGame && !main->resetGame ? RE::PlayerCharacter::GetSingleton() : nullptr;
             const auto destination = current && current->parentCell ? current->parentCell->GetFormID() : 0;
-            const float height = destination ? Dock::Local(destination, current->GetPosition()).z : 0.f;
+            const auto at = destination ? Dock::Local(destination, current->GetPosition()) : RE::NiPoint3{};
             if (!result || cell == g_roomId.load() || destination != g_roomId.load() || !g_boarding.load()) {
                 EndCrossing();
             }
             g_positioning = false;
             if (destination) {
-                REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={} to={:08X} z={:.4f}",
-                    cell, duration, result, destination, height);
+                REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={} to={:08X} z={:.4f} x={:.4f} y={:.4f}",
+                    cell, duration, result, destination, at.z, at.x, at.y);
             } else {
                 REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={}", cell, duration, result);
             }
@@ -554,21 +554,27 @@ namespace
     struct Height
     {
         RE::TESFormID cell{};
-        float emitted{};
+        RE::NiPoint3 emitted{};
         float low{};
         float high{};
+        std::uint32_t row{};
 
-        bool Sample(RE::TESFormID fixtureCell, float z)
+        bool Sample(RE::TESFormID fixtureCell, const RE::NiPoint3& pos)
         {
             if (!fixtureCell || cell != fixtureCell) {
-                *this = { fixtureCell, z, z, z };
+                *this = { fixtureCell, pos, pos.z, pos.z };
                 return fixtureCell != 0;
             }
-            low = std::min(low, z);
-            high = std::max(high, z);
+            low = std::min(low, pos.z);
+            high = std::max(high, pos.z);
+            // A later step on flat deck can hide beneath the running maximum
+            // of a stock obstacle. Keep every distinct station position.
+            if (Dock::g_mounted.load() && cell == Dock::g_ends[1].cell) {
+                return pos != emitted;
+            }
             constexpr float kFloorTolerance = 0.01f;  // Test-TransitionRoom.ps1
-            return std::abs(z - emitted) >= kFloorTolerance ||
-                   (std::abs(z) >= kFloorTolerance) != (std::abs(emitted) >= kFloorTolerance);
+            return std::abs(pos.z - emitted.z) >= kFloorTolerance ||
+                   (std::abs(pos.z) >= kFloorTolerance) != (std::abs(emitted.z) >= kFloorTolerance);
         }
     };
 
@@ -640,16 +646,16 @@ namespace
         g_walk.Update(state, *index, pos.y, now);
         static State previous{};
         static ULONGLONG last{};
-        if (!height.Sample(fixtureCell, pos.z) && previous == state && now - last < 1000) {
+        if (!height.Sample(fixtureCell, pos) && previous == state && now - last < 1000) {
             return;
         }
-        height.emitted = pos.z;
+        height.emitted = pos;
         previous = state;
         last = now;
-        REX::INFO("[Room] cell={:08X} x={:.3f} y={:.3f} z={:.4f} loading={} fader={} cells={},{},{} A={} B={} RA={} RB={} ms={} zMin={:.4f} zMax={:.4f}",
+        REX::INFO("[Room] cell={:08X} x={:.4f} y={:.4f} z={:.4f} loading={} fader={} cells={},{},{} A={} B={} RA={} RB={} ms={} zMin={:.4f} zMax={:.4f} row={}",
             state.cell, pos.x, pos.y, pos.z, int(state.loading), int(state.fader),
             state.cells[0], state.cells[1], state.cells[2], state.doors[0].Text(), state.doors[1].Text(),
-            state.doors[2].Text(), state.doors[3].Text(), now, height.low, height.high);
+            state.doors[2].Text(), state.doors[3].Text(), now, height.low, height.high, ++height.row);
     }
 
     void Observe() noexcept
