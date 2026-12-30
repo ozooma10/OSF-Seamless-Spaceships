@@ -42,10 +42,10 @@ function Enter-DockedShip {
     Start-Sleep -Seconds 3
 }
 
-function Test-DockState([string]$Side) {
+function Test-DockState([string]$Side, [long]$After = 0) {
     $owner = @{ A=$Run.berth.home; B='00012894'; Room='00000000' }[$Side]
     $row = Wait-Observed "Observe vessel in $Side" { Read-DockLine 'home=' } {
-        param($r) $r -and $r.cell -eq $cells[$Side]
+        param($r) $r -and $r.cell -eq $cells[$Side] -and [long]$r.tick -gt $After
     } 6
     $Run.dockStates += $row
     Assert-Test ($row.owner -eq $owner -and $row.home -eq $Run.berth.home -and
@@ -54,8 +54,9 @@ function Test-DockState([string]$Side) {
         $row.linkA -eq $Run.berth.station.ref -and $row.linkB -eq $Run.berth.ship.ref) "Dock and stock doors remain linked in $Side" $row
     if ($Side -ne 'Room') {
         Assert-Test ($row.attached -eq 'true' -and $row.space -eq 'true' -and
+            $row.home3D -eq 'true' -and $row.station3D -eq 'true' -and
             $row.parent -eq $Run.control[$Side].parent -and $row.stationParent -eq $Run.control[$Side].stationParent
-        ) "Vessel parents match direct travel in $Side" $row
+        ) "Both exteriors are loaded and vessel parents match direct travel in $Side" $row
     }
 }
 
@@ -117,5 +118,16 @@ function Invoke-DockedRoom {
     Start-Sleep -Seconds 5
     Save-RoomState 'settled-ship'
     Test-RoomFloor
-    Test-DockState 'A'
+    Test-DockState 'A' -After (Read-DockLine 'home=').tick
+
+    # Ordinary undocking must still release the ship and both boarding doors.
+    $Run.undockAfter = [long]$Run.dockStates[-1].tick
+    Send-ShipCommand "$($Run.berth.home).InstantUndock"
+    $Run.undocked = Wait-Observed 'Deliberate undock after the airlock return' { Read-DockLine 'home=' } {
+        param($r)
+        $r -and [long]$r.tick -gt $Run.undockAfter -and $r.home -eq $Run.berth.home -and
+            $r.cell -eq $cells.A -and $r.owner -eq $Run.berth.home -and $r.inSpace -eq 'true' -and
+            $r.docked -eq 'false' -and $r.partner -eq '00000000' -and
+            $r.linkA -eq '00000000' -and $r.linkB -eq '00000000'
+    } 15
 }

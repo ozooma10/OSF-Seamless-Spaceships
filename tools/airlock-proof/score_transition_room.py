@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -75,6 +76,45 @@ def review_clip(folder, log):
                 stable=len(swaps) == 2 and all(h["largestChange"] < 10 for h in handoffs))
 
 
+def dock_window(result, walk):
+    """Keep the last docked reading separate from the requested undock."""
+    rows = [dict(re.findall(r"(\w+)=(\S+)", line)) for line in walk.splitlines() if "[Dock] home=" in line]
+    if "undockAfter" not in result:
+        return rows, False if any("tick" in row for row in rows) else None
+    cutoff = str(result["undockAfter"])
+    index = next((i for i, row in enumerate(rows) if row.get("tick") == cutoff), None)
+    if index is None or not result.get("dockStates") or rows[index] != result["dockStates"][-1]:
+        return [], False
+    berth, after = result["berth"], result.get("undocked")
+    released = (after in rows[index + 1:] and int(after.get("tick", 0)) > int(cutoff)
+                and after["cell"] == berth["ship"]["port"] and after["home"] == after["owner"] == berth["home"]
+                and after["inSpace"] == "true" and after["docked"] == "false" and after["partner"] == "00000000"
+                and after["linkA"] == after["linkB"] == "00000000")
+    return rows[:index + 1], released
+
+
+def placement(control, endpoints):
+    """Compare each exterior to its pose after crossing through the original doors."""
+    offsets, turns = [], []
+    for row in endpoints:
+        target = control.get(row["cell"], {})
+        for field in ("shipPose", "stationPose"):
+            if field not in row or field not in target:
+                return None
+            try:
+                before, after = (list(map(float, r[field].split(","))) for r in (target, row))
+            except ValueError:
+                return {"matched": False}
+            if len(before) != 6 or len(after) != 6 or not all(map(math.isfinite, before + after)):
+                return {"matched": False}
+            offsets.append(math.dist(before[:3], after[:3]))
+            turns.extend(abs(math.remainder(a - b, math.tau)) for a, b in zip(before[3:], after[3:]))
+    if not offsets:
+        return None
+    return dict(maxMeters=round(max(offsets), 5), maxRadians=round(max(turns), 6),
+                matched=max(offsets) < .01 and max(turns) < .001)
+
+
 def check_dock(result, log):
     berth = result["berth"]
     rows = result.get("dockStates", [])
@@ -84,7 +124,7 @@ def check_dock(result, log):
     owners = [berth["home"], "00000000", "00012894", "00000000", berth["home"]]
     moves = re.findall(r"PositionPlayer from=(\w+) .*?returned=true to=(\w+) z=", log)
     walk = log.rpartition("[Dock] mounted=")[2]
-    samples = [dict(re.findall(r"(\w+)=(\S+)", line)) for line in walk.splitlines() if "[Dock] home=" in line]
+    samples, released = dock_window(result, walk)
     # The occupied vessel can change parent when the player boards. Compare
     # both actual parents with a direct boarding of the same pair of ships.
     control = {r["cell"]: r for r in result.get("control", {}).values()}
@@ -94,13 +134,18 @@ def check_dock(result, log):
     links = bool(samples) and all(row.get("linkA") == berth["station"]["ref"] and row.get("linkB") == berth["ship"]["ref"]
                                   for row in samples)
     endpoints = [row for row in rows if row["cell"] != room]
+    aboard = [row for row in samples if row["cell"] in control]
+    poses = placement(control, aboard)
+    exterior = (all(row.get("station3D") == row.get("home3D") == "true" for row in aboard)
+                if any("station3D" in row for row in aboard) else None)
     same = (len(control) == 2 and [row["cell"] for row in endpoints] == [ship, station, ship]
             and all(row["cell"] in control and all(row[k] == control[row["cell"]][k]
                     for k in ("owner", "parent", "stationParent", "space", "attached", "partner", "docked")) for row in endpoints))
     route = moves == list(zip(path, path[1:]))
     ownership = [row["cell"] for row in rows] == path and [row["owner"] for row in rows] == owners
     return dict(path=path, confirmed=route, samples=len(samples), docked=docked, matchesStock=same and ownership,
-                originalDoorsLinked=links, galaxy=berth["orbit"],
+                originalDoorsLinked=links, undockedOnRequest=released, galaxy=berth["orbit"],
+                placement=poses, exteriorsLoaded=exterior, markerKept=walk.count("Kept occupied docking marker"),
                 attachedInRoom=[r["attached"] == "true" for r in rows if r["cell"] == room],
                 liningHeld=walk.count("Held chamber lining"), guardedTransfers=walk.count("Prevented "),
                 loadingOrFade=bool(re.search(r"\[Room\] cell=.*(?:loading=1|fader=1)", walk)))
@@ -129,6 +174,8 @@ def main():
         dock = check_dock(result, log) if "walk-A-start" in result.get("stages", {}) else {}
         report["dock"] = dock
         report["passed"] = (passed and dock.get("confirmed", False) and dock["docked"] and dock["matchesStock"]
+                            and dock["undockedOnRequest"] is True and dock["exteriorsLoaded"] is True
+                            and dock["placement"] is not None and dock["placement"]["matched"]
                             and dock["originalDoorsLinked"] and not dock["loadingOrFade"] and not dock["guardedTransfers"])
     summary = json.dumps(report, indent=2)
     print(summary)

@@ -3,7 +3,9 @@
 
 #include <array>
 #include <cmath>
+#include <format>
 #include <numbers>
+#include <string>
 
 // Only used by the disposable docked fixture. Resolve both ends through the
 // current home ship, never through a recorded FF reference or a fixed port.
@@ -156,11 +158,19 @@ namespace Dock
             return;
         }
         const bool docked = home->IsSpaceshipDocked();
-        const auto* partner = docked ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
+        const auto* partner = Engine::GetDockedPartnerShipRef(home.get());
         auto* cell = player.parentCell;
         const auto owner = cell->IsInterior() ? Engine::GetShipOfCell(cell) : nullptr;
         const auto orbit = Orbit::Observe();
-        const auto* station = RE::TESForm::LookupByID<RE::TESObjectREFR>(kEye);
+        auto* station = RE::TESForm::LookupByID<RE::TESObjectREFR>(kEye);
+        const auto placement = [](const RE::TESObjectREFR* ref) {
+            if (!ref) {
+                return std::string("missing");
+            }
+            const auto pos = ref->GetPosition();
+            const auto rot = ref->GetAngle();
+            return std::format("{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.6f}", pos.x, pos.y, pos.z, rot.x, rot.y, rot.z);
+        };
         const auto port = [](const End& end) -> RE::TESFormID {
             auto* door = end.port ? RE::TESForm::LookupByID<RE::TESObjectREFR>(end.port) : nullptr;
             const auto* extra = door && door->extraDataList ? door->extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
@@ -170,13 +180,16 @@ namespace Dock
             }
             return 0;
         };
-        REX::INFO("[Dock] home={:08X} cell={:08X} owner={:08X} partner={:08X} inSpace={} docked={} landed={} home3D={} galaxy={:08X} space={} attached={} parent={:08X} stationParent={:08X} linkA={:08X} linkB={:08X}",
+        REX::INFO("[Dock] home={:08X} cell={:08X} owner={:08X} partner={:08X} inSpace={} docked={} landed={} home3D={} "
+                  "galaxy={:08X} space={} attached={} parent={:08X} stationParent={:08X} linkA={:08X} linkB={:08X} tick={} "
+                  "station3D={} shipPose={} stationPose={}",
             home->GetFormID(), cell->GetFormID(), owner ? owner->GetFormID() : 0, partner ? partner->GetFormID() : 0,
             home->IsInSpace(true), docked, home->IsSpaceshipLanded(), home->Get3D(false) != nullptr,
             orbit.galaxy, orbit.space, orbit.attached, home->parentCell ? home->parentCell->GetFormID() : 0,
             station && station->parentCell ? station->parentCell->GetFormID() : 0,
-            port(g_ends[0]), port(g_ends[1]));
-        if (!partner || partner->GetFormID() != kEye || !owner || owner.get() != home.get() ||
+            port(g_ends[0]), port(g_ends[1]), now, station && station->Get3D(false) != nullptr,
+            placement(home.get()), placement(station));
+        if (!docked || !partner || partner->GetFormID() != kEye || !owner || owner.get() != home.get() ||
             !cell->IsAttached() || g_ends[0].cell) {
             return;
         }
