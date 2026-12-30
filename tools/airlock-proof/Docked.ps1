@@ -25,7 +25,10 @@ function Enter-DockedShip {
     }
     Send-ShipCommand 'cgf "Game.FastTravel" 00012894'
     Start-Sleep -Seconds 5
-    $null = Wait-ShipCell $pad.cellFormId -Outside
+    $null = Wait-Observed "Cell $($pad.cellFormId) (outside=True)" { Get-GameState } {
+        param($s)
+        $s.loaded -and !$s.snapshotStale -and $s.cellFormId -and $s.cellFormId -ne $pad.cellFormId
+    } 180
     Send-ShipCommand "$shipId.InstantDock 00012894"
     Start-Sleep -Seconds 4
     Send-ShipCommand "player.moveto $shipId"
