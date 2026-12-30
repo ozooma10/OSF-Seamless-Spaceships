@@ -35,12 +35,12 @@
       "disabledHint": "Najpierw włącz mod."
     },
     "autoClimb": {
-      "label": "Używaj drabiny od razu po otwarciu włazu",
+      "label": "Od razu używaj drabiny",
       "hint": "Wyłączone: naciśnięcie E otwiera właz. Potem możesz użyć plecaka odrzutowego, zeskoczyć lub ponownie nacisnąć E, aby użyć drabiny.",
       "disabledHint": "Najpierw włącz mod i „Otwieraj włazy z drabiną”."
     },
     "jumpPrompt": {
-      "label": "Pokazuj „Przeskocz” przy włazach z drabiną",
+      "label": "Pokazuj „Przeskocz” przy włazach",
       "hint": "Pozwala od razu przejść przez zamknięty właz klawiszem skoku.",
       "disabledHint": "Najpierw włącz mod i „Otwieraj włazy z drabiną”."
     }

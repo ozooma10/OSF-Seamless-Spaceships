@@ -25,7 +25,7 @@
       "disabledHint": "Ative o mod primeiro."
     },
     "bayAirlock": {
-      "label": "Usar docas de aterrissagem como eclusas",
+      "label": "Usar docas como eclusas",
       "hint": "Onde o ar é perigoso, a rampa sobe antes que a porta da doca ou a escotilha com escada se abra. Não tem efeito onde você vai direto para o outro lado.",
       "disabledHint": "Ative o mod primeiro."
     },
@@ -40,7 +40,7 @@
       "disabledHint": "Ative primeiro o mod e \"Abrir escotilhas com escada\"."
     },
     "jumpPrompt": {
-      "label": "Mostrar \"Atravessar com um pulo\" nas escotilhas",
+      "label": "Mostrar \"Atravessar com um pulo\"",
       "hint": "Permite atravessar direto uma escotilha fechada com a tecla de pulo.",
       "disabledHint": "Ative primeiro o mod e \"Abrir escotilhas com escada\"."
     }

@@ -25,7 +25,7 @@
       "disabledHint": "Activa primero el mod."
     },
     "bayAirlock": {
-      "label": "Usar los muelles de aterrizaje como esclusas",
+      "label": "Usar los muelles como esclusas",
       "hint": "Donde el aire es peligroso, la rampa sube antes de que se abra la puerta del muelle o la escotilla con escalera. No tiene efecto donde pasas directamente al otro lado.",
       "disabledHint": "Activa primero el mod."
     },
@@ -40,7 +40,7 @@
       "disabledHint": "Activa primero el mod y «Abrir escotillas con escalera»."
     },
     "jumpPrompt": {
-      "label": "Mostrar «Cruzar de un salto» en las escotillas",
+      "label": "Mostrar «Cruzar de un salto»",
       "hint": "Permite pasar directamente por una escotilla cerrada con la tecla de salto.",
       "disabledHint": "Activa primero el mod y «Abrir escotillas con escalera»."
     }

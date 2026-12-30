@@ -25,7 +25,7 @@
       "disabledHint": "Activez d'abord le mod."
     },
     "bayAirlock": {
-      "label": "Utiliser les baies d'atterrissage comme sas",
+      "label": "Utiliser les baies comme sas",
       "hint": "Là où l'air est dangereux, la rampe remonte avant que la porte de la baie ou la trappe à échelle ne s'ouvre. Sans effet là où vous passez directement.",
       "disabledHint": "Activez d'abord le mod."
     },
@@ -35,12 +35,12 @@
       "disabledHint": "Activez d'abord le mod."
     },
     "autoClimb": {
-      "label": "Prendre l'échelle à l'ouverture des trappes",
+      "label": "Prendre l'échelle à l'ouverture",
       "hint": "Désactivé : appuyer sur E ouvre la trappe. Vous pouvez ensuite utiliser le jet-pack, vous laisser tomber ou appuyer de nouveau sur E pour prendre l'échelle.",
       "disabledHint": "Activez d'abord le mod et « Ouvrir les trappes à échelle »."
     },
     "jumpPrompt": {
-      "label": "Afficher « Passer d'un saut » aux trappes",
+      "label": "Afficher « Passer d'un saut »",
       "hint": "Permet de passer directement par une trappe fermée avec la touche de saut.",
       "disabledHint": "Activez d'abord le mod et « Ouvrir les trappes à échelle »."
     }

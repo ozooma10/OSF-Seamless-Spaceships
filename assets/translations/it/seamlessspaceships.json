@@ -20,12 +20,12 @@
       "disabledHint": "Attiva prima la mod."
     },
     "walkThrough": {
-      "label": "Attraversa a piedi le porte di atterraggio",
+      "label": "Attraversa a piedi le porte",
       "hint": "Disattivato: la porta ti porta direttamente dall'altra parte, senza schermata di caricamento.",
       "disabledHint": "Attiva prima la mod."
     },
     "bayAirlock": {
-      "label": "Usa le sezioni di atterraggio come camere stagne",
+      "label": "Usa le sezioni come camere stagne",
       "hint": "Dove l'aria è pericolosa, la rampa si solleva prima che si apra la porta della sezione di atterraggio o il portello con scala. Non ha effetto dove passi direttamente dall'altra parte.",
       "disabledHint": "Attiva prima la mod."
     },
@@ -40,7 +40,7 @@
       "disabledHint": "Attiva prima la mod e \"Apri i portelli con scala\"."
     },
     "jumpPrompt": {
-      "label": "Mostra \"Attraversa con un salto\" ai portelli",
+      "label": "Mostra \"Attraversa con un salto\"",
       "hint": "Ti permette di attraversare direttamente un portello chiuso con il tasto di salto.",
       "disabledHint": "Attiva prima la mod e \"Apri i portelli con scala\"."
     }
