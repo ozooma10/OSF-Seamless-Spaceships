@@ -1,25 +1,29 @@
 #requires -Version 7.2
 <#
 .SYNOPSIS
-    Check the native transition room with two stationary interiors. Run via the local game queue.
-    Only the initial COC forces a cell change. Repeat on foot with the game's auto-move.
+    Check the native transition room between fixed interiors or a ship and station (-Docked).
+    Use the game queue. The measured walks use the game's auto-move.
 #>
 [CmdletBinding()]
 param(
     [switch]$Film,
+    [switch]$Docked,
+    [switch]$Survey,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness')
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"
-$plugin = 'OSFTransitionRoom.esm'
+$plugin = if ($Docked) { 'OSFDockedRoom.esm' } else { 'OSFTransitionRoom.esm' }
 $HarnessRoot = [IO.Path]::GetFullPath($HarnessRoot)
 . "$HarnessRoot\scripts\Common.ps1"
 . "$HarnessRoot\scripts\Environment.ps1"
 . "$HarnessRoot\scripts\Reports.ps1"
 . "$PSScriptRoot\..\profiling\ShipRoute.ps1"
+if ($Docked) { . "$PSScriptRoot\Docked.ps1" }
 if ($Film) { . "$project\..\OSF Seamless\tools\live\Film.ps1" }
 $Route = 'TransitionRoom'
 $script:AllowInteractive = $false
@@ -77,7 +81,8 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $file).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash "$bin\$name").Hash) { throw "Wrong staged $name" }
     }
-    Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$PSScriptRoot\observer\RoomObserver.cpp" $Run.path
+    Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$PSScriptRoot\observer\RoomObserver.cpp",
+        "$PSScriptRoot\observer\Dock.h","$PSScriptRoot\observer\Orbit.h","$PSScriptRoot\Docked.ps1" $Run.path
 }
 
 function Read-Room {
@@ -99,6 +104,7 @@ function Read-Room {
 function Save-RoomState([string]$Name) {
     $state = Get-GameState
     $data = @{game=$state; observer=Read-Room}
+    if ($Docked -and $Run.ContainsKey('kits')) { $data.local = Get-RoomPosition $state }
     $Run.stages[$Name] = $data
     Add-Evidence 'stage' $Name $data
     Write-Host "$Name $('{0:X8}' -f $state.cellFormId) $($state.position | ConvertTo-Json -Compress)"
@@ -108,7 +114,14 @@ function Save-RoomState([string]$Name) {
 function Wait-RoomCell([string]$Id,[string]$Phase) {
     $profiler = "$HarnessRoot\build\bin\OSFBootProfile.exe"
     $profile = "$($Run.path)\wait-$Phase.prof"
-    $null = Wait-Observed $Phase { Get-GameState } {
+    $null = Wait-Observed $Phase {
+        try { Get-GameState } catch {
+            # Only retry a read. Never replay a door activation after failure.
+            if ($_.Exception.Message -ne '[blocked] Game command status failed: Could not open JSON file') { throw }
+            Start-Sleep -Milliseconds 150
+            Get-GameState
+        }
+    } {
         param($s)
         if ($s.snapshotAgeMs -gt 950 -and (Test-Path $profiler) -and !(Test-Path $profile)) {
             $owned = Get-OwnedGame
@@ -132,14 +145,27 @@ function Wait-RoomDoor([string]$Side,[int]$State) {
     } 8
 }
 
+function Get-RoomPosition($State) {
+    $p = $State.position
+    if (!$Docked) { return $p }
+    $cell = '{0:X8}' -f $State.cellFormId
+    if ($cell -eq $cells.Room) { return $p }
+    $kit = if ($cell -eq $cells.A) { $Run.kits.A } elseif ($cell -eq $cells.B) { $Run.kits.B } else { throw "Unexpected cell $cell" }
+    $dx = $p.x - [double]$kit.x
+    $dy = $p.y - [double]$kit.y
+    $c = [Math]::Cos([double]$kit.yaw)
+    $s = [Math]::Sin([double]$kit.yaw)
+    @{x=$dx*$c-$dy*$s; y=$dx*$s+$dy*$c; z=$p.z-[double]$kit.z}
+}
+
 function Invoke-RoomWalk([string]$Side,[int]$Direction,[string]$Stage) {
     Wait-RoomDoor $Side 1
     $start = Get-GameState
-    Assert-Test (!$start.snapshotStale -and $start.position.y*$Direction -lt -.6) "Facing the threshold at $Stage" $start.position
+    Assert-Test (!$start.snapshotStale -and (Get-RoomPosition $start).y*$Direction -lt -.6) "Facing the threshold at $Stage" $start.position
     $null = $walkEvent.Set()
     $null = Wait-Observed "Cross the open door at $Stage" { Get-GameState } {
         param($s)
-        $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $start.cellFormId -and $s.position.y*$Direction -gt 1
+        $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $start.cellFormId -and (Get-RoomPosition $s).y*$Direction -gt 1
     } 7
     Start-Sleep -Milliseconds 700
 }
@@ -149,6 +175,7 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     $entry = $ids[$From]
     $exitDoor = $ids["R$To"]
     $heading = if ($Sign -eq 1) { 0 } else { 180 }
+    if ($Docked) { $heading = ($heading + [double]$Run.kits[$From].yaw * 180 / [Math]::PI + 360) % 360 }
     Send-ShipCommand "player.setangle z $heading"
     Send-ShipCommand "player.setangle x 0"
     if (!$Walk) { Send-ShipCommand "player.setpos y $(-1.85*$Sign)" }
@@ -172,14 +199,16 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     }
     Save-RoomState "$phase-threshold"
     $state = Get-GameState
-    $Run.floor[$phase] = $state.position.z
+    $threshold = Get-RoomPosition $state
+    $Run.floor[$phase] = $threshold.z
     Assert-Test ((Read-Room)[$From].inside -eq 1) "Native volume includes the player at $From"
-    Assert-Test (('{0:X8}' -f $state.cellFormId) -eq $cells[$From] -and $state.position.y*$Sign -gt 1) 'Inside the projected chamber before closing' $state
+    Assert-Test (('{0:X8}' -f $state.cellFormId) -eq $cells[$From] -and $threshold.y*$Sign -gt 1) 'Inside the projected chamber before closing' $state
     Send-ShipCommand "$entry.activate player"
     Wait-RoomCell $cells.Room "Native entry from $From"
     Save-RoomState "$phase-room"
-    $localY = $state.position.y - 2*$Sign
-    $inRoom = (Get-GameState).position
+    if ($Docked) { Test-DockState 'Room' }
+    $localY = $threshold.y - 2*$Sign
+    $inRoom = Get-RoomPosition (Get-GameState)
     Assert-Test ([Math]::Abs($inRoom.y - $localY) -lt .35 -and [Math]::Abs($inRoom.x) -lt .35) 'Entry preserved position relative to the near door' $inRoom
     $room = Read-Room
     Assert-Test ($room.RA.link -eq $ids.A -and $room.RB.link -eq $ids.B -and
@@ -188,12 +217,14 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     Wait-RoomCell $cells[$To] "Native exit to $To"
     Wait-RoomDoor $To 1
     Save-RoomState "$phase-arrival"
-    $arrival = (Get-GameState).position
-    Assert-Test ([Math]::Abs($arrival.y - ($localY - 2*$Sign)) -lt .35 -and [Math]::Abs($arrival.x + 16*$Sign) -lt .35) 'Exit preserved position relative to the far door' $arrival
+    $arrival = Get-RoomPosition (Get-GameState)
+    $expectedX = if ($Docked) { 0 } else { -16*$Sign }
+    Assert-Test ([Math]::Abs($arrival.y - ($localY - 2*$Sign)) -lt .35 -and [Math]::Abs($arrival.x - $expectedX) -lt .35) 'Exit preserved position relative to the far door' $arrival
     if ($Walk) {
         Invoke-RoomWalk $To $Sign "$phase-out"
         Save-RoomState "$phase-clear"
         Assert-Test ((Read-Room)[$To].inside -eq 0) "Player cleared the chamber on foot in $To"
+        if ($Docked -and $To -eq 'B') { Test-DockState $To }
     }
 }
 
@@ -226,9 +257,13 @@ function Test-RoomFloor {
     $Run.swaps = @($observations -match 'PositionPlayer from=')
     $Run.prevented = @($observations -match 'Prevented ')
     Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention' $Run.prevented
-    Assert-Test ($Run.swaps.Count -eq 8 -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq 8) 'Eight player transfers were recorded' $Run.swaps
+    $count = if ($Docked) { 4 } else { 8 }
+    Assert-Test ($Run.swaps.Count -eq $count -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq $count) "$count player transfers were recorded" $Run.swaps
+    $pattern = $cells.Values -join '|'
+    $tracking = !$Docked
     $heights = foreach ($line in $observations) {
-        if ($line -match "\[Room\] (cell|PositionPlayer from)=${prefix}00080[012] ") {
+        if ($line -match '\[Dock\] mounted=' ) { $tracking = $true }
+        if ($tracking -and $line -match "\[Room\] (cell|PositionPlayer from)=($pattern) ") {
             foreach ($match in [regex]::Matches($line, ' z(?:Min|Max)?=(\S+)')) {
                 [double]$match.Groups[1].Value
             }
@@ -246,7 +281,7 @@ $message = 'Setup incomplete'
 try {
     $lock = [IO.File]::Open("$HarnessRoot\state\runner.lock",'OpenOrCreate','ReadWrite','None')
     if (@(Get-GameProcess).Count -or (Get-Process sfse_loader,ModOrganizer -ErrorAction Ignore)) { throw 'Game or MO2 already open.' }
-    $dir = Start-RunArtifacts 'NativeTransitionRoom'
+    $dir = Start-RunArtifacts $(if ($Docked) { 'DockedTransitionRoom' } else { 'NativeTransitionRoom' })
     Write-Host "Artifacts $dir"
     $Run.stages = @{}
     $Run.floor = @{}
@@ -263,31 +298,35 @@ try {
     $null = Wait-Observed 'Fresh room observer' {
         if ((Test-Path $observerLog) -and (Get-Item $observerLog).LastWriteTimeUtc -ge [datetime]::Parse($Run.startedAt).ToUniversalTime()) { Read-Room }
     } { param($s) [bool]$s } 8
-    # The pinned seed has Sarah. Dismiss her in the isolated session before COC.
+    # The pinned seed has Sarah. Dismiss her before starting either route.
     Send-ShipCommand 'cqf 002A567C SetRoleInactive 00005986 0 0 0'
     Start-Sleep -Seconds 2
-    Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
-    Send-ShipCommand 'coc OSFTransitionA'
-    $a = Wait-Observed 'COC to the A marker' { Get-GameState } {
-        param($s) $s.loaded -and !$s.snapshotStale -and ($s.cellFormId -band 0xFFFFFF) -eq 0x800
-    } 35
-    $prefix = ('{0:X8}' -f $a.cellFormId).Substring(0,2)
-    $ids = @{A=$prefix+'000810';B=$prefix+'000811';RA=$prefix+'000812';RB=$prefix+'000813'}
-    $cells = @{A=$prefix+'000800';B=$prefix+'000801';Room=$prefix+'000802'}
-    Wait-RoomCell $cells.A 'Ready at A'
-    $before = Read-Room
-    Assert-Test ($before.RA.link -eq '00000000' -and $before.RB.link -eq '00000000') 'Neither chamber door starts linked' $before
-    Invoke-RoomCrossing 'A' 'B' 1
-    Invoke-RoomCrossing 'B' 'A' -1
-    $Run.placedRoundTrip = $true
-    # Walk clear of the last exit. No setpos commands on the second lap.
-    Send-ShipCommand 'player.setangle z 180'
-    Invoke-RoomWalk 'A' -1 'back in A'
-    Test-RoomWalk 'A' 'B' 1
-    Test-RoomWalk 'B' 'A' -1
-    Test-RoomFloor
+    if ($Docked) {
+        Invoke-DockedRoom
+    } else {
+        Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+        Send-ShipCommand 'coc OSFTransitionA'
+        $a = Wait-Observed 'COC to the A marker' { Get-GameState } {
+            param($s) $s.loaded -and !$s.snapshotStale -and ($s.cellFormId -band 0xFFFFFF) -eq 0x800
+        } 35
+        $prefix = ('{0:X8}' -f $a.cellFormId).Substring(0,2)
+        $ids = @{A=$prefix+'000810';B=$prefix+'000811';RA=$prefix+'000812';RB=$prefix+'000813'}
+        $cells = @{A=$prefix+'000800';B=$prefix+'000801';Room=$prefix+'000802'}
+        Wait-RoomCell $cells.A 'Ready at A'
+        $before = Read-Room
+        Assert-Test ($before.RA.link -eq '00000000' -and $before.RB.link -eq '00000000') 'Neither chamber door starts linked' $before
+        Invoke-RoomCrossing 'A' 'B' 1
+        Invoke-RoomCrossing 'B' 'A' -1
+        $Run.placedRoundTrip = $true
+        # Walk clear of the last exit. No setpos commands on the second lap.
+        Send-ShipCommand 'player.setangle z 180'
+        Invoke-RoomWalk 'A' -1 'back in A'
+        Test-RoomWalk 'A' 'B' 1
+        Test-RoomWalk 'B' 'A' -1
+        Test-RoomFloor
+    }
     $outcome = 'passed'
-    $message = 'Two native round trips completed, including one on foot. Review the screenshots separately.'
+    $message = if ($Docked) { 'Dock scenario complete. Check the evidence separately.' } else { 'Two native round trips completed, including one on foot. Review the screenshots separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
     if ($message.StartsWith('[failed]')) { $outcome = 'failed' }

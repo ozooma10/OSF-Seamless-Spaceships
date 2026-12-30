@@ -75,6 +75,37 @@ def review_clip(folder, log):
                 stable=len(swaps) == 2 and all(h["largestChange"] < 10 for h in handoffs))
 
 
+def check_dock(result, log):
+    berth = result["berth"]
+    rows = result.get("dockStates", [])
+    ship, station = berth["ship"]["port"], berth["station"]["port"]
+    room = result["stages"]["walk-A-start"]["observer"]["A"]["transition"]
+    path = [ship, room, station, room, ship]
+    owners = [berth["home"], "00000000", "00012894", "00000000", berth["home"]]
+    moves = re.findall(r"PositionPlayer from=(\w+) .*?returned=true to=(\w+) z=", log)
+    walk = log.rpartition("[Dock] mounted=")[2]
+    samples = [dict(re.findall(r"(\w+)=(\S+)", line)) for line in walk.splitlines() if "[Dock] home=" in line]
+    # The occupied vessel can change parent when the player boards. Compare
+    # both actual parents with a direct boarding of the same pair of ships.
+    control = {r["cell"]: r for r in result.get("control", {}).values()}
+    docked = bool(samples) and all(row["home"] == berth["home"] and row["partner"] == "00012894"
+                                   and row["inSpace"] == row["docked"] == "true" and row["landed"] == "false"
+                                   and row["galaxy"] == berth["orbit"] for row in samples)
+    links = bool(samples) and all(row.get("linkA") == berth["station"]["ref"] and row.get("linkB") == berth["ship"]["ref"]
+                                  for row in samples)
+    endpoints = [row for row in rows if row["cell"] != room]
+    same = (len(control) == 2 and [row["cell"] for row in endpoints] == [ship, station, ship]
+            and all(row["cell"] in control and all(row[k] == control[row["cell"]][k]
+                    for k in ("owner", "parent", "stationParent", "space", "attached", "partner", "docked")) for row in endpoints))
+    route = moves == list(zip(path, path[1:]))
+    ownership = [row["cell"] for row in rows] == path and [row["owner"] for row in rows] == owners
+    return dict(path=path, confirmed=route, samples=len(samples), docked=docked, matchesStock=same and ownership,
+                originalDoorsLinked=links, galaxy=berth["orbit"],
+                attachedInRoom=[r["attached"] == "true" for r in rows if r["cell"] == room],
+                liningHeld=walk.count("Held chamber lining"), guardedTransfers=walk.count("Prevented "),
+                loadingOrFade=bool(re.search(r"\[Room\] cell=.*(?:loading=1|fader=1)", walk)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
@@ -82,20 +113,27 @@ def main():
     folder = args.run
     result = read_json(folder / "result.json")
     log = (folder / "logs/RoomObserver.log").read_text("utf-8-sig")
-    views = {phase: compare(folder, phase) for phase in ("A", "B", "walk-A", "walk-B")}
+    docked = result["scenario"] == "DockedTransitionRoom"
+    phases = ("walk-A", "walk-B") if docked else ("A", "B", "walk-A", "walk-B")
+    views = {phase: compare(folder, phase) for phase in phases if (folder / f"{phase}-room.png").exists()}
     clips = {}
     for side in ("A", "B"):
         clip = folder / f"crossing-{side}"
-        if clip.is_dir():
+        if (clip / "recording.json").exists():
             clips[side] = review_clip(clip, log)
     passed = (result["outcome"] == "passed" and result["temporaryCleanup"]["status"] == "removed"
-              and all(v["matched"] for v in views.values()) and len(clips) == 2
+              and len(views) == len(phases) and all(v["matched"] for v in views.values()) and len(clips) == 2
               and all(c["covered"] and c["stable"] and not c["blankFrames"] for c in clips.values()))
     report = dict(passed=passed, height=result.get("floorRange"), views=views, clips=clips)
+    if docked:
+        dock = check_dock(result, log) if "walk-A-start" in result.get("stages", {}) else {}
+        report["dock"] = dock
+        report["passed"] = (passed and dock.get("confirmed", False) and dock["docked"] and dock["matchesStock"]
+                            and dock["originalDoorsLinked"] and not dock["loadingOrFade"] and not dock["guardedTransfers"])
     summary = json.dumps(report, indent=2)
     print(summary)
     (folder / "visibility.json").write_text(summary + "\n", encoding="utf-8")
-    return 0 if passed else 1
+    return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":
