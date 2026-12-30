@@ -214,14 +214,23 @@ Build the fixture in this repository and submit it through the local game queue 
 python tools/airlock-proof/transition_room.py
 xmake build -y RoomObserver
 $bin = (Resolve-Path 'build\airlock-proof').Path
-& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -Payload "$bin\OSFTransitionRoom.esm","$bin\RoomObserver.dll" -Purpose 'Check a native transition room between two interiors' -TimeoutMinutes 8 -Wait
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -ScriptArgs '-Film' -Payload "$bin\OSFTransitionRoom.esm","$bin\RoomObserver.dll" -Purpose 'Check a native transition room between two interiors' -TimeoutMinutes 8 -Wait
+python tools/airlock-proof/score_transition_room.py 'artifacts/game-tests/<run>-NativeTransitionRoom'
 ```
 
 The only `coc` is to `OSFTransitionA` at setup. The endpoint doors use different bases and point at each other. Both name `OSFTransitionRoom` in the last field of `XTEL`. The room has a centered `TransitionCellBound` box and two matching doors with no teleport records. Check that Starfield gives those doors links to A and B after closing the entry door with the player inside the box.
 
 The first round trip sets Y within each starting cell to isolate the door logic. The second uses auto-move across each threshold. Both use console activation and leave cell changes to the game. Keep the three origins apart. When Starfield sets up an inner door, it can fire another close callback before the player changes cells. The observer checks for a second positive volume test and fails the run if it has to stop a recursive transfer.
 
-Both round trips passed on 1.16.244. The test deliberately leaves the projected space empty on either side, apart from a safety floor 60 cm lower. The player could walk across the threshold at normal height, but the chamber walls and far door appeared only after closing. All four exits briefly put the player on the safety floor. See `world.seamless_transitions_core` in OSF RE for the captures, companion lock and close callback.
+In the first experiment the projected space looked empty until the door closed and the player landed on a safety floor 60 cm below the exit. The second version builds the same 4 m square chamber in all three cells. Each has its own level floor, walls, ceiling, door frames and lights. The closed far door in each endpoint is a static copy of the working door's mesh. Only the chamber has two usable doors. The frames and doors sit 6 cm lower so the raised sill stays below the deck.
+
+Matching the geometry alone left two black frames at each filmed cell change. The private SFSE helper now applies the game's request to skip the loading screen as soon as the door queues the move. It waits for `PositionPlayer` to return before re-enabling deferred Havok additions. Starfield still chooses the destination and places the player.
+
+Two fresh starts on 1.16.244 passed four round trips, two on foot. All 16 transfers returned at deck height. The largest observed height change was 1.4 mm. One on-foot round trip was filmed, with no blank frames in 1,876 captured. This covers a solo player in fixed interiors. Companions can still freeze travel, and the test does not establish that a docked ship will stay loaded. See `world.seamless_transitions_core` in OSF RE for the captures, companion lock and close callback.
+
+`-Film` uses the sibling OSF Seamless recorder and the harness's `OSFTestInput.exe`. Allow about 2 GB for both clips. The offline scorer uses NumPy, Pillow and the sibling `flight.py`. Omit `-Film` to check travel and height alone. The scorer requires both videos for a pass.
+
+The run checks eight transfers and a height error under 1 cm, including at the return from `PositionPlayer`. The scorer compares the central view before and after each entry, checks for blank frames throughout both walks and checks the half second around each of the four filmed transfers. A gap of 100 ms or more or a mean grayscale change of 10 levels out of 255 between frames in that window fails the check. Inspect `visibility.json` for capture gaps. A recording can miss shorter interruptions.
 
 Look under `artifacts/game-tests/<run>-NativeTransitionRoom`. The screenshots cover both sides of each cell change. Compare them with the parent cell and position in `result.json`. In `logs/RoomObserver.log`, A, B, RA and RB report the door ID, open state, linked door, transition cell and native inside test in that order. An inside value of -1 means the test did not run. The three cell states are A, B and room. State 6 is loaded and 10 is attached.
 
