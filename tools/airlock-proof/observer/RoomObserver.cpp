@@ -1,5 +1,6 @@
 // Private fixture only. Leave travel decisions and all door data to the game.
 #include "EngineBindings.h"
+#include "Dock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,7 +38,7 @@ namespace
             const auto room = g_roomId.load();
             if (cell && room && request && request->skipLoadingScreen && request->interiorCell) {
                 const auto target = request->interiorCell->GetFormID();
-                if (target >= room - 2 && target <= room && (cell == room) != (target == room) &&
+                if (((cell == room && Dock::IsEndpoint(target, room)) || (target == room && Dock::IsEndpoint(cell, room))) &&
                     !Engine::ReadGlobalLoadingScreenActive() && !Engine::ReadGlobalSkipLoadingScreen()) {
                     Engine::WriteGlobalSkipLoadingScreen(1);
                     g_skipUntil = Engine::NowMs() + 3000;
@@ -85,7 +86,7 @@ namespace
             const auto* main = RE::Main::GetSingleton();
             auto* current = main && !main->quitGame && !main->resetGame ? RE::PlayerCharacter::GetSingleton() : nullptr;
             const auto destination = current && current->parentCell ? current->parentCell->GetFormID() : 0;
-            const float height = destination ? current->GetPosition().z : 0.f;
+            const float height = destination ? Dock::Local(destination, current->GetPosition()).z : 0.f;
             g_positioning = false;
             if (destination) {
                 REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={} to={:08X} z={:.4f}",
@@ -126,20 +127,29 @@ namespace
     // Steam .244, Address Library v21. 63054 holds the cell read lock across
     // both visitors. A move from 61386+4E or 61439+50 tries to take that same
     // lock for writing in 62697+124. Both visitors exclude the player first.
-    // Block other candidates in this test only. Any intervention fails the run.
-    template <std::uint64_t Visitor, std::ptrdiff_t Offset>
+    // Keep fixed lining in the chamber. Any other intervention fails the run.
+    // Guard only the final predicate. 61439+21 is a broad candidate scan
+    // including distant cargo and crew. Its +33 checks the actual volume.
+    template <std::uint64_t Visitor, std::ptrdiff_t Offset, class... Args>
     struct RoomTransfer
     {
-        static bool Modified(RE::TESObjectREFR* ref)
+        static bool Modified(RE::TESObjectREFR* ref, Args... args)
         {
-            const bool move = Original(ref);
+            const bool move = Original(ref, args...);
             const auto room = g_roomId.load();
             if (!move || !room || !ref || !ref->parentCell) {
                 return move;
             }
             const auto cell = ref->parentCell->GetFormID();
-            if (cell >= room - 2 && cell <= room) {
+            if (cell == room || Dock::IsEndpoint(cell, room)) {
                 const auto base = ref->GetBaseObject();
+                // 61381 selects even the fixed HopeTech tunnel mesh. Leave only
+                // our named lining in place. Other candidates still fail.
+                if (cell == room && Dock::g_shipCell.load() && ref->GetFormID() == room + 0x21 &&
+                    base && base->Is(RE::FormType::kSTAT) && base->GetFormID() == 0x1E0501) {
+                    REX::INFO("[Room] Held chamber lining ref={:08X}", ref->GetFormID());
+                    return false;
+                }
                 REX::WARN("[Room] Prevented move candidate ref={:08X} base={:08X} cell={:08X} visitor={}",
                     ref->GetFormID(), base ? base->GetFormID() : 0, cell, Visitor);
                 return false;
@@ -159,11 +169,15 @@ namespace
         }
         const auto& files = data->compiledFileCollection.files;
         for (std::uint32_t i = 0; i < files.size() && i < 0xFD; ++i) {
+            if (files[i] && REX::STR::IEQUALS(files[i]->fileName, "OSFDockedRoom.esm")) {
+                Dock::g_enabled = true;
+                return i << 24;
+            }
             if (files[i] && REX::STR::IEQUALS(files[i]->fileName, "OSFTransitionRoom.esm")) {
                 return i << 24;
             }
         }
-        REX::ERROR("[Room] Missing OSFTransitionRoom.esm");
+        REX::ERROR("[Room] Missing transition room fixture");
         return {};
     }
 
@@ -242,10 +256,26 @@ namespace
             return m_trigger != nullptr;
         }
 
+        void Setup(RE::PlayerCharacter& player, RE::TESFormID index)
+        {
+            if (::WaitForSingleObject(m_trigger.get(), 0) != WAIT_OBJECT_0) {
+                return;
+            }
+            const RE::BSFixedString notice("MessageBoxMenu");
+            if (auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen(notice)) {
+                if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                    queue->AddMessage(notice, RE::UI_MESSAGE_TYPE::kHide);
+                }
+                return;
+            }
+            Dock::Mount(player, index);
+        }
+
         void Update(const State& state, RE::TESFormID index, float y, ULONGLONG now)
         {
-            const bool a = state.cell == index + 0x800;
-            const bool b = state.cell == index + 0x801;
+            const auto ship = Dock::g_shipCell.load();
+            const bool a = state.cell == (ship ? ship : index + 0x800);
+            const bool b = state.cell == (ship ? Dock::kHall : index + 0x801);
             const auto& door = state.doors[b ? 1 : 0];
             const bool allowed = (a || b) && door.state == DoorOpenState::kOpen && !state.loading && !state.fader;
             if (m_cell) {
@@ -258,6 +288,9 @@ namespace
                 m_cell = state.cell;
                 m_heading = y < 0 ? 1.f : -1.f;
                 const bool goingIn = a == (m_heading > 0);
+                if (ship && goingIn) {
+                    Dock::PrepareDestination(a);
+                }
                 m_distance = goingIn ? 1.15f : 1.55f;
                 m_deadline = now + 5000;
                 Engine::SetPlayerAutoMove(true);
@@ -320,13 +353,20 @@ namespace
         }
         g_roomId = *index + 0x802;
         State state{ .cell = player->parentCell->GetFormID() };
-        const auto fixtureCell = state.cell >= *index + 0x800 && state.cell <= *index + 0x802 ? state.cell : 0;
-        g_fixtureCell = fixtureCell;
         if (const auto* ui = RE::UI::GetSingleton()) {
             static const RE::BSFixedString loading("LoadingMenu"), fader("FaderMenu");
             state.loading = ui->IsMenuOpen(loading);
             state.fader = ui->IsMenuOpen(fader);
         }
+        if (Dock::g_enabled && !state.loading && !state.fader && player->parentCell->IsAttached()) {
+            Dock::Survey(*player);
+            if (!Dock::g_shipCell.load()) {
+                g_walk.Setup(*player, *index);
+            }
+        }
+        const auto roomId = *index + 0x802;
+        const auto fixtureCell = state.cell == roomId || Dock::IsEndpoint(state.cell, roomId) ? state.cell : 0;
+        g_fixtureCell = fixtureCell;
         // COC briefly assigns the seed's old height before the first cell
         // attaches. Once sampling has started, include every handoff.
         if (!height.cell && fixtureCell && (!player->parentCell->IsAttached() || state.loading || state.fader)) {
@@ -334,7 +374,8 @@ namespace
         }
         RE::TESObjectCELL* room = nullptr;
         for (std::uint32_t i = 0; i < state.cells.size(); ++i) {
-            auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(*index + 0x800 + i);
+            const auto id = i < 2 && Dock::g_shipCell.load() ? Dock::g_ends[i].cell : *index + 0x800 + i;
+            auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(id);
             state.cells[i] = cell ? cell->cellState.underlying() : -1;
             if (i == 2) {
                 room = cell;
@@ -345,7 +386,7 @@ namespace
         }
         // Compare height and discrete events every drain, including both walks.
         const auto now = ::GetTickCount64();
-        const auto pos = player->GetPosition();
+        const auto pos = Dock::Local(state.cell, player->GetPosition());
         g_walk.Update(state, *index, pos.y, now);
         static State previous{};
         static ULONGLONG last{};
@@ -396,7 +437,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     using namespace OSF::Seamless::Engine;
     if (!AreInstalled<PositionPlayer<IDs::MainPositionPlayerCaller1, Offsets::kMainCaller1PositionCall>,
                       PositionPlayer<IDs::MainPositionPlayerCaller2, Offsets::kMainCaller2PositionCall>,
-                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x21>, CloseVolume,
+                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x33, RE::TESObjectREFR*>, CloseVolume,
                       Request<61402, 0x4E6>, Request<61390, 0x1746>, StartLoading>()) {
         return false;
     }

@@ -65,11 +65,11 @@ def cell(number: int, docked: bool) -> bytes:
         (b"FULL", f"Transition Test {name}\0".encode()),
         (b"DATA", struct.pack("<I", 1)),  # ordinary interior
         (b"XCLL", lighting),
-        (b"LTMP", struct.pack("<I", 0x6658 if docked else 0)),
+        (b"LTMP", bytes(4)),
         (b"XCLW", struct.pack("<I", 0x7F7FFFFF)),
         (b"XILS", struct.pack("<f", 1)),
         (b"XCIM", struct.pack("<I", 0x7CCC9 if docked else 0x0003D205)),
-        *([] if docked else [(b"XEMP", b"Data\\Textures\\cubemaps\\blackcube.dds\0")]),
+        (b"XEMP", b"Data\\Textures\\cubemaps\\blackcube.dds\0"),
     ])
     persistent, temporary = [], []
     # Both endpoint kits start in holding cells. Move their persistent refs
@@ -106,7 +106,10 @@ def cell(number: int, docked: bool) -> bytes:
         # Silent Runner's fore passage already supplies this lining on side A.
         place(0x1E0501, 0, middle - 1.6, 1.1609, ref=0x823 if number == 2 else None)
     for offset, light in zip((-4, 0, 4), LIGHTS):
-        place(0x27BB if docked else light, 0, middle + offset, 2.0 if docked else 2.8)
+        if docked:
+            # The unowned chamber has no surrounding light sources.
+            light = 0x2997EA if local_id == ROOM else 0x27BB
+        place(light, 0, middle + offset, 2.0 if docked else 2.8)
     if docked:
         # PostEffectVolume, following the station's image-space-only volume
         # 001BFFA9. Use a box over the passage and a common fixed exposure.
