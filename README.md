@@ -236,7 +236,7 @@ Look under `artifacts/game-tests/<run>-NativeTransitionRoom`. The screenshots co
 
 ### Checking a docked ship and station
 
-Stage 3 uses a separate test ESM and the same private observer. **Use only the isolated queue run.** It changes the home ship in the disposable game, dismisses the companion and moves test fixtures into two existing interiors. It has no save, teardown or undocking support for normal play.
+Stages 3 and 4 use a separate test ESM and the same private observer. **Use only the isolated queue run.** It changes the home ship in the disposable game, dismisses the companion and moves test fixtures into two existing interiors. The setup is temporary. Keep the observer and ESM out of normal play and saves.
 
 ```powershell
 python tools/airlock-proof/transition_room.py --docked
@@ -252,9 +252,17 @@ The observer uses the two original docking doors as anchors. It puts separate te
 
 The observer starts the ship's own interior loader on approach. Without this step the ship's original corridor disappeared on return. The ship, chamber and station each have a HopeTech passage. Starfield tries to move even the chamber's static passage during a transfer. The helper holds this one fixture reference in place and records each occurrence as `Held chamber lining`. Any other attempted object transfer or recursive close fails the test.
 
-**Stage 3 fails docking and visual continuity on 1.16.244.** In `20261230-182643-631-DockedTransitionRoom` the player walked clear both ways. All four native transfers returned at deck height and the largest measured deviation was 5.3 mm. The original doors stayed linked, but the home ship reported no docking partner about a second after return and remained undocked at the final check. Direct boarding held the dock. The videos contain no blank frames in 2,039 captured, but the lighting changes abruptly and the longest capture gap at a transfer was 142 ms. The test uses the game's ordinary orbit handling. See `world.seamless_transitions_core` for the unsuccessful experiments and timing.
+**Stage 3 baseline on 1.16.244.** In `20261230-182643-631-DockedTransitionRoom` all four moves succeeded and the stock doors stayed linked. The home ship still lost The Eye as its docking partner shortly after the return. Direct boarding held the dock.
 
-In `visibility.json`, `dock.confirmed` checks the four player moves. Read `dock.originalDoorsLinked`, `dock.docked` and `dock.matchesStock` separately. Only the top-level `passed` includes the footage and the complete test. Use `-Docked` without `-Film` for screenshots and logs alone, or `-Docked -Survey` for the direct boarding control.
+**Stage 4 diagnosis.** Starfield normally releases and reclaims the ship's docking marker while changing cells. The failing return finished that sequence correctly. In `20261230-184127-075` a second release came 209 ms after `PositionPlayer` returned, during cleanup of The Eye's exterior. The occupied marker (`00014C2B`) lives in a different cell from the walkable corridor. Watching just the two doors missed the disconnect. See `world.seamless_transitions_core` in OSF RE for the trace and controls.
+
+Starfield requested Narion (`0005E630`) when reboarding the docked ship in Alpha Centauri (`0005E60A`). Changing systems unloaded the exterior that owned the marker. In `20261230-193118-753` the observer preserved the exterior placements and kept Alpha Centauri selected without intervening in marker cleanup. All 60 samples kept the dock and both stock doors linked. The original camera setup still ran.
+
+This test uses the known Alpha Centauri system and retains the galaxy handle in the chamber. The first attempt with the live lookup stopped in the chamber at 35.9 cm off center, beyond the 35 cm limit. The repeat in `20261230-193745-188` allowed the galaxy to detach and tried resolving the system from the partner. It never logged a correction and lost the dock again. The retained proof uses the fixed system. The intentional undock cleared both doors and the partner. No blank frames were detected in 2,253 frames, but a 102 ms capture gap near a transfer limits that evidence. Lighting still changes abruptly. These findings cover a scripted solo walk between the Silent Runner and The Eye on 1.16.244 only.
+
+In `visibility.json`, check `dock.docked`, `dock.originalDoorsLinked`, `dock.matchesStock`, `dock.placement` and `dock.exteriorsLoaded` separately from `dock.confirmed`, which checks the four moves. The script takes a fresh reading after a five-second hold, then calls `InstantUndock`. Only a later reading with no partner and both door links cleared counts as `dock.undockedOnRequest`. The scorer also checks for lost detail at both exits and on the settled ship. Inspect those views yourself. The game can report both models loaded while displaying only space. The top-level `passed` includes the footage and lighting checks.
+
+Use `-Docked` without `-Film` for screenshots and logs alone, or `-Docked -Survey` for direct boarding only. Run the offline scoring tests with `python -B -m unittest discover -s tools/airlock-proof`.
 
 ## Loading an existing save in space
 

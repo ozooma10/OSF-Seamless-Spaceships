@@ -14,6 +14,83 @@ namespace
     std::atomic<bool> g_positioning{};
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_fixtureCell{};
+    std::atomic<RE::TESFormID> g_boarding{};
+
+    // A chamber has no vessel. The normal fallback at 102642+D14 can then
+    // place The Eye billions of metres from its docked ship. Keep the frame
+    // of the docked pair, but let the game choose and move to its cell.
+    struct DockPlacement
+    {
+        static void Modified(RE::TESObjectREFR* source, RE::TESObjectCELL** parent,
+            RE::NiPoint3* position, RE::NiMatrix3* orientation, bool useParent)
+        {
+            Original(source, parent, position, orientation, useParent);
+            const auto ship = Dock::g_shipCell.load();
+            const auto origin = g_fixtureCell.load();
+            if (!ship || !g_positioning.load() || useParent || !source || !position || !orientation ||
+                !parent || !*parent || (*parent)->GetFormID() != Dock::kOrbit ||
+                (origin != ship && origin != Dock::kHall)) {
+                return;
+            }
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || !player->parentCell || player->parentCell->GetFormID() != g_roomId.load()) {
+                return;
+            }
+            const auto home = Engine::GetPlayerHomeShipSafe(player);
+            const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
+            if (!partner || partner->GetFormID() != Dock::kEye || source != (origin == ship ? home.get() : partner)) {
+                return;
+            }
+            // The angle extractor following this call reads the transposed
+            // basis on this fixture. Keep the game's cell and attachment path.
+            *position = source->GetPosition();
+            RE::NiQuaternion::EulerZXY(source->GetAngle()).ToMatrix(*orientation);
+            *orientation = orientation->Transpose();
+            g_boarding = (origin == ship ? partner : home.get())->GetFormID();
+            REX::INFO("[Dock] Preserved placement of {:08X} entering the chamber", source->GetFormID());
+        }
+
+        static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), 0xD14, Modified };
+    };
+
+    // Use the same pair for the whole crossing. A different endpoint,
+    // a lost partner or an unloaded orbit must take the ordinary path.
+    struct LeaveOrbit
+    {
+        static void Modified(void* tes, std::uint32_t flags)
+        {
+            if (g_positioning.load() && g_boarding.load() && g_fixtureCell.load() != g_roomId.load() &&
+                !flags && Orbit::Observe().attached) {
+                REX::INFO("[Dock] Retaining orbit for the chamber");
+                return;
+            }
+            Original(tes, flags);
+        }
+
+        static inline REL::THook Original{ REL::ID(Engine::IDs::MovePlayerToInteriorCell), 0x1234, Modified };
+    };
+
+    // The Eye and its docked ship are in the same system. Only correct
+    // a request to switch systems on the way back from this chamber.
+    struct ChangeSystem
+    {
+        static void Modified(std::uint32_t system, RE::TESFormID vessel)
+        {
+            if (vessel && vessel != Dock::kEye && vessel == g_boarding.load() &&
+                g_positioning.load() && g_fixtureCell.load() == g_roomId.load() && Orbit::Observe().attached) {
+                const auto home = Engine::GetPlayerHomeShipSafe(RE::PlayerCharacter::GetSingleton());
+                const auto* partner = home && home->IsSpaceshipDocked() ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
+                if (partner && partner->GetFormID() == Dock::kEye && home->GetFormID() == vessel &&
+                    home->parentCell && home->parentCell->GetFormID() == Dock::kOrbit) {
+                    REX::INFO("[Dock] Preserving The Eye system instead of {:08X} at {:08X}", system, vessel);
+                    system = 0x5E60A;
+                }
+            }
+            Original(system, vessel);
+        }
+
+        static inline REL::THook Original{ REL::ID(102641), 0x35E, Modified };
+    };
 
     // The engine requests a no-fade move but does not set the corresponding
     // global until PositionPlayer+D42. Main::Update can start a spinner first.
@@ -79,6 +156,9 @@ namespace
                 return Original(player);
             }
             const auto start = Engine::NowMs();
+            if (cell != g_roomId.load()) {
+                g_boarding = 0;
+            }
             g_positioning = true;
             const bool result = Original(player);
             const auto duration = Engine::NowMs() - start;
@@ -87,6 +167,9 @@ namespace
             auto* current = main && !main->quitGame && !main->resetGame ? RE::PlayerCharacter::GetSingleton() : nullptr;
             const auto destination = current && current->parentCell ? current->parentCell->GetFormID() : 0;
             const float height = destination ? Dock::Local(destination, current->GetPosition()).z : 0.f;
+            if (!result || destination != g_roomId.load()) {
+                g_boarding = 0;
+            }
             g_positioning = false;
             if (destination) {
                 REX::INFO("[Room] PositionPlayer from={:08X} duration={:.2f}ms returned={} to={:08X} z={:.4f}",
@@ -345,6 +428,7 @@ namespace
         if (!main || main->quitGame || main->resetGame || !player || !player->parentCell) {
             height = {};
             g_fixtureCell = 0;
+            g_boarding = 0;
             return;
         }
         static const auto index = FixtureIndex();
@@ -437,7 +521,8 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     using namespace OSF::Seamless::Engine;
     if (!AreInstalled<PositionPlayer<IDs::MainPositionPlayerCaller1, Offsets::kMainCaller1PositionCall>,
                       PositionPlayer<IDs::MainPositionPlayerCaller2, Offsets::kMainCaller2PositionCall>,
-                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x33, RE::TESObjectREFR*>, CloseVolume,
+                      DockPlacement, LeaveOrbit, ChangeSystem, CloseVolume,
+                      RoomTransfer<61386, 0x34>, RoomTransfer<61439, 0x33, RE::TESObjectREFR*>,
                       Request<61402, 0x4E6>, Request<61390, 0x1746>, StartLoading>()) {
         return false;
     }

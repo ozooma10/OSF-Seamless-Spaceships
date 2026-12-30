@@ -14,6 +14,7 @@ namespace Dock
     namespace Engine = OSF::Seamless::Engine;
     constexpr RE::TESFormID kEye = 0x12894;
     constexpr RE::TESFormID kHall = 0x1285B;
+    constexpr RE::TESFormID kOrbit = 0x1285A;
 
     inline bool g_enabled{};
     inline std::atomic<RE::TESFormID> g_shipCell{};
