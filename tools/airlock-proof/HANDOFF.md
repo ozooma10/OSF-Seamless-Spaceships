@@ -72,7 +72,15 @@ python -B tools/airlock-proof/deck_height.py 'artifacts/game-tests/<run>-DockedT
 
 Rebuild the private observer before the next requested run. It logs XY at `PositionPlayer` return and numbers the station observations so gaps and unlocated extrema are detectable. A repeated `zMax` alone cannot locate a bump.
 
-Offline checks used the recorded station samples inside simulated round trips. All eight comparable stock and eight mounted paths from `20261230-223950-370` fit the profile at observer precision. The largest mounted error was 9.648 mm. Two starts per pass at local Y = −3200 mm were outside the arrival survey. The Eye replay `20261230-205950-719` stayed at 1.8 mm. The earlier Den films `20261230-213742-743` and `20261230-220227-268` lack transfer XY and complete sample positions, so their deck results remain unverified under this check. No new live round trip has verified the scorer.
+Offline checks used the recorded station samples inside simulated round trips. All eight comparable stock and eight mounted paths from `20261230-223950-370` fit the profile at observer precision. The largest mounted error was 9.648 mm. Two starts per pass at local Y = −3200 mm were outside the arrival survey. The Eye replay `20261230-205950-719` stayed at 1.8 mm. The earlier Den films `20261230-213742-743` and `20261230-220227-268` lack transfer XY and complete sample positions, so their deck results remain unverified under this check.
+
+### First filmed run with stock height checks
+
+Run `20261230-231117-418` at `b70b801` failed on the **outbound Silent Runner approach**. At local Y = +0.1765 m the ship reading was +13.4 mm, dropping to +7.8 mm 27 ms later. The previous ship approach stayed at zero. Log line 220 falls 7.700 s before the first transfer and inside a 383.25 ms recording gap. Compare stock and mounted ship approaches at this position before attributing the rise to a surface.
+
+The player crossed 70.9 mm less far into the doorway than in `20261230-220227-268`. The Den arrival shifted by the same amount to local Y = −2.9268 m, 39.7 mm beyond the surveyed starts. The +29.3 mm landing remains unverified. Both scorers retained the ship failure and stopped height scoring at this point. The log independently shows a +71.3 mm walking peak at Y = −2.7929 m, 4.332 mm above the interpolated stock range, then +10 mm on the flat deck.
+
+All four transfers completed. Both entries resolved Wolf and retained orbit. The return corrected Narion to Wolf. All 104 observations retained the dock, stock links and both models, followed by a successful intentional release. No blanks were detected in 846 frames. All four exposure checks failed and the first transfer had a 166.63 ms gap. See `Den-deck-comparison.md` and both MP4s in the run folder.
 
 ## Reading the evidence
 
