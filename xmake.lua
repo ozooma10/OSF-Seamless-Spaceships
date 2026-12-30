@@ -113,6 +113,22 @@ target("airlock-proof")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "OSF_SEAMLESS_AIRLOCK_PROOF", 'OSF_SEAMLESS_VERSION_STR="' .. version .. '-airlock-proof"')
 target_end()
 
+-- Standalone observer for the native transition cell fixture. Never load the ship hooks in this test.
+target("RoomObserver")
+    set_default(false)
+    set_targetdir("build/airlock-proof")
+    add_rules("commonlibsf.plugin", {
+        name = "RoomObserver", author = "ozooma10", options = { layout_dependent = false }
+    })
+    set_values("commonlib.plugin.install", false)
+    add_files("tools/airlock-proof/observer/RoomObserver.cpp", "src/EngineBindings.cpp", "src/EngineDoorHelpers.cpp",
+        "src/EnginePlayerHelpers.cpp", "src/EngineShipHelpers.cpp", "src/EngineAirlockHelpers.cpp",
+        "src/DoorwayMath.cpp", "src/HatchMath.cpp")
+    add_includedirs("src", "include")
+    set_pcxxheader("src/pch.h")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+target_end()
+
 -- Unit tests that need no game: `xmake test`
 target("seamless-spaceships-tests")
     set_kind("binary")

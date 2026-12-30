@@ -195,6 +195,27 @@ The `LadderAirlock` route checks the ladder bays the same way, one after the oth
 
 If the game stands still, the run fails and, with WinDbg installed, writes down what every thread waits for. Read `frozen.txt` in the run's folder, or open `frozen.dmp`. If the game ends by itself, `logs\ShipCrash.txt` has every access violation with its stack, and `logs\ShipCrash-1.dmp` to `-3.dmp` the first few to happen in the airlock. The very first note is the recorder's own check. Leave the game window alone during a run. Moving it can turn the player around.
 
+## Checking a native transition room
+
+**Keep this ESM out of a normal game.** Starfield 1.16.244 can freeze moving a companion through these doors. The test dismisses Sarah in a disposable copy of the harness save. Its private observer guards the two places where the engine might try to move other objects during a cell scan. Any intervention fails the test. The shipping DLL stays unloaded.
+
+Build the fixture in this repository and submit it through the local game queue with its validated seed. The run uses no keyboard or mouse input. If the sibling harness has `OSFBootProfile.exe` built, a stall during a cell change also records thread stacks in a `.prof` file.
+
+```powershell
+python tools/airlock-proof/transition_room.py
+xmake build -y RoomObserver
+$bin = (Resolve-Path 'build\airlock-proof').Path
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -Payload "$bin\OSFTransitionRoom.esm","$bin\RoomObserver.dll" -Purpose 'Check a native transition room between two interiors' -TimeoutMinutes 8 -Wait
+```
+
+The only `coc` is to `OSFTransitionA` at setup. The endpoint doors use different bases and point at each other. Both name `OSFTransitionRoom` in the last field of `XTEL`. The room has a centered `TransitionCellBound` box and two matching doors with no teleport records. Check that Starfield gives those doors links to A and B after closing the entry door with the player inside the box.
+
+The first round trip sets Y within each starting cell to isolate the door logic. The second uses auto-move across each threshold. Both use console activation and leave cell changes to the game. Keep the three origins apart. When Starfield sets up an inner door, it can fire another close callback before the player changes cells. The observer checks for a second positive volume test and fails the run if it has to stop a recursive transfer.
+
+Both round trips passed on 1.16.244. The test deliberately leaves the projected space empty on either side, apart from a safety floor 60 cm lower. The player could walk across the threshold at normal height, but the chamber walls and far door appeared only after closing. All four exits briefly put the player on the safety floor. See `world.seamless_transitions_core` in OSF RE for the captures, companion lock and close callback.
+
+Look under `artifacts/game-tests/<run>-NativeTransitionRoom`. The screenshots cover both sides of each cell change. Compare them with the parent cell and position in `result.json`. In `logs/RoomObserver.log`, A, B, RA and RB report the door ID, open state, linked door, transition cell and native inside test in that order. An inside value of -1 means the test did not run. The three cell states are A, B and room. State 6 is loaded and 10 is attached.
+
 ## Loading an existing save in space
 
 Use a save made aboard the home ship, either flying (`Orbit`) or docked (`Docked`). Run `xmake build -y ShipObserver`. The local queue starts a fresh game with a private copy of the save and its matching `.osf` and `.sfse` files. It sends no desktop input.

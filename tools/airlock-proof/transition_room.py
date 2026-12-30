@@ -1,4 +1,4 @@
-"""Build the private native transition-cell test. Run coc OSFTransitionA or coc OSFTransitionB.
+"""Build the private solo fixture for Test-TransitionRoom.ps1. Companions can freeze travel.
 
 Both load doors point at each other, with the same intermediate CELL in XTEL.
 The two doors inside the chamber have no authored teleport. The game has to
@@ -19,6 +19,9 @@ VERSION = 581
 LOCAL = 0x01000000  # Starfield.esm is the only master
 ROOM = 0x802
 DOORS = (0x0025ECD5, 0x00245B8E)  # GenIntRmSmWallMid_DoorA00 and DoorA01
+# A close callback can run on a chamber door before the player has changed
+# cells. Keep the raw player coordinates outside the other cells' door boxes.
+ORIGINS = (16, -16, 0)
 BOUND = 0x0009C014  # TransitionCellBound
 DECK = 0x0003A278  # BKit_Floor04x04_01 starts at its southwest corner
 WALL = 0x00052D3B  # GenIntParSmWallA_MidFull01, 4 m along local X
@@ -50,7 +53,8 @@ def cell(number: int) -> bytes:
 
     def place(base, x, y, z=0, yaw=0, *, ref=None, extra=()):
         local = ref if ref is not None else 0x830 + number * 0x10 + len(temporary)
-        items = [(b"NAME", struct.pack("<I", base)), *extra, (b"DATA", struct.pack("<6f", x, y, z, 0, 0, yaw))]
+        position = struct.pack("<6f", x + ORIGINS[number], y, z, 0, 0, yaw)
+        items = [(b"NAME", struct.pack("<I", base)), *extra, (b"DATA", position)]
         records = persistent if ref is not None else temporary
         records.append(pack_record(b"REFR", LOCAL | local, VERSION, items, flags=0x400 if ref is not None else 0))
 
@@ -72,7 +76,7 @@ def cell(number: int) -> bytes:
     else:
         direction = 1 if number == 0 else -1
         # XTEL destination, arrival pose facing away from door, ordinary flags, transition CELL.
-        teleport = struct.pack("<I6fII", LOCAL | (0x811 - number), 0, -center, 0.1,
+        teleport = struct.pack("<I6fII", LOCAL | (0x811 - number), ORIGINS[1 - number], -center, 0.1,
                                0, 0, number * math.pi, 0, LOCAL | ROOM)
         place(DOORS[number], 0, 0, yaw=direction * math.pi / 2, ref=0x810 + number, extra=[(b"XTEL", teleport)])
         place(0x32, 0, center, 0.1, number * math.pi, ref=0x820 + number)  # COCMarkerHeading
