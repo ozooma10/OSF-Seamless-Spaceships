@@ -10,11 +10,15 @@ param(
     [switch]$Docked,
     [switch]$Survey,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
-    [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye'
+    [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye',
+    [switch]$DeckProfile
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
+if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
+    throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
+}
 if ($PSBoundParameters.ContainsKey('DockTarget') -and !$Docked) { throw '-DockTarget requires -Docked.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
@@ -312,7 +316,7 @@ $message = 'Setup incomplete'
 try {
     $lock = [IO.File]::Open("$HarnessRoot\state\runner.lock",'OpenOrCreate','ReadWrite','None')
     if (@(Get-GameProcess).Count -or (Get-Process sfse_loader,ModOrganizer -ErrorAction Ignore)) { throw 'Game or MO2 already open.' }
-    $dir = Start-RunArtifacts $(if ($Docked) { 'DockedTransitionRoom' } else { 'NativeTransitionRoom' })
+    $dir = Start-RunArtifacts $(if ($DeckProfile) { 'DenDeckProfile' } elseif ($Docked) { 'DockedTransitionRoom' } else { 'NativeTransitionRoom' })
     Write-Host "Artifacts $dir"
     $Run.stages = @{}
     $Run.floor = @{}
@@ -357,7 +361,9 @@ try {
         Test-RoomFloor (Measure-RoomFloor)
     }
     $outcome = 'passed'
-    $message = if ($Docked) { 'Dock scenario complete. Check the evidence separately.' } else { 'Two native round trips completed, including one on foot. Review the screenshots separately.' }
+    $message = if ($DeckProfile) {
+        'Paired station height survey complete. This measures stationary collision only. The native walk was not scored.'
+    } elseif ($Docked) { 'Dock scenario complete. Check the evidence separately.' } else { 'Two native round trips completed, including one on foot. Review the screenshots separately.' }
 } catch {
     $message = "$($_.Exception.Message) $($_.ScriptStackTrace)"
     if ($message.StartsWith('[failed]')) { $outcome = 'failed' }

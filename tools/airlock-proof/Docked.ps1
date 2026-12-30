@@ -90,8 +90,51 @@ function Mount-Dock {
     Start-Sleep -Seconds 2
 }
 
-function Measure-StockDock {
-    $Run.control = @{}
+function Measure-DenDeck([string]$Phase) {
+    $port = $Run.berth.station
+    # Both passes use harness world coordinates. The observer switches to
+    # passage-local coordinates after mounting. The Den faces down world Y.
+    if ([Math]::Abs([double]$port.yaw - 1.5*[Math]::PI) -gt .001 -or
+        [Math]::Abs([double]$port.y - 43.9) -gt .001 -or [Math]::Abs([double]$port.x - 46) -gt .001) {
+        throw '[blocked] Unexpected Den entrance for the recorded cross section.'
+    }
+    $cell = [Convert]::ToUInt32($port.port,16)
+    $x = [double]$port.x
+    $z = [double]$port.z
+    # Include all five recorded arrivals and repeat the crest, shoulder and flat.
+    $points = 42.50,42.40,42.30,42.22,42.183,42.156,42.131,42.063,42.047,42.042,
+              42.00,41.96,41.917,41.85,41.75,41.66,41.54,41.50,41.40,42.042,42.156,42.50
+    foreach ($y in $points) {
+        Set-ShipPosition $x $y ($z + .20)
+        $samples = [Collections.Generic.List[object]]::new()
+        $null = Wait-Observed "Settled $Phase deck at Y=$y" { Get-GameState } {
+            param($s)
+            $p = $s.position
+            if (!$s.loaded -or $s.snapshotStale -or $s.cellFormId -ne $cell -or $s.pauseRequestCount -or
+                [Math]::Abs($p.x-$x) -gt .002 -or [Math]::Abs($p.y-$y) -gt .002 -or $p.z -ge $z+.19) {
+                $samples.Clear()
+                return $false
+            }
+            if ($samples.Count -and $s.tickCount -le $samples[-1].tick) { return $false }
+            $sample = @{tick=$s.tickCount; time=$s.snapshotAtUtcMs; x=$p.x; y=$p.y; z=$p.z}
+            $samples.Add($sample)
+            $range = $samples.z | Measure-Object -Minimum -Maximum
+            if ($range.Maximum - $range.Minimum -gt .001) {
+                $samples.Clear()
+                $samples.Add($sample)
+            }
+            $samples.Count -ge 3 -and $sample.time - $samples[0].time -ge 500
+        } 6
+        $mean = ($samples.z | Measure-Object -Average).Average
+        $mm = [Math]::Round(($mean-$z)*1000,3)
+        $Run.deckProfile[$Phase] += @{y=$y; heightMm=$mm; samples=$samples.ToArray()}
+        Write-Host "$Phase Y=$y height=$mm mm"
+    }
+    Test-DockState 'B' -After (Read-DockLine 'home=').tick
+}
+
+function Measure-StockDock([switch]$Mounted) {
+    if (!$Mounted) { $Run.control = @{} }
     Send-ShipCommand "player.moveto $($Run.berth.ship.ref)"
     Send-ShipCommand 'cgf "Game.ForceThirdPerson"'
     Start-Sleep -Seconds 4
@@ -106,10 +149,17 @@ function Measure-StockDock {
                 $r.linkA -eq $Run.berth.station.ref -and $r.linkB -eq $Run.berth.ship.ref -and
                 $r.galaxy -eq $Run.berth.orbit -and $r.attached -eq 'true' -and $r.space -eq 'true'
         } 12
-        $Run.control[$side] = $row
+        if ($Mounted) {
+            Test-DockState $side -After $row.tick
+        } else {
+            $Run.control[$side] = $row
+        }
         Write-Host "Control $side $($row.parent) $($row.stationParent)"
         Start-Sleep -Seconds 2
-        Save-RoomState "control-$side"
+        Save-RoomState $(if ($Mounted) { "mounted-$side" } else { "control-$side" })
+        if ($DeckProfile -and $side -eq 'B') {
+            Measure-DenDeck $(if ($Mounted) { 'mounted' } else { 'stock' })
+        }
     }
 }
 
@@ -119,11 +169,17 @@ function Invoke-DockedRoom {
     $prefix = $before.A.id.Substring(0,2)
     $ids = @{A=$prefix+'000810';B=$prefix+'000811';RA=$prefix+'000812';RB=$prefix+'000813'}
     $script:cells = @{A=$Run.berth.ship.port; B=$Run.berth.station.port; Room=$prefix+'000802'}
+    $Run.dockStates = @()
+    if ($DeckProfile) { $Run.deckProfile = @{stock=@(); mounted=@()} }
     Measure-StockDock
     if ($Survey) { return }
-    $Run.dockStates = @()
     Test-DockState 'A'
     Mount-Dock
+    if ($DeckProfile) {
+        # Repeat the original boarding route. Keep the drops out of the native walk.
+        Measure-StockDock -Mounted
+        return
+    }
     Test-RoomWalk 'A' 'B' 1
     Test-RoomWalk 'B' 'A' -1
     # The game can break the link after PositionPlayer has returned.
