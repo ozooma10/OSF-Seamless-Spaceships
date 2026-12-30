@@ -44,6 +44,17 @@ Run `20261230-220227-268` at `c0ebe80` found partner `002AB7CF`, interior `002AB
 
 Two fixture details matter when repeating the test. In `20261230-212819-389` the near-zero return heading used scientific notation and the player walked away from the door. `c930c9b` prints the same heading in decimal. In `20261230-213742-743` both filmed walks finished with 100/100 samples docked and zero blanks in 812 frames. The +68.4 mm peak stopped the test before the final checkpoint and undock. `c0ebe80` measures the same pre-undock window and applies the unchanged 10 mm limit after the release check. Keep incomplete attempts separate. Two outbound recorder exits crashed and one attempt timed out during ship setup.
 
+## The Den deck comparison
+
+The stock station reproduces the rise. Keep the existing geometry and 10 mm travel check. Use the [docked runbook](../../README.md#checking-a-docked-ship-and-station) with the following alternative queue arguments for a separate survey. Both passes board through the original doors and use the same world coordinates before and after mounting. Neither requests chamber travel, filming or deliberate undocking.
+
+- `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile'` measures 22 stationary positions per pass in the stock boarding view. The first attempt stopped because landing shifted Y by 2.7 mm. Run `20261230-223154-501` at `b3b8d03` compared actual positions and failed full coverage. Two landings were 4.5 and 7.3 mm apart. The other 20 pairs differed in height by at most 0.097 mm.
+- Append `,'-WalkDeck'` for ten short first-person walks per pass with the private observer built at `2d38190`. Only this mode creates the per-process deck event. Each walk stops short of the transition door. Run `20261230-223950-370` matched 10/10 starts within 0.82 mm horizontally and 0.607 mm vertically. All 55 stock and 52 mounted station observations retained the dock, both links and both models.
+
+Read `result.json` → `deckProfile` and the `[Dock] deckWalk=` lines in `RoomObserver.log`. Each path stores elapsed milliseconds and world X, Y, Z in metres, separated by commas, with a pipe between samples. Compare heights relative to the stock station door pivot (Z = 2 m). Use the recorded positions after settling. The stationary and moving passes use different views and movement histories. At Y 42.047 m the stationary survey reported about +12 mm. Both first-person setups reported +58.942 mm before walking. Only compare stock against mounted within the same test. Survey success measures coverage, independent of the native travel score.
+
+The flat deck is +10 mm. The strongest candidate for the crest is the stock cable cover `00187490` (base `002A8EB3`) centered near Y 42.042 m. Its collision top including the apparent convex margin is about +58.94 mm. Each walk first reached its recorded maximum inside the cover's bounds. In some traces the player held that height past the edge. Median peaks were +61.9 mm stock and +62.8 mm mounted, with substantial repeat variation. The probe measures player position. Direct contact IDs remain unverified. See `Deck-comparison.md` and `Deck-comparison.html` in the walking run folder for traces and limits.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
@@ -53,4 +64,4 @@ Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongs
 3. Require `dock.system.status=corrected` for proof. A correct native return is `unexercised`. Missing observations, a rejected lookup or guard, and inconsistent evidence are reported separately. An early stop on the 35 cm positioning check says nothing about a later correction.
 4. Check all four transfers, deck height, both exterior poses and models, the dock and both original links through the five-second hold. Inspect the two corridors and settled view, then verify that only the requested undock clears the partner and both links. Report exposure, blank frames and capture gaps separately even if the system test passes.
 
-Next compare the same stretch of The Den's deck (world x ≈ 46, y ≈ 42.2 to 41.5) during stock travel and with the passage mounted. Identify where the player rises before changing any geometry. Keep lighting experiments separate. Vertical docking and other ship layouts remain untested.
+For future compatibility tests, compare the stock and mounted approaches in the same view before attributing a bump to the fixture. Keep lighting experiments separate. Vertical docking and other ship layouts remain untested.
