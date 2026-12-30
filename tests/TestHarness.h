@@ -62,7 +62,6 @@ void TestAirlockWarning();
 void TestAirlockHatch();
 void TestBayRamps();
 
-void TestPromptTexts();
 
 void TestConfigParsing();
 void TestShippedIniDefaultParity();

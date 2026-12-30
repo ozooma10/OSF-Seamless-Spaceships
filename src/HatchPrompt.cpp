@@ -5,19 +5,17 @@
 #include "EngineBindings.h"
 #include "HatchPolicy.h"
 #include "LadderHatch.h"
-#include "PromptText.h"
+#include "SettingsMenu.h"
 #include "ShipTransitionController.h"
 
-#include <atomic>
 #include <mutex>
+#include <string>
 #include <utility>
 
 namespace OSF::Seamless::HatchPrompt
 {
     namespace
     {
-        std::atomic<const PromptLanguage*> g_language{ &kPromptLanguages.front() };
-
         // Only touched on the game thread. 0 except while the second button is being dealt with.
         std::uint32_t g_skippedDoorId{ 0u };
         bool          g_wasBayInUse{ false };
@@ -67,10 +65,33 @@ namespace OSF::Seamless::HatchPrompt
             return EvaluateHatchPrompt(base->GetFormID(), cfg.enabled, cfg.ship, LadderHatch::StateOf(doorId), isInAirlock);
         }
 
+        // The other languages are in assets/translations.
+        [[nodiscard]] std::string Say(PromptText text)
+        {
+            using SettingsMenu::Translate;
+            switch (text) {
+            case PromptText::kOpen:
+                return Translate("open", "Open");
+            case PromptText::kClose:
+                return Translate("close", "Close");
+            case PromptText::kClimb:
+                return Translate("climb", "Climb");
+            case PromptText::kJumpThrough:
+                return Translate("jumpThrough", "Jump through");
+            case PromptText::kLowerRamp:
+                return Translate("lowerRamp", "Lower ramp");
+            case PromptText::kRaisingRamp:
+                return Translate("raisingRamp", "Raising ramp");
+            case PromptText::kGameDefault:
+                break;
+            }
+            return {};
+        }
+
         void SetButton(Engine::PromptButtonView& button, std::int8_t place, PromptText text)
         {
             button.key.value = place;
-            button.text.value = g_language.load()->Get(text);
+            button.text.value = Say(text);
             button.canPress.value = true;
         }
 
@@ -97,7 +118,7 @@ namespace OSF::Seamless::HatchPrompt
                 const auto  prompt = InspectPrompt(door);
                 if (key == Engine::PromptKey::kActivate) {
                     if (isFilled && prompt.activateLabel != PromptText::kGameDefault) {
-                        button->text.value = g_language.load()->Get(prompt.activateLabel);
+                        button->text.value = Say(prompt.activateLabel);
                     }
                     if (isFilled && prompt.hideActivate) {
                         Hide(*button);
@@ -156,11 +177,6 @@ namespace OSF::Seamless::HatchPrompt
     bool AreHooksInstalled()
     {
         return Engine::AreInstalled<FillButton, PressButton>();
-    }
-
-    void UseLanguage(std::string_view code)
-    {
-        g_language = &FindPromptLanguage(code);
     }
 
     bool IsClimbSkipped(std::uint32_t doorId)

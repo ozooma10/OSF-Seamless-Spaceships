@@ -6,7 +6,7 @@ Checks the source and the release files of OSF Seamless Spaceships:
   3. Every form ID in src/ is the record of Starfield.esm that its comment names.
   4. The settings file and src/Config.cpp know the same keys, with the same defaults. So do the page in OSF Settings and
      src/SettingsMenu.cpp.
-  5. The page is translated in full into every language that src/PromptText.h has.
+  5. Every language in assets/translations has the whole page and every text that src/HatchPrompt.cpp shows.
   6. Everything a release needs is there, with the models that the source loads.
 It also lists every place that patches code or a table of the game.
 """
@@ -408,21 +408,22 @@ def audit_menu_parity(repo: Path) -> list[str]:
 def audit_translations(repo: Path) -> list[str]:
     """OSF Settings shows whatever a file lacks in English, and only logs what it does not know."""
     page = json.loads((repo / "assets" / "settings" / "seamlessspaceships.json").read_text(encoding="utf-8"))
-    prompts = dict(re.findall(r'PromptLanguage\{ "(\w+)", \{ (.+) \} \}', (repo / "src" / "PromptText.h").read_text(encoding="utf-8")))
-    jump_through = {code: re.findall(r'"([^"]*)"', texts)[4] for code, texts in prompts.items()}
+    prompts = dict(re.findall(r'Translate\("(\w+)", "([^"]+)"\)', (repo / "src" / "HatchPrompt.cpp").read_text(encoding="utf-8")))
     files = {path.parent.name: path for path in (repo / "assets" / "translations").glob("*/seamlessspaceships.json")}
 
     rows = {row["key"]: row for group in page["groups"].values() for row in group}
     expected = {"version", "description", *(f"groups/{group}/label" for group in page["groups"]),
-                *(f"settings/{key}/{field}" for key, row in rows.items() for field in ("label", "hint", "disabledHint") if field in row)}
+                *(f"settings/{key}/{field}" for key, row in rows.items() for field in ("label", "hint", "disabledHint") if field in row),
+                *(f"text/{key}" for key in prompts)}
 
     def flatten(value: object, path: str = "") -> dict[str, object]:
         if not isinstance(value, dict):
             return {path: value}
         return {name: text for key, child in value.items() for name, text in flatten(child, f"{path}/{key}" if path else key).items()}
 
-    errors = [f"Language has prompts or a translated page, but not both: {code}" for code in sorted(files.keys() ^ (prompts.keys() - {"en"}))]
-    pages = {"en": {f"settings/{key}/{field}": text for key, row in rows.items() for field, text in row.items() if isinstance(text, str)}}
+    errors: list[str] = []
+    pages = {"en": {f"settings/{key}/{field}": text for key, row in rows.items() for field, text in row.items() if isinstance(text, str)}
+             | {f"text/{key}": text for key, text in prompts.items()}}
     for code, path in sorted(files.items()):
         texts = pages[code] = flatten(json.loads(path.read_text(encoding="utf-8")))
         errors += [f"Translation {code}: missing or unknown field {name}" for name in sorted(expected ^ texts.keys())]
@@ -430,12 +431,12 @@ def audit_translations(repo: Path) -> list[str]:
                    if name != "version" and (not isinstance(text, str) or not text.strip() or "\n" in text)]
     for code, texts in pages.items():
         # The page quotes a prompt and one of its own labels.
-        if jump_through.get(code, "") not in texts.get("settings/jumpPrompt/label", ""):
-            errors.append(f"Translation {code}: the label of jumpPrompt does not name the prompt '{jump_through[code]}'")
+        if (prompt := texts.get("text/jumpThrough", "")) not in texts.get("settings/jumpPrompt/label", ""):
+            errors.append(f"Translation {code}: the label of jumpPrompt does not name the prompt '{prompt}'")
         errors += [f"Translation {code}: the disabled hint of {key} does not name the label of ladderClimb" for key in ("autoClimb", "jumpPrompt")
                    if texts.get("settings/ladderClimb/label", "") not in texts.get(f"settings/{key}/disabledHint", "")]
 
-    print(f"[Texts]   Languages: {len(prompts)} | translated pages: {len(files)} with {len(expected) - 1} texts each")
+    print(f"[Texts]   Translations: {len(files)} with {len(expected) - 1} texts each, {len(prompts)} of them prompts")
     return errors
 
 

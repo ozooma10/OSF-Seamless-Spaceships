@@ -44,5 +44,13 @@
       "hint": "Permet de passer directement par une trappe fermée avec la touche de saut.",
       "disabledHint": "Activez d'abord le mod et « Ouvrir les trappes à échelle »."
     }
+  },
+  "text": {
+    "open": "Ouvrir",
+    "close": "Fermer",
+    "climb": "Prendre l'échelle",
+    "jumpThrough": "Passer d'un saut",
+    "lowerRamp": "Abaisser la rampe",
+    "raisingRamp": "La rampe remonte"
   }
 }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PromptText.h"
 #include "ShipPolicy.h"
 
 #include <array>
@@ -51,6 +50,18 @@ namespace OSF::Seamless
         kOpening,
         kOpen,
         kShutting
+    };
+
+    // What a button says. HatchPrompt.cpp has the words.
+    enum class PromptText : std::uint8_t
+    {
+        kGameDefault = 0,  // leaves the game's own text, such as Board or Exit
+        kOpen,
+        kClose,
+        kClimb,  // up or down
+        kJumpThrough,
+        kLowerRamp,
+        kRaisingRamp  // while it moves, not a command
     };
 
     struct HatchPromptState

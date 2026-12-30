@@ -44,5 +44,13 @@
       "hint": "Pozwala od razu przejść przez zamknięty właz klawiszem skoku.",
       "disabledHint": "Najpierw włącz mod i „Otwieraj włazy z drabiną”."
     }
+  },
+  "text": {
+    "open": "Otwórz",
+    "close": "Zamknij",
+    "climb": "Użyj drabiny",
+    "jumpThrough": "Przeskocz",
+    "lowerRamp": "Opuść rampę",
+    "raisingRamp": "Rampa się podnosi"
   }
 }

@@ -44,5 +44,13 @@
       "hint": "Ti permette di attraversare direttamente un portello chiuso con il tasto di salto.",
       "disabledHint": "Attiva prima la mod e \"Apri i portelli con scala\"."
     }
+  },
+  "text": {
+    "open": "Apri",
+    "close": "Chiudi",
+    "climb": "Usa scala",
+    "jumpThrough": "Attraversa con un salto",
+    "lowerRamp": "Abbassa rampa",
+    "raisingRamp": "Sollevamento rampa"
   }
 }

@@ -66,17 +66,9 @@ namespace OSF::Seamless::SettingsMenu
         }
     }
 
-    std::string ReadLanguage()
+    std::string Translate(const char* key, const char* english)
     {
-        std::string language;
-        if (g_client) {
-            const auto status = g_client.GetLanguage(language);
-            if (status != Status::Ok) {
-                REX::WARN("[Settings] OSF Settings did not name the game's language (status {}), so door prompts are in English",
-                    static_cast<std::uint32_t>(status));
-            }
-        }
-        return language;
+        return g_client.Translate(kModId, key, english);
     }
 
     RuntimeConfig WithChoices(RuntimeConfig config) noexcept

@@ -346,7 +346,6 @@ namespace OSF::Seamless
     {
         Engine::InitModdedBayHulls();
         SettingsMenu::Connect();
-        HatchPrompt::UseLanguage(SettingsMenu::ReadLanguage());
         ApplyChosenSettings();
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));

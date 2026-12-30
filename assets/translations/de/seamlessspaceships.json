@@ -44,5 +44,13 @@
       "hint": "Damit kommst du mit der Sprungtaste direkt durch eine geschlossene Luke.",
       "disabledHint": "Aktiviere zuerst den Mod und „Leiterluken öffnen“."
     }
+  },
+  "text": {
+    "open": "Öffnen",
+    "close": "Schließen",
+    "climb": "Klettern",
+    "jumpThrough": "Hindurchspringen",
+    "lowerRamp": "Rampe senken",
+    "raisingRamp": "Rampe fährt hoch"
   }
 }

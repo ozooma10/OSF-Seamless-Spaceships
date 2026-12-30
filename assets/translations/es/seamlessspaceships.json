@@ -44,5 +44,13 @@
       "hint": "Permite pasar directamente por una escotilla cerrada con la tecla de salto.",
       "disabledHint": "Activa primero el mod y «Abrir escotillas con escalera»."
     }
+  },
+  "text": {
+    "open": "Abrir",
+    "close": "Cerrar",
+    "climb": "Usar escalera",
+    "jumpThrough": "Cruzar de un salto",
+    "lowerRamp": "Bajar rampa",
+    "raisingRamp": "Subiendo rampa"
   }
 }

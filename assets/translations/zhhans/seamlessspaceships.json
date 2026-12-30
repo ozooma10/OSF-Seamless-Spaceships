@@ -44,5 +44,13 @@
       "hint": "让你用跳跃键直接通过关闭的舱门。",
       "disabledHint": "请先启用此模组和“打开梯子舱门”。"
     }
+  },
+  "text": {
+    "open": "打开",
+    "close": "关闭",
+    "climb": "使用梯子",
+    "jumpThrough": "跳跃通过",
+    "lowerRamp": "放下舷梯",
+    "raisingRamp": "舷梯正在升起"
   }
 }

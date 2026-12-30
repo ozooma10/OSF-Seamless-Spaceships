@@ -44,5 +44,13 @@
       "hint": "Permite atravessar direto uma escotilha fechada com a tecla de pulo.",
       "disabledHint": "Ative primeiro o mod e \"Abrir escotilhas com escada\"."
     }
+  },
+  "text": {
+    "open": "Abrir",
+    "close": "Fechar",
+    "climb": "Usar escada",
+    "jumpThrough": "Atravessar com um pulo",
+    "lowerRamp": "Baixar rampa",
+    "raisingRamp": "Subindo rampa"
   }
 }

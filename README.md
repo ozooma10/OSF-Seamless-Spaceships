@@ -48,12 +48,11 @@ The bay works as it does without the setting in a fight, on worlds with safe air
 
 ## Languages
 
-With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. Without OSF Settings, the prompts are in English.
+With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. The prompts at doors and hatches need an OSF Settings release after 1.4.1. With an older one, or none, they are in English.
 
-- **Settings page:** `assets/translations/<language>/seamlessspaceships.json`, which OSF Settings reads from `SFSE/Plugins/OSF/Settings/translations`. Its [localization guide](https://github.com/ozooma10/osf-settings/blob/main/docs/LOCALIZATION.md) describes the format. Anyone can add or replace a language there without a new build.
-- **Prompts at doors and hatches:** `src/PromptText.h`. OSF Settings has no text for these, so a new language needs a build.
+Each language is one file, `assets/translations/<language>/seamlessspaceships.json`, which OSF Settings reads from `SFSE/Plugins/OSF/Settings/translations`. `text` has the prompts, the rest is the settings page. The [OSF Settings localization guide](https://github.com/ozooma10/osf-settings/blob/main/docs/LOCALIZATION.md) describes the format. Anyone can add or replace a language there without a new build.
 
-`tools/audit-hygiene.py` checks that both have the same languages, that no text is missing and that the page quotes the prompts as they are.
+`tools/audit-hygiene.py` checks that no text is missing and that the page quotes the prompts as they are.
 
 ## Building
 
