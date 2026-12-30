@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from PIL import Image
@@ -32,7 +33,7 @@ def survey(*rows):
 class DockWindowTest(unittest.TestCase):
     def setUp(self):
         self.connected = dict(home="FF01", owner="FF01", cell="A", inSpace="true", docked="true",
-                              partner="00012894", linkA="BB", linkB="AA", tick="100")
+                              partner="00001001", linkA="BB", linkB="AA", tick="100")
         self.released = dict(self.connected, docked="false", partner="00000000", linkA="00000000", linkB="00000000", tick="200")
         self.result = dict(berth=dict(home="FF01", ship=dict(port="A", ref="AA"), station=dict(ref="BB")),
                            dockStates=[self.connected], undockAfter=100, undocked=self.released)
@@ -53,6 +54,61 @@ class DockWindowTest(unittest.TestCase):
     def test_old_capture_has_no_release_result(self):
         del self.connected["tick"]
         self.assertEqual(dock_window({}, survey(self.connected)), ([self.connected], None))
+
+
+class DockPairTest(unittest.TestCase):
+    def setUp(self):
+        self.berth = dict(home="FF001000", partner="00001001", orbit="00018343",
+                          ship=dict(port="FF002000", ref="FF002010"), station=dict(port="00002001", ref="00002011"))
+        ship = dict(home="FF001000", partner="00001001", cell="FF002000", owner="FF001000", inSpace="true",
+                    galaxy="00018343", docked="true", landed="false", attached="true", space="true",
+                    parent="00018343", stationParent="00007001", linkA="00002011", linkB="FF002010")
+        station = dict(ship, cell="00002001", owner="00001001", parent="00007002", stationParent="00018343")
+        room = dict(ship, cell="01000802", owner="00000000", parent="00007002", space="false")
+        self.result = dict(berth=self.berth, control=dict(A=ship, B=station),
+                           dockStates=[row.copy() for row in (ship, room, station, room, ship)],
+                           stages={"walk-A-start": dict(observer=dict(A=dict(transition="01000802")))})
+        self.log = "[Dock] mounted=FF002000\n" + survey(*self.result["dockStates"])
+
+    def test_live_pair_and_legacy_control_owner(self):
+        for legacy in (False, True):
+            if legacy:
+                del self.berth["partner"]
+            report = check_dock(self.result, self.log)
+            for flag in ("docked", "matchesStock", "originalDoorsLinked"):
+                self.assertTrue(report[flag], (legacy, flag))
+        del self.result["control"]["B"]["owner"]
+        self.assertFalse(check_dock(self.result, self.log)["docked"])
+
+    def test_invalid_pair_or_inconsistent_direct_control(self):
+        for target, key, value, flag in (
+                ("berth", "partner", "00000000", "docked"), ("berth", "partner", "FF001000", "docked"),
+                ("berth", "partner", "00001004", "docked"), ("A", "owner", "00001001", "matchesStock"),
+                ("B", "owner", "FF001000", "matchesStock"), ("B", "home", "FF001001", "docked"),
+                ("A", "stationParent", "00018343", "matchesStock"), ("B", "parent", "00000000", "matchesStock"),
+                ("A", "parent", "00007001", "matchesStock"), ("B", "galaxy", "00018344", "docked"),
+                ("B", "linkA", "FF002010", "originalDoorsLinked"), ("A", "linkB", "00000000", "originalDoorsLinked")):
+            with self.subTest(target=target, field=key, value=value):
+                result = deepcopy(self.result)
+                row = result["berth"] if target == "berth" else result["control"][target]
+                row[key] = value
+                self.assertFalse(check_dock(result, self.log)[flag])
+        control = self.result["control"]
+        control["A"], control["B"] = control["B"], control["A"]
+        self.assertFalse(check_dock(self.result, self.log)["matchesStock"])
+
+    def test_incomplete_or_duplicated_ports(self):
+        self.berth["ship"]["ref"] = self.berth["station"]["ref"]
+        self.assertFalse(check_dock(self.result, self.log)["originalDoorsLinked"])
+        del self.berth["station"]["port"]
+        self.assertFalse(check_dock(self.result, self.log)["matchesStock"])
+
+    def test_one_bad_intermediate_reading_cannot_hide_between_checkpoints(self):
+        for key, value, flag in (("stationParent", "00007002", "matchesStock"), ("parent", "00018343", "matchesStock"),
+                                 ("partner", "00001003", "docked"), ("linkA", "00002012", "originalDoorsLinked")):
+            with self.subTest(field=key):
+                bad = dict(self.result["dockStates"][1], **{key: value})
+                self.assertFalse(check_dock(self.result, self.log + "\n" + survey(bad))[flag])
 
 
 class DockSystemTest(unittest.TestCase):

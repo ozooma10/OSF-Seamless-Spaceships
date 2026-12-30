@@ -106,10 +106,11 @@ def dock_window(result, walk):
     if index is None or not result.get("dockStates") or rows[index] != result["dockStates"][-1]:
         return [], False
     berth, after = result["berth"], result.get("undocked")
+    home, ship = berth.get("home"), berth.get("ship", {}).get("port")
     released = (after in rows[index + 1:] and int(after.get("tick", 0)) > int(cutoff)
-                and after["cell"] == berth["ship"]["port"] and after["home"] == after["owner"] == berth["home"]
-                and after["inSpace"] == "true" and after["docked"] == "false" and after["partner"] == "00000000"
-                and after["linkA"] == after["linkB"] == "00000000")
+                and bool(home and ship) and after.get("cell") == ship and after.get("home") == after.get("owner") == home
+                and after.get("inSpace") == "true" and after.get("docked") == "false" and after.get("partner") == "00000000"
+                and after.get("linkA") == after.get("linkB") == "00000000")
     return rows[:index + 1], released
 
 
@@ -133,6 +134,11 @@ def placement(control, endpoints):
         return None
     return dict(maxMeters=round(max(offsets), 5), maxRadians=round(max(turns), 6),
                 matched=max(offsets) < .01 and max(turns) < .001)
+
+
+def valid_id(value):
+    return (isinstance(value, str) and value not in ("00000000", "FFFFFFFF")
+            and re.fullmatch(r"[0-9A-F]{8}", value) is not None)
 
 
 def dock_system(walk, origins, home, partner, attached, route):
@@ -162,8 +168,7 @@ def dock_system(walk, origins, home, partner, attached, route):
         return report("mismatch")
     system = captures[0]["system"]
     station, ship = calls
-    if any(value in ("00000000", "FFFFFFFF") or not re.fullmatch(r"[0-9A-F]{8}", value)
-           for value in (system, captures[0]["body"], captures[1]["body"], ship["requested"])):
+    if not all(map(valid_id, (home, partner, system, captures[0]["body"], captures[1]["body"], ship["requested"]))):
         return report("mismatch")
     for capture, origin in zip(captures, origins):
         if (capture["from"] != origin or capture["home"] != home or capture["partner"] != partner
@@ -184,36 +189,48 @@ def dock_system(walk, origins, home, partner, attached, route):
 def check_dock(result, log):
     berth = result["berth"]
     rows = result.get("dockStates", [])
-    ship, station = berth["ship"]["port"], berth["station"]["port"]
+    direct = result.get("control", {})
+    a, b = direct.get("A", {}), direct.get("B", {})
+    # Before berth included the partner ID, direct boarding recorded the station's owner.
+    home, partner = berth.get("home"), berth.get("partner", b.get("owner"))
+    galaxy = berth.get("orbit")
+    ship_port, station_port = berth.get("ship", {}), berth.get("station", {})
+    ship, station = ship_port.get("port"), station_port.get("port")
+    ship_door, station_door = ship_port.get("ref"), station_port.get("ref")
     room = result["stages"]["walk-A-start"]["observer"]["A"]["transition"]
     path = [ship, room, station, room, ship]
-    owners = [berth["home"], "00000000", "00012894", "00000000", berth["home"]]
     moves = re.findall(r"PositionPlayer from=(\w+) .*?returned=true to=(\w+) z=", log)
     _, mounted, walk = log.rpartition("[Dock] mounted=")
     samples, released = dock_window(result, walk)
-    # The occupied vessel can change parent when the player boards. Compare
-    # both actual parents with a direct boarding of the same pair of ships.
-    control = {r["cell"]: r for r in result.get("control", {}).values()}
-    docked = bool(samples) and all(row["home"] == berth["home"] and row["partner"] == "00012894"
-                                   and row["inSpace"] == row["docked"] == "true" and row["landed"] == "false"
-                                   and row["galaxy"] == berth["orbit"] for row in samples)
-    links = bool(samples) and all(row.get("linkA") == berth["station"]["ref"] and row.get("linkB") == berth["ship"]["ref"]
-                                  for row in samples)
-    endpoints = [row for row in rows if row["cell"] != room]
-    aboard = [row for row in samples if row["cell"] in control]
+    observations = [a, b, *rows, *samples]
+    docked = (bool(samples) and home != partner and all(map(valid_id, (home, partner, galaxy)))
+              and all(row.get("home") == home and row.get("partner") == partner and row.get("galaxy") == galaxy
+                      and row.get("inSpace") == row.get("docked") == "true" and row.get("landed") == "false"
+                      for row in observations))
+    links = (bool(samples) and ship_door != station_door and valid_id(ship_door) and valid_id(station_door)
+             and all(row.get("linkA") == station_door and row.get("linkB") == ship_door for row in observations))
+
+    # Each direct crossing puts the occupied vessel in GalaxyCell. In the
+    # chamber both vessels must have their respective unoccupied parents.
+    ship_parent, station_parent = b.get("parent"), a.get("stationParent")
+    expected = {ship: (home, galaxy, station_parent), station: (partner, ship_parent, galaxy),
+                room: ("00000000", ship_parent, station_parent)}
+    same = (len(expected) == 3 and all(map(valid_id, expected))
+            and all(valid_id(parent) and parent != galaxy for parent in (ship_parent, station_parent))
+            and a.get("cell") == ship and b.get("cell") == station and [row.get("cell") for row in rows] == path
+            and all((row.get("owner"), row.get("parent"), row.get("stationParent")) == expected.get(row.get("cell"))
+                    and (row.get("cell") == room or row.get("space") == row.get("attached") == "true")
+                    for row in observations))
+    control = {ship: a, station: b}
+    aboard = [row for row in samples if row.get("cell") in control]
     poses = placement(control, aboard)
     exterior = (all(row.get("station3D") == row.get("home3D") == "true" for row in aboard)
                 if any("station3D" in row for row in aboard) else None)
-    same = (len(control) == 2 and [row["cell"] for row in endpoints] == [ship, station, ship]
-            and all(row["cell"] in control and all(row[k] == control[row["cell"]][k]
-                    for k in ("owner", "parent", "stationParent", "space", "attached", "partner", "docked")) for row in endpoints))
     route = moves == list(zip(path, path[1:]))
-    ownership = [row["cell"] for row in rows] == path and [row["owner"] for row in rows] == owners
-    attached = [r["attached"] == "true" for r in rows if r["cell"] == room]
-    partner = control.get(station, {}).get("owner")
-    system = dock_system(walk if mounted else "", (ship, station), berth["home"], partner, attached, route)
-    return dict(path=path, confirmed=route, samples=len(samples), docked=docked, matchesStock=same and ownership,
-                originalDoorsLinked=links, undockedOnRequest=released, galaxy=berth["orbit"],
+    attached = [r.get("attached") == "true" for r in rows if r.get("cell") == room]
+    system = dock_system(walk if mounted else "", (ship, station), home, partner, attached, route)
+    return dict(path=path, confirmed=route, samples=len(samples), docked=docked, matchesStock=same,
+                originalDoorsLinked=links, undockedOnRequest=released, galaxy=galaxy,
                 placement=poses, exteriorsLoaded=exterior, markerKept=walk.count("Kept occupied docking marker"),
                 attachedInRoom=attached, system=system,
                 liningHeld=walk.count("Held chamber lining"), guardedTransfers=walk.count("Prevented "),
