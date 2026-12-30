@@ -5,8 +5,10 @@
 #include "EngineBindings.h"
 #include "HatchPolicy.h"
 #include "LadderHatch.h"
+#include "PromptText.h"
 #include "ShipTransitionController.h"
 
+#include <atomic>
 #include <mutex>
 #include <utility>
 
@@ -14,9 +16,7 @@ namespace OSF::Seamless::HatchPrompt
 {
     namespace
     {
-        constexpr auto kSkipText = "Jump through";
-        constexpr auto kLowerRampText = "Lower ramp";
-        constexpr auto kRampRisesText = "Raising ramp";
+        std::atomic<const PromptLanguage*> g_language{ &kPromptLanguages.front() };
 
         // Only touched on the game thread. 0 except while the second button is being dealt with.
         std::uint32_t g_skippedDoorId{ 0u };
@@ -41,7 +41,7 @@ namespace OSF::Seamless::HatchPrompt
             const auto* const   cell = player ? player->parentCell : nullptr;
             // On the way out the ramp is up at once.
             if (cell && !cell->IsInterior() && BayAirlock::IsRampRising(doorId)) {
-                return { .activateLabel = kRampRisesText };
+                return { .activateLabel = PromptText::kRaisingRamp };
             }
             if (player) {
                 const auto press = ShipTransitionController::GetSingleton().GetBayDoorPress(doorId, ToVec3(player->GetPosition()));
@@ -67,10 +67,10 @@ namespace OSF::Seamless::HatchPrompt
             return EvaluateHatchPrompt(base->GetFormID(), cfg.enabled, cfg.ship, LadderHatch::StateOf(doorId), isInAirlock);
         }
 
-        void SetButton(Engine::PromptButtonView& button, std::int8_t place, const char* text)
+        void SetButton(Engine::PromptButtonView& button, std::int8_t place, PromptText text)
         {
             button.key.value = place;
-            button.text.value = text;
+            button.text.value = g_language.load()->Get(text);
             button.canPress.value = true;
         }
 
@@ -96,8 +96,8 @@ namespace OSF::Seamless::HatchPrompt
                 const auto& door = **target;
                 const auto  prompt = InspectPrompt(door);
                 if (key == Engine::PromptKey::kActivate) {
-                    if (isFilled && prompt.activateLabel) {
-                        button->text.value = prompt.activateLabel;
+                    if (isFilled && prompt.activateLabel != PromptText::kGameDefault) {
+                        button->text.value = g_language.load()->Get(prompt.activateLabel);
                     }
                     if (isFilled && prompt.hideActivate) {
                         Hide(*button);
@@ -107,7 +107,7 @@ namespace OSF::Seamless::HatchPrompt
                     return isFilled;
                 }
                 if (key == Engine::PromptKey::kReload && prompt.showLowerRamp) {
-                    SetButton(*button, place, kLowerRampText);
+                    SetButton(*button, place, PromptText::kLowerRamp);
                     return true;
                 }
                 if (isFilled || !prompt.showJumpPrompt) {
@@ -118,7 +118,7 @@ namespace OSF::Seamless::HatchPrompt
                     button->key.value = place;
                     Hide(*button);
                 } else {
-                    SetButton(*button, place, kSkipText);
+                    SetButton(*button, place, PromptText::kJumpThrough);
                 }
                 return true;
             }
@@ -156,6 +156,11 @@ namespace OSF::Seamless::HatchPrompt
     bool AreHooksInstalled()
     {
         return Engine::AreInstalled<FillButton, PressButton>();
+    }
+
+    void UseLanguage(std::string_view code)
+    {
+        g_language = &FindPromptLanguage(code);
     }
 
     bool IsClimbSkipped(std::uint32_t doorId)

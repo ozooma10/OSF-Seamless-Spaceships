@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PromptText.h"
 #include "ShipPolicy.h"
 
 #include <array>
@@ -54,10 +55,10 @@ namespace OSF::Seamless
 
     struct HatchPromptState
     {
-        const char* activateLabel{ nullptr };  // null leaves the game's own Board/Exit text
-        bool        hideActivate{ false };
-        bool        showJumpPrompt{ false };
-        bool        showLowerRamp{ false };
+        PromptText activateLabel{ PromptText::kGameDefault };
+        bool       hideActivate{ false };
+        bool       showJumpPrompt{ false };
+        bool       showLowerRamp{ false };
 
         [[nodiscard]] bool operator==(const HatchPromptState&) const = default;
     };
@@ -69,19 +70,20 @@ namespace OSF::Seamless
         if (!HasHatchClimb(baseFormId, isPluginEnabled, cfg)) {
             return {};
         }
+        const auto closedLabel = cfg.ladderHatchAutoClimb ? PromptText::kGameDefault : PromptText::kOpen;
         switch (state) {
         case HatchOpenState::kClosed:
             return {
-                .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",
+                .activateLabel = closedLabel,
                 .showJumpPrompt = cfg.ladderHatchJumpPrompt
             };
         case HatchOpenState::kOpening:
-            return { .activateLabel = "Climb" };
+            return { .activateLabel = PromptText::kClimb };
         case HatchOpenState::kOpen:
-            return { .activateLabel = "Climb", .showLowerRamp = isInAirlock };
+            return { .activateLabel = PromptText::kClimb, .showLowerRamp = isInAirlock };
         case HatchOpenState::kShutting:
             return {
-                .activateLabel = cfg.ladderHatchAutoClimb ? nullptr : "Open",
+                .activateLabel = closedLabel,
                 .showJumpPrompt = false
             };
         }
@@ -93,7 +95,7 @@ namespace OSF::Seamless
     {
         switch (press) {
         case BayDoorPress::kClose:
-            return { .activateLabel = "Close" };
+            return { .activateLabel = PromptText::kClose };
         case BayDoorPress::kKeepOpen:
             return { .hideActivate = true };
         case BayDoorPress::kOtherDoor:

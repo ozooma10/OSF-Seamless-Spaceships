@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 // Prompt changes for landing bays, so that they match what E will do.
 //
@@ -14,6 +15,9 @@
 namespace OSF::Seamless::HatchPrompt
 {
     [[nodiscard]] bool AreHooksInstalled();
+
+    // The game's language, such as "de". The buttons are in English until then, and in languages that PromptText.h lacks.
+    void UseLanguage(std::string_view code);
 
     // For the game thread, while the player uses that door: whether they did so with the Jump shortcut.
     [[nodiscard]] bool IsClimbSkipped(std::uint32_t doorId);

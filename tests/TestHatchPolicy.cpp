@@ -15,9 +15,6 @@ void TestHatchPartsAndHulls()
     // Only the two ends of a landing bay relabel Activate and offer the Jump shortcut while closed.
     constexpr ShipTransitionConfig kDefault{};
     constexpr ShipTransitionConfig kAutoClimb{ .ladderHatchAutoClimb = true };
-    const auto                     sameLabel = [](const char* a, const char* b) {
-        return (!a && !b) || (a && b && std::string_view{ a } == b);
-    };
     const auto evaluate = [](std::uint32_t base, bool isEnabled, const ShipTransitionConfig& cfg, HatchOpenState state, bool isInAirlock = false) {
         return EvaluateHatchPrompt(base, isEnabled, cfg, state, isInAirlock);
     };
@@ -30,24 +27,24 @@ void TestHatchPartsAndHulls()
 
         // Closed: "Open" when auto-climb is off, game's own label when on; Jump through follows its setting.
         const auto closed = evaluate(hatch, true, kDefault, HatchOpenState::kClosed);
-        CHECK(sameLabel(closed.activateLabel, "Open") && closed.showJumpPrompt);
+        CHECK(closed.activateLabel == PromptText::kOpen && closed.showJumpPrompt);
         const auto closedNoJump = evaluate(hatch, true, { .ladderHatchJumpPrompt = false }, HatchOpenState::kClosed);
-        CHECK(sameLabel(closedNoJump.activateLabel, "Open") && !closedNoJump.showJumpPrompt);
+        CHECK(closedNoJump.activateLabel == PromptText::kOpen && !closedNoJump.showJumpPrompt);
         const auto closedAuto = evaluate(hatch, true, kAutoClimb, HatchOpenState::kClosed);
-        CHECK(sameLabel(closedAuto.activateLabel, nullptr) && closedAuto.showJumpPrompt);
+        CHECK(closedAuto.activateLabel == PromptText::kGameDefault && closedAuto.showJumpPrompt);
 
         // Opening or open: "Climb" in both modes, and Jump stays free for jumping/boosting through the hatch.
         for (const auto openState : { HatchOpenState::kOpening, HatchOpenState::kOpen }) {
             for (const auto& cfg : { kDefault, kAutoClimb }) {
                 const auto prompt = evaluate(hatch, true, cfg, openState);
-                CHECK(sameLabel(prompt.activateLabel, "Climb") && !prompt.showJumpPrompt && !prompt.showLowerRamp);
+                CHECK(prompt.activateLabel == PromptText::kClimb && !prompt.showJumpPrompt && !prompt.showLowerRamp);
             }
         }
 
         // As E climbs, an open hatch has its own button to let the ramp down again. No other one takes the key to the cockpit.
         for (const auto& cfg : { kDefault, kAutoClimb }) {
             const auto prompt = evaluate(hatch, true, cfg, HatchOpenState::kOpen, true);
-            CHECK(sameLabel(prompt.activateLabel, "Climb") && !prompt.showJumpPrompt && prompt.showLowerRamp);
+            CHECK(prompt.activateLabel == PromptText::kClimb && !prompt.showJumpPrompt && prompt.showLowerRamp);
             for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpening, HatchOpenState::kShutting }) {
                 CHECK(evaluate(hatch, true, cfg, state, true) == evaluate(hatch, true, cfg, state));
             }
@@ -55,18 +52,18 @@ void TestHatchPartsAndHulls()
 
         // Shutting: matches what pressing E will do, without hijacking Jump.
         const auto shutting = evaluate(hatch, true, kDefault, HatchOpenState::kShutting);
-        CHECK(sameLabel(shutting.activateLabel, "Open") && !shutting.showJumpPrompt);
+        CHECK(shutting.activateLabel == PromptText::kOpen && !shutting.showJumpPrompt);
         const auto shuttingAuto = evaluate(hatch, true, kAutoClimb, HatchOpenState::kShutting);
-        CHECK(sameLabel(shuttingAuto.activateLabel, nullptr) && !shuttingAuto.showJumpPrompt);
+        CHECK(shuttingAuto.activateLabel == PromptText::kGameDefault && !shuttingAuto.showJumpPrompt);
 
         // Disabled mod, landed transitions, or ladder hatches leave the prompt alone.
         for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpen }) {
             const auto off = evaluate(hatch, false, kDefault, state);
-            CHECK(!off.activateLabel && !off.showJumpPrompt);
+            CHECK(off.activateLabel == PromptText::kGameDefault && !off.showJumpPrompt);
             const auto noClimb = evaluate(hatch, true, { .ladderHatchClimb = false }, state);
-            CHECK(!noClimb.activateLabel && !noClimb.showJumpPrompt);
+            CHECK(noClimb.activateLabel == PromptText::kGameDefault && !noClimb.showJumpPrompt);
             const auto noLanded = evaluate(hatch, true, { .landedEnabled = false }, state);
-            CHECK(!noLanded.activateLabel && !noLanded.showJumpPrompt);
+            CHECK(noLanded.activateLabel == PromptText::kGameDefault && !noLanded.showJumpPrompt);
         }
     }
     for (const auto door : { kFormIdDockingHatchCeiling, kFormIdDockingHatchFloor, 0x00169FABu, 0u }) {
@@ -74,13 +71,13 @@ void TestHatchPartsAndHulls()
         CHECK(!HasHatchClimb(door, true, { .landedEnabled = false }));
         for (const auto state : { HatchOpenState::kClosed, HatchOpenState::kOpen }) {
             const auto prompt = evaluate(door, true, kDefault, state);
-            CHECK(!prompt.activateLabel && !prompt.showJumpPrompt);
+            CHECK(prompt.activateLabel == PromptText::kGameDefault && !prompt.showJumpPrompt);
         }
     }
 
     // An open walk-in door offers to shut it, and nothing where the key does nothing.
     const auto shut = EvaluateOpenBayPrompt(BayDoorPress::kClose);
-    CHECK(sameLabel(shut.activateLabel, "Close") && !shut.hideActivate && !shut.showJumpPrompt && !shut.showLowerRamp);
+    CHECK(shut.activateLabel == PromptText::kClose && !shut.hideActivate && !shut.showJumpPrompt && !shut.showLowerRamp);
     CHECK(EvaluateOpenBayPrompt(BayDoorPress::kKeepOpen) == HatchPromptState{ .hideActivate = true });
     CHECK(EvaluateOpenBayPrompt(BayDoorPress::kOtherDoor) == HatchPromptState{});
 

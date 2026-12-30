@@ -43,6 +43,8 @@ int main()
     TestAirlockHatch();
     TestBayRamps();
 
+    TestPromptTexts();
+
     TestConfigParsing();
     TestShippedIniDefaultParity();
 
