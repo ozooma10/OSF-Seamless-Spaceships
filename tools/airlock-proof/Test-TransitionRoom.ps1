@@ -197,31 +197,39 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     Wait-RoomDoor $From 1
     Save-RoomState "$phase-open"
     Assert-Test (('{0:X8}' -f (Get-GameState).cellFormId) -eq $cells[$From]) 'Opening alone left the player in place'
-    if ($Walk) {
-        Invoke-RoomWalk $From $Sign "$phase-in"
-    } else {
-        Send-ShipCommand "player.setpos y $(1.45*$Sign)"
-        Start-Sleep -Milliseconds 1200
+    # Fit both native transfers inside the recorder's 30 seconds. Keep the
+    # setup and destination screenshots outside the docked recording window.
+    $clip = if ($Docked -and $Walk -and $Film) { Start-Film "crossing-$From" }
+    try {
+        if ($Walk) {
+            Invoke-RoomWalk $From $Sign "$phase-in"
+        } else {
+            Send-ShipCommand "player.setpos y $(1.45*$Sign)"
+            Start-Sleep -Milliseconds 1200
+        }
+        Save-RoomState "$phase-threshold"
+        $state = Get-GameState
+        $threshold = Get-RoomPosition $state
+        $Run.floor[$phase] = $threshold.z
+        Assert-Test ((Read-Room)[$From].inside -eq 1) "Native volume includes the player at $From"
+        Assert-Test (('{0:X8}' -f $state.cellFormId) -eq $cells[$From] -and $threshold.y*$Sign -gt 1) 'Inside the projected chamber before closing' $state
+        Send-ShipCommand "$entry.activate player"
+        Wait-RoomCell $cells.Room "Native entry from $From"
+        Save-RoomState "$phase-room"
+        if ($Docked) { Test-DockState 'Room' }
+        $localY = $threshold.y - 2*$Sign
+        $inRoom = Get-RoomPosition (Get-GameState)
+        Assert-Test ([Math]::Abs($inRoom.y - $localY) -lt .35 -and [Math]::Abs($inRoom.x) -lt .35) 'Entry preserved position relative to the near door' $inRoom
+        $room = Read-Room
+        Assert-Test ($room.RA.link -eq $ids.A -and $room.RB.link -eq $ids.B -and
+            $room.RA.transition -eq $cells.Room -and $room.RB.transition -eq $cells.Room) 'Engine linked both chamber exits' $room
+        Send-ShipCommand "$exitDoor.activate player"
+        Wait-RoomCell $cells[$To] "Native exit to $To"
+        Wait-RoomDoor $To 1
+    } finally {
+        if ($clip) { Stop-RoomFilm $clip }
     }
-    Save-RoomState "$phase-threshold"
-    $state = Get-GameState
-    $threshold = Get-RoomPosition $state
-    $Run.floor[$phase] = $threshold.z
-    Assert-Test ((Read-Room)[$From].inside -eq 1) "Native volume includes the player at $From"
-    Assert-Test (('{0:X8}' -f $state.cellFormId) -eq $cells[$From] -and $threshold.y*$Sign -gt 1) 'Inside the projected chamber before closing' $state
-    Send-ShipCommand "$entry.activate player"
-    Wait-RoomCell $cells.Room "Native entry from $From"
-    Save-RoomState "$phase-room"
-    if ($Docked) { Test-DockState 'Room' }
-    $localY = $threshold.y - 2*$Sign
-    $inRoom = Get-RoomPosition (Get-GameState)
-    Assert-Test ([Math]::Abs($inRoom.y - $localY) -lt .35 -and [Math]::Abs($inRoom.x) -lt .35) 'Entry preserved position relative to the near door' $inRoom
-    $room = Read-Room
-    Assert-Test ($room.RA.link -eq $ids.A -and $room.RB.link -eq $ids.B -and
-        $room.RA.transition -eq $cells.Room -and $room.RB.transition -eq $cells.Room) 'Engine linked both chamber exits' $room
-    Send-ShipCommand "$exitDoor.activate player"
-    Wait-RoomCell $cells[$To] "Native exit to $To"
-    Wait-RoomDoor $To 1
+    if ($clip) { Test-RoomFilm $clip $From }
     Save-RoomState "$phase-arrival"
     $arrival = Get-RoomPosition (Get-GameState)
     $expectedX = if ($Docked) { 0 } else { -16*$Sign }
@@ -235,25 +243,35 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
 }
 
 function Test-RoomWalk([string]$From,[string]$To,[int]$Sign) {
-    if (!$Film) {
+    if ($Film) {
+        $state = Get-GameState
+        if (!$state.loaded -or $state.snapshotStale) { throw '[blocked] Need fresh gameplay to film the crossing.' }
+    }
+    if (!$Film -or $Docked) {
         Invoke-RoomCrossing $From $To $Sign -Walk
         return
     }
-    $state = Get-GameState
-    if (!$state.loaded -or $state.snapshotStale) { throw '[blocked] Need fresh gameplay to film the crossing.' }
     $clip = Start-Film "crossing-$From"
     try {
         Invoke-RoomCrossing $From $To $Sign -Walk
     } finally {
-        Stop-Film $clip
-        if (!$script:Filming.WaitForExit(5000) -or $script:Filming.ExitCode -ne 0) {
-            throw "[blocked] Recording failed in $clip."
-        }
+        Stop-RoomFilm $clip
     }
-    $recording = Read-JsonFile "$clip\recording.json"
+    Test-RoomFilm $clip $From
+}
+
+function Stop-RoomFilm([string]$Clip) {
+    Stop-Film $Clip
+    if (!$script:Filming.WaitForExit(5000) -or $script:Filming.ExitCode -ne 0) {
+        throw "[blocked] Recording failed in $Clip."
+    }
+}
+
+function Test-RoomFilm([string]$Clip,[string]$From) {
+    $recording = Read-JsonFile "$Clip\recording.json"
     $video = $recording.video
     $expected = 4L * $video.width * $video.height * $video.frames
-    Assert-Test ($recording.completed -and $video.frames -gt 0 -and (Get-Item "$clip\video.bgra").Length -eq $expected) "Captured walk from $From" $video
+    Assert-Test ($recording.completed -and $video.frames -gt 0 -and (Get-Item "$Clip\video.bgra").Length -eq $expected) "Captured walk from $From" $video
 }
 
 function Test-RoomFloor {
