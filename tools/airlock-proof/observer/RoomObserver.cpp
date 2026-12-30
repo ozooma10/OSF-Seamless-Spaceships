@@ -3,9 +3,14 @@
 #include "Dock.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <iterator>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -487,6 +492,64 @@ namespace
 
     Walk g_walk;
 
+    // The optional deck survey uses the original boarding doors on both
+    // passes. Its short station walks stop well before the transition door.
+    void SampleDeckWalk(const State& state, const RE::PlayerCharacter& player, ULONGLONG now)
+    {
+        const auto& station = Dock::g_ends[1];
+        const bool ready = station.cell && state.cell == station.cell && !state.loading && !state.fader &&
+                           player.parentCell->IsAttached();
+        static std::size_t count{};
+        if (!ready && !count) {
+            return;
+        }
+        // Only the survey creates this event, before the first station visit.
+        static const std::unique_ptr<void, decltype(&::CloseHandle)> trigger{ [] {
+            wchar_t name[64]{};
+            swprintf_s(name, L"Local\\OSFDeckWalk-%lu", ::GetCurrentProcessId());
+            return ::OpenEventW(SYNCHRONIZE, FALSE, name);
+        }(), &::CloseHandle };
+        if (!trigger || (!count && ::WaitForSingleObject(trigger.get(), 0) != WAIT_OBJECT_0)) {
+            return;
+        }
+
+        struct Point
+        {
+            ULONGLONG time;
+            RE::NiPoint3 position;
+        };
+        static std::array<Point, 128> points{};
+        static unsigned int sequence{};
+        const auto pos = player.GetPosition();
+        const auto local = station.ToLocal(pos);
+        const bool onPath = ready && std::abs(local.x) < .05f && local.y > -3.6f && std::abs(local.z) < .15f;
+        if (!count) {
+            if (!onPath || local.y > -2.6f || !Dock::PortsMatch()) {
+                REX::WARN("[Dock] Rejected deck walk outside the station approach");
+                return;
+            }
+            points[count++] = { now, pos };
+            Engine::SetPlayerAutoMove(true);
+            return;
+        }
+
+        points[count++] = { now, pos };
+        const bool reached = onPath && local.y >= -1.95f;
+        if (!reached && onPath && now - points.front().time < 2500 && count < points.size()) {
+            return;
+        }
+        Engine::SetPlayerAutoMove(false);
+        const auto length = std::exchange(count, 0);
+        std::string path;
+        for (std::size_t i = 0; i < length; ++i) {
+            const auto& [time, at] = points[i];
+            std::format_to(std::back_inserter(path), "{}{},{:.5f},{:.5f},{:.6f}", i ? "|" : "",
+                time - points.front().time, at.x, at.y, at.z);
+        }
+        REX::INFO("[Dock] deckWalk={} mounted={} reached={} cell={:08X} samples={} path={}",
+            ++sequence, Dock::g_mounted.load(), reached, state.cell, length, path);
+    }
+
     // Track one visit at a time, including sub-centimetre motion between emitted rows.
     struct Height
     {
@@ -571,6 +634,9 @@ namespace
         // Compare height and discrete events every drain, including both walks.
         const auto now = ::GetTickCount64();
         const auto pos = Dock::Local(state.cell, player->GetPosition());
+        if (Dock::g_enabled) {
+            SampleDeckWalk(state, *player, now);
+        }
         g_walk.Update(state, *index, pos.y, now);
         static State previous{};
         static ULONGLONG last{};

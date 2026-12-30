@@ -11,11 +11,13 @@ param(
     [switch]$Survey,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
     [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye',
-    [switch]$DeckProfile
+    [switch]$DeckProfile,
+    [switch]$WalkDeck
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
+if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
 }
@@ -311,6 +313,7 @@ function Test-RoomFloor($range) {
 
 $lock = $null
 $walkEvent = $null
+$deckEvent = $null
 $outcome = 'blocked'
 $message = 'Setup incomplete'
 try {
@@ -330,6 +333,9 @@ try {
     if ($game.Modules.ModuleName -contains 'OSF Seamless Spaceships.dll') { throw 'Shipping plugin loaded.' }
     $Run.runtime = $game.MainModule.FileVersionInfo.FileVersion
     $walkEvent = [Threading.EventWaitHandle]::OpenExisting("Local\OSFTransitionWalk-$($game.Id)")
+    if ($WalkDeck) {
+        $deckEvent = [Threading.EventWaitHandle]::new($false, 'AutoReset', "Local\OSFDeckWalk-$($game.Id)")
+    }
     $null = Wait-Observed 'Fresh room observer' {
         if ((Test-Path $observerLog) -and (Get-Item $observerLog).LastWriteTimeUtc -ge [datetime]::Parse($Run.startedAt).ToUniversalTime()) { Read-Room }
     } { param($s) [bool]$s } 8
@@ -361,7 +367,9 @@ try {
         Test-RoomFloor (Measure-RoomFloor)
     }
     $outcome = 'passed'
-    $message = if ($DeckProfile) {
+    $message = if ($WalkDeck) {
+        'Paired walks over the station entrance complete. No chamber transfers were requested.'
+    } elseif ($DeckProfile) {
         'Paired station height survey complete. This measures stationary collision only. The native walk was not scored.'
     } elseif ($Docked) { 'Dock scenario complete. Check the evidence separately.' } else { 'Two native round trips completed, including one on foot. Review the screenshots separately.' }
 } catch {
@@ -381,6 +389,7 @@ try {
             if (!$Run['temporaryCleanup'] -or $Run.temporaryCleanup.status -ne 'removed') { $outcome = 'blocked' }
         }
     } finally {
+        if ($deckEvent) { $deckEvent.Dispose() }
         if ($walkEvent) { $walkEvent.Dispose() }
         if ($lock) { $lock.Dispose() }
     }

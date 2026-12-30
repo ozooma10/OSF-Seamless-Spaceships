@@ -101,9 +101,19 @@ function Measure-DenDeck([string]$Phase) {
     $cell = [Convert]::ToUInt32($port.port,16)
     $x = [double]$port.x
     $z = [double]$port.z
-    # Include all five recorded arrivals and repeat the crest, shoulder and flat.
-    $points = 42.50,42.40,42.30,42.22,42.183,42.156,42.131,42.063,42.047,42.042,
-              42.00,41.96,41.917,41.85,41.75,41.66,41.54,41.50,41.40,42.042,42.156,42.50
+    if ($WalkDeck) {
+        # Start from the flat and the five recorded arrivals. Face into the
+        # station as on the native exit. Never activate a fixture door here.
+        $points = 42.50,42.183,42.156,42.131,42.063,42.047,42.50,42.183,42.156,42.047
+        Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+        Start-Sleep -Seconds 2
+        Send-ShipCommand 'player.setangle z 180'
+        Send-ShipCommand 'player.setangle x 0'
+        Save-RoomState "deck-$Phase"
+    } else {
+        $points = 42.50,42.40,42.30,42.22,42.183,42.156,42.131,42.063,42.047,42.042,
+                  42.00,41.96,41.917,41.85,41.75,41.66,41.54,41.50,41.40,42.042,42.156,42.50
+    }
     foreach ($y in $points) {
         Set-ShipPosition $x $y ($z + .20)
         $samples = [Collections.Generic.List[object]]::new()
@@ -132,8 +142,24 @@ function Measure-DenDeck([string]$Phase) {
         } 6
         $at = $samples[-1]
         $mm = [Math]::Round(($at.z-$z)*1000,3)
-        $Run.deckProfile[$Phase] += @{targetY=$y; x=$at.x; y=$at.y; heightMm=$mm; samples=$samples.ToArray()}
+        $point = @{targetY=$y; x=$at.x; y=$at.y; heightMm=$mm; samples=$samples.ToArray()}
+        $Run.deckProfile[$Phase] += $point
         Write-Host "$Phase target=$y Y=$([Math]::Round($at.y,5)) height=$mm mm"
+        if ($WalkDeck) {
+            $sequence = $Run.deckProfile.stock.Count + $Run.deckProfile.mounted.Count
+            $null = $deckEvent.Set()
+            $point.walk = Wait-Observed "Station walk $sequence" { Read-DockLine "deckWalk=$sequence " } {
+                param($r) [bool]$r
+            } 6
+            $walk = $point.walk
+            Assert-Test ($walk.reached -eq 'true' -and $walk.cell -eq $port.port -and
+                $walk.mounted -eq ($Phase -eq 'mounted').ToString() -and [int]$walk.samples -ge 3
+            ) "Completed $Phase station walk $sequence" $walk
+            $null = Wait-Observed "Clear of the rise in $Phase" { Get-GameState } {
+                param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell -and $s.position.y -lt 41.35
+            } 4
+            Start-Sleep -Milliseconds 500
+        }
     }
     Test-DockState 'B' -After (Read-DockLine 'home=').tick
 }
