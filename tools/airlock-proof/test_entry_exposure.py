@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from chamber_lights import (
+    ENVELOPE_CENTER_Z,
+    ENVELOPE_HALF_EXTENTS,
     FOG_NONE,
     TONEMAP_FORM,
     XVL2_FOGV_OFFSET,
@@ -28,7 +30,7 @@ class LightOverrideTest(unittest.TestCase):
         for options in (
             {}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True},
             {"tonemap_refl": b"x"}, {"reflection_probe": True}, {"combined_refl": b"x"}, {"combined_5k_refl": b"x"},
-            {"volume_parity_refl": b"x"}, {"light_parity_refl": b"x"},
+            {"volume_parity_refl": b"x"}, {"light_parity_refl": b"x"}, {"envelope_parity_refl": b"x"},
         ):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
@@ -262,6 +264,25 @@ class LightOverrideTest(unittest.TestCase):
         by_form = {f: items for _, f, items in rows}
         for lf in (*lights_a, *lights_b):
             self.assertEqual(by_form[lf], {**base[lf], b"NAME": struct.pack("<I", 0x2997EA)})
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_envelope_parity_override_expands_all_three_volume_boxes(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        patched = build_tonemap_refl(master)
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, light_parity_refl=patched, envelope_parity_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        patch = build_override(source, envelope_parity_refl=patched)
+        by_form = {f: items for _, f, items in records(patch) if f is not None}
+        for vol_form in (LOCAL | 0x837, LOCAL | 0x878, LOCAL | 0x8B7):
+            vlms = by_form[vol_form][b"VLMS"]
+            self.assertEqual(vlms[:-12], base[vol_form][b"VLMS"][:-12])
+            self.assertEqual(struct.unpack("<3f", vlms[-12:]), struct.unpack("<3f", struct.pack("<3f", *ENVELOPE_HALF_EXTENTS)))
+            pose = struct.unpack("<6f", by_form[vol_form][b"DATA"])
+            orig = struct.unpack("<6f", base[vol_form][b"DATA"])
+            self.assertAlmostEqual(pose[2], ENVELOPE_CENTER_Z, places=6)
+            self.assertEqual((pose[0], pose[1], pose[3], pose[4], pose[5]), (orig[0], orig[1], orig[3], orig[4], orig[5]))
 
 
 class ExposureTest(unittest.TestCase):

@@ -22,12 +22,15 @@ namespace
     using Queue = RE::BSService::TaskQueue;
 
     // Verified Steam 1.16.244.0 / Address Library v21 bindings (see OSF RE rendering.doorway_portals):
-    //   - ID 102642 + 0x1F88: call TESCell_GetEnvData(newCell) (ID 62677) inside MovePlayerToInteriorCell.
+    //   - ID 102642 + 0x1F75: call TESObjectCELL::GetImageSpace(newCell) (0xAEEDA0) -> [ImageSpaceManager+8].
+    //   - ID 102642 + 0x1F88: call TESCell_GetEnvData(newCell) (0xAEEE40, ID 62677) -> SetBaseImageSpace (+0x40).
     //   - ExtraLight (ExtraDataType::kLight = 0x27) + 0x18: BSLight* (verified at 0x0F9B0B6).
-    //   - BSLight + 0x198 fade, + 0x19C baseIntensity, + 0x1A0 altIntensity, + 0x367 dirty byte (0x243A330 / 0x0F9B0D9).
+    //   - BSLight + 0x198 fade, + 0x19C baseIntensity, + 0x1A0 altIntensity, + 0x367 dirty byte,
+    //     vtable + 0x278 UpdateDownwardPass(nullptr) -> 0x243A0E0 -> 0x243A120 commits LightDB+0x130 immediately.
     //   - Reflection probe capture pool (0x29B8790 / 0x29BA510) has bounded free-list slots and clamps faces per probe
     //     to 6 (0x29B8861); fade-in increments alpha by (1 - fReflectionProbeFadeInHysteresis) per frame (0x29BA372).
     constexpr std::uint64_t kMovePlayerToInteriorCellId = 102642;
+    constexpr std::ptrdiff_t kMovePlayerCellImageSpaceCallOffset = 0x1F75;
     constexpr std::ptrdiff_t kMovePlayerCellEnvCallOffset = 0x1F88;
 
     constexpr std::ptrdiff_t kExtraLightPtrOffset = 0x18;
@@ -35,6 +38,7 @@ namespace
     constexpr std::ptrdiff_t kBsLightBaseIntensityOffset = 0x19C;
     constexpr std::ptrdiff_t kBsLightAltIntensityOffset = 0x1A0;
     constexpr std::ptrdiff_t kBsLightDirtyByteOffset = 0x367;
+    constexpr std::ptrdiff_t kBsLightUpdateVtableOffset = 0x278;
 
     constexpr float kDoorSillZ = -0.06f;
 
@@ -79,26 +83,32 @@ namespace
                (cellId == g_endpointCells[0].load() || cellId == g_endpointCells[1].load());
     }
 
-    // Preserve the airlock chamber's fixed-EV4 Hable+Space LUT IMGS on Room -> Endpoint exits
-    // so MovePlayerToInteriorCell does not overwrite ImageSpaceManager with the destination
-    // cell's auto-exposure XCIM during the 2 frames before the endpoint PostEffectVolume ticks.
-    struct ExitCellEnvData
+    // Preserve the airlock chamber's fixed-EV4 Hable+Space LUT IMGS and EnvData on Room -> Endpoint exits
+    // so MovePlayerToInteriorCell overwrites neither [ImageSpaceManager+8] (+0x1F75) nor [+0x40] (+0x1F88)
+    // with the destination cell's auto-exposure XCIM during the 2 frames before the endpoint PostEffectVolume ticks.
+    template <std::ptrdiff_t CallOffset>
+    struct ExitCellEnv
     {
         static void* Modified(RE::TESObjectCELL* cell)
         {
             const auto roomId = g_roomId.load();
             if (roomId && cell && g_lastPlayerCell.load() == roomId && IsMountedEndpoint(cell->GetFormID())) {
                 if (auto* roomCell = RE::TESForm::LookupByID<RE::TESObjectCELL>(roomId)) {
-                    REX::INFO("[Continuity] Preserved chamber IMGS on exit to {:08X} (from {:08X})",
-                        cell->GetFormID(), roomId);
+                    if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
+                        REX::INFO("[Continuity] Preserved chamber IMGS+EnvData on exit to {:08X} (from {:08X})",
+                            cell->GetFormID(), roomId);
+                    }
                     return Original(roomCell);
                 }
             }
             return Original(cell);
         }
 
-        inline static REL::THook Original{ REL::ID(kMovePlayerToInteriorCellId), kMovePlayerCellEnvCallOffset, Modified };
+        inline static REL::THook Original{ REL::ID(kMovePlayerToInteriorCellId), CallOffset, Modified };
     };
+
+    using ExitCellImageSpace = ExitCellEnv<kMovePlayerCellImageSpaceCallOffset>;
+    using ExitCellEnvData = ExitCellEnv<kMovePlayerCellEnvCallOffset>;
 
     [[nodiscard]] std::optional<RE::TESFormID> ResolveFixtureIndex()
     {
@@ -169,6 +179,21 @@ namespace
         return bsLight;
     }
 
+    void CommitBsLight(std::byte* bsLight) noexcept
+    {
+        using UpdateFn = void (*)(void*, void*);
+        std::byte** vtable = nullptr;
+        std::memcpy(&vtable, bsLight, sizeof(vtable));
+        if (!vtable) {
+            return;
+        }
+        UpdateFn update = nullptr;
+        std::memcpy(&update, reinterpret_cast<const std::byte*>(vtable) + kBsLightUpdateVtableOffset, sizeof(update));
+        if (update) {
+            update(bsLight, nullptr);
+        }
+    }
+
     [[nodiscard]] bool MuteRefLight(RE::TESObjectREFR* ref, std::unordered_map<RE::TESFormID, SavedLight>& saved) noexcept
     {
         auto* bsLight = GetRefBsLight(ref);
@@ -195,6 +220,7 @@ namespace
         std::memcpy(bsLight + kBsLightBaseIntensityOffset, &kZero, sizeof(kZero));
         std::memcpy(bsLight + kBsLightAltIntensityOffset, &kZero, sizeof(kZero));
         std::memcpy(bsLight + kBsLightDirtyByteOffset, &kDirty, sizeof(kDirty));
+        CommitBsLight(bsLight);
         return true;
     }
 
@@ -211,6 +237,7 @@ namespace
             std::memcpy(bsLight + kBsLightBaseIntensityOffset, &orig.baseIntensity, sizeof(orig.baseIntensity));
             std::memcpy(bsLight + kBsLightAltIntensityOffset, &orig.altIntensity, sizeof(orig.altIntensity));
             std::memcpy(bsLight + kBsLightDirtyByteOffset, &kDirty, sizeof(kDirty));
+            CommitBsLight(bsLight);
         }
         state = {};
     }
@@ -375,8 +402,8 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
         return false;
     }
     SFSE::Init(sfse, { .trampoline = true });
-    if (!ExitCellEnvData::Original.GetEnabled()) {
-        REX::ERROR("[Continuity] ExitCellEnvData hook failed to install");
+    if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled()) {
+        REX::ERROR("[Continuity] ExitCellEnv hooks failed to install");
         return false;
     }
     const auto* messages = SFSE::GetMessagingInterface();
