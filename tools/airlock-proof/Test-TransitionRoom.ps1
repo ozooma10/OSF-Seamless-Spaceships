@@ -20,6 +20,7 @@ param(
     [switch]$ChamberSpaceCube,
     [switch]$ChamberEV2,
     [switch]$ChamberTonemap,
+    [switch]$ChamberReflectionProbe,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -32,7 +33,7 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap | Where-Object { $_ })
+$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
@@ -42,11 +43,11 @@ if ($lighting.Count -and !$flushFilm) {
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap)) {
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
-    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap or -ChamberSpaceCube.'
+    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube or -ChamberReflectionProbe.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -118,6 +119,8 @@ function Initialize-RoomProfile {
         'OSFChamberEV2.esm'
     } elseif ($ChamberTonemap) {
         'OSFChamberTonemap.esm'
+    } elseif ($ChamberReflectionProbe) {
+        'OSFChamberReflectionProbe.esm'
     } elseif ($ChamberSpaceCube) {
         'OSFChamberSpaceCube.esm'
     } elseif ($ChamberCubemap) {
@@ -199,6 +202,8 @@ function Initialize-RoomProfile {
             'E468395D02F7C4DCA81C0F596B8EC8A4C8CBD3EFB7D6422BCBC5D7FCD5A69106'
         } elseif ($ChamberTonemap) {
             '6433BB6B6E5259579AD0111995BAF41CFF437D9663DCD828D86184D0979190C7'
+        } elseif ($ChamberReflectionProbe) {
+            'C2562E1DB8D55763D5572EAFEE0F6925D68E159D41486D61527922C3B4DF424A'
         } elseif ($ChamberSpaceCube) {
             '59E552D5B054710790854B21E1959FAD646929249592EA6E08B16B6CE642EFD4'
         } elseif ($ChamberCubemap) {

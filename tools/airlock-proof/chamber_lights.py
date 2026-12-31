@@ -1,4 +1,4 @@
-"""Build one local Flush control for chamber lights, cubemap, exposure or tonemap+LUT."""
+"""Build one local Flush control for chamber lights, cubemap, exposure, tonemap+LUT or reflection probe."""
 
 import argparse
 import hashlib
@@ -16,6 +16,10 @@ CUBEMAP_PATCH = "OSFChamberCubemap.esm"
 SPACE_CUBEMAP_PATCH = "OSFChamberSpaceCube.esm"
 EXPOSURE_PATCH = "OSFChamberEV2.esm"
 TONEMAP_PATCH = "OSFChamberTonemap.esm"
+REFLECTION_PROBE_PATCH = "OSFChamberReflectionProbe.esm"
+# XVL2+0x24 flags bit 0 triggers AttachReflectionProbe (1.16.244.0 ID 63499) on PostEffectVolume.
+XVL2_PROBE_FLAGS_OFFSET = 0x24
+XVL2_REFLECTION_PROBE_BIT = 1
 # Stock XEMP from MenuLightGen (00092C81). The Den has no explicit XEMP.
 SHIP_CUBEMAP = b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"
 # Live IBL fallback cubemap observed on both Silent Runner and The Den (SceneNodeDB+0x138).
@@ -73,12 +77,13 @@ def build_tonemap_refl(master_esm: Path) -> bytes:
     return patched
 
 
-def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False, tonemap_refl=None):
+def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False,
+                   tonemap_refl=None, reflection_probe=False):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
         raise ValueError("expected the private Flush master")
-    if sum(bool(x) for x in (ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None)) > 1:
+    if sum(bool(x) for x in (ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None, reflection_probe)) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
     room = LOCAL | ROOM
@@ -112,6 +117,22 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         volume[b"XVL2"] = effect[:8] + tonemap_id + effect[12:]
         refs[VOLUME] = volume
         next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
+    elif reflection_probe:
+        # Enable only the ReflectionProbe flag bit (XVL2+0x24 |= 1) on the
+        # chamber's existing PostEffectVolume 0008B7. Keep EV4, blackcube and 5k lights.
+        volume = rows[VOLUME]
+        effect = volume[b"XVL2"]
+        if len(effect) != 85:
+            raise ValueError("unexpected XVL2 length on chamber volume")
+        flags = struct.unpack_from("<I", effect, XVL2_PROBE_FLAGS_OFFSET)[0]
+        if flags != 0:
+            raise ValueError("expected zero XVL2 probe flags on chamber control volume")
+        volume[b"XVL2"] = (
+            effect[:XVL2_PROBE_FLAGS_OFFSET]
+            + struct.pack("<I", flags | XVL2_REFLECTION_PROBE_BIT)
+            + effect[XVL2_PROBE_FLAGS_OFFSET + 4:]
+        )
+        refs[VOLUME] = volume
     else:
         for form in LIGHTS:
             items = rows[form]
@@ -147,6 +168,8 @@ if __name__ == "__main__":
     control.add_argument("--exposure-ev2", action="store_true", help="Change only the chamber's fixed EV4 to EV2.")
     control.add_argument("--tonemap", action="store_true",
                          help="Change only the chamber's tonemapper (Hable) and 3D LUT (Space_curve) at fixed EV4.")
+    control.add_argument("--reflection-probe", action="store_true",
+                         help="Enable only the ReflectionProbe bit (XVL2+0x24=1) on chamber volume 0008B7.")
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
                         help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap).")
     args = parser.parse_args()
@@ -157,6 +180,7 @@ if __name__ == "__main__":
             parser.error("--tonemap requires --data or STARFIELD_DATA pointing to Starfield.esm")
         tonemap_bytes = build_tonemap_refl(master_esm)
     target_name = (
+        REFLECTION_PROBE_PATCH if args.reflection_probe else
         TONEMAP_PATCH if args.tonemap else
         EXPOSURE_PATCH if args.exposure_ev2 else
         SPACE_CUBEMAP_PATCH if args.space_cubemap else
@@ -170,5 +194,6 @@ if __name__ == "__main__":
         space_cubemap=args.space_cubemap,
         exposure_ev2=args.exposure_ev2,
         tonemap_refl=tonemap_bytes,
+        reflection_probe=args.reflection_probe,
     ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chamber_lights import TONEMAP_FORM, build_override, build_tonemap_refl
+from chamber_lights import TONEMAP_FORM, XVL2_PROBE_FLAGS_OFFSET, build_override, build_tonemap_refl
 from entry_exposure import measure, pair, tone_error_bound
 from ship_edge import floor_fields
 from transition_room import LOCAL, build, records
@@ -17,7 +17,7 @@ from pack_ships import read_records
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        for options in ({}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}):
+        for options in ({}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}, {"reflection_probe": True}):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
 
@@ -120,6 +120,29 @@ class LightOverrideTest(unittest.TestCase):
         self.assertEqual(rows[3], (b"REFR", volume, {
             **base[volume], b"XVL2": base[volume][b"XVL2"].replace(old, new),
         }))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_reflection_probe_override_flips_only_xvl2_probe_bit(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, space_cubemap=True, reflection_probe=True)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        room, volume = LOCAL | 0x802, LOCAL | 0x8B7
+        old_xvl2 = base[volume][b"XVL2"]
+        self.assertEqual(len(old_xvl2), 85)
+        self.assertEqual(struct.unpack_from("<I", old_xvl2, XVL2_PROBE_FLAGS_OFFSET)[0], 0)
+        patch = build_override(source, reflection_probe=True)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        self.assertEqual([f for _, f, _ in rows], [0, room, volume])
+        self.assertEqual(rows[0][2][b"ONAM"], struct.pack("<I", volume))
+        self.assertEqual(rows[1], (b"CELL", room, base[room]))
+        new_xvl2 = rows[2][2][b"XVL2"]
+        self.assertEqual(len(new_xvl2), 85)
+        self.assertEqual(struct.unpack_from("<I", new_xvl2, XVL2_PROBE_FLAGS_OFFSET)[0], 1)
+        self.assertEqual(new_xvl2[:XVL2_PROBE_FLAGS_OFFSET], old_xvl2[:XVL2_PROBE_FLAGS_OFFSET])
+        self.assertEqual(new_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:], old_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:])
+        self.assertEqual(rows[2], (b"REFR", volume, {**base[volume], b"XVL2": new_xvl2}))
 
 
 class ExposureTest(unittest.TestCase):
