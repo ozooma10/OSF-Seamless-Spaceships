@@ -114,7 +114,13 @@ Reference `000830` alone points at the private static `000804`. Both variants ha
 
 The inset at `9a018f6` left all eleven mounted drops unchanged to 0.001 mm. The extension at `54e0ef3` moved the median first peak 264.62 mm toward the ship. At Y −250.3 and −100.3 mm the mounted drops changed from −5.273 mm to −0.107 and +0.002 mm respectively. All stock walks stayed level. All three mounted configurations still settled 5.275 mm above stock at +176.7 mm. The two new surveys matched 16/16 positions each and retained the dock, both links and both models in 125/125 and 105/105 observations between ship checkpoints.
 
-The exposed floor edge can produce a walking rise. Insetting it did not remove the original step. The player samples cannot distinguish overlapping support or identify the contacting body. Neither variant justifies changing the ordinary fixture or the 10 mm limit. The next useful ship measurement is to identify which surfaces support the player near Y = 0 with the inset. See `Deck-comparison.md` and `Deck-comparison.html` in the extended ship run for all three traces.
+The exposed floor edge can produce a walking rise. Insetting it did not remove the original step. Neither variant justifies changing the ordinary fixture or the 10 mm limit. See `Deck-comparison.md` and `Deck-comparison.html` in the extended ship run for all three traces.
+
+### Open doorway support with the ship floor inset
+
+Use the same ship recipe with `$edge = 'BothInset'` for the build and `'-ShipEdge','BothInset'` in the queue arguments. Compare against `Inset`. Both use the identical 200 mm inset model on the ship. Only the four-byte base reference of the chamber floor changes. This is a diagnostic configuration for `-ShipDeck` only.
+
+Run `20261231-052713-123-ShipDeckProfile` at `754b212` isolated the remaining support at the original threshold to the chamber floor `0008B0`. The threshold returned to stock height. The walking rise moved further inside and still reached +13.057 mm. Keep the ordinary geometry and strict 10 mm check unchanged. See `Deck-comparison.md`, `Deck-comparison.html` and `support-comparison.json` in the run folder. The engine evidence and limits are in OSF RE module `world.seamless_transitions_core` at `a73a02c`.
 
 ### Extended Den arrival survey
 
