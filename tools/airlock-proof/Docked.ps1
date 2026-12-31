@@ -133,7 +133,13 @@ function Measure-DockedDeck([string]$Phase) {
     } elseif ($WalkDeck) {
         # Start from the flat and the five recorded arrivals. Face into the
         # station as on the native exit. Never activate a fixture door here.
-        $points = 42.50,42.183,42.156,42.131,42.063,42.047,42.50,42.183,42.156,42.047
+        if ($ExtendDen) {
+            # Bracket the 42.2268 m landing from 231117-418. Repeat the flat
+            # and two previous starts to compare against the earlier survey.
+            $points = @(42.50,42.240,42.227,42.222,42.215,42.200,42.183,42.156) * 2
+        } else {
+            $points = 42.50,42.183,42.156,42.131,42.063,42.047,42.50,42.183,42.156,42.047
+        }
         Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
         Start-Sleep -Seconds 2
         Send-ShipCommand 'player.setangle z 180'
@@ -256,7 +262,14 @@ function Invoke-DockedRoom {
     Mount-Dock
     if ($DeckProfile) {
         if ($ShipDeck) { Measure-DockedDeck 'mounted' } else { Measure-StockDock -Mounted }
-        Assert-Test (!(Select-String -LiteralPath $observerLog -SimpleMatch '[Room] PositionPlayer ' -Quiet)) 'Survey stayed outside native travel'
+        # Direct boarding also calls PositionPlayer once the fixture is mounted.
+        # The ship survey stays aboard. The Den survey uses the stock pair twice.
+        $moves = @(Get-Content -LiteralPath $observerLog | Where-Object { $_.Contains('[Room] PositionPlayer ') })
+        $expected = if ($ShipDeck) { $moves.Count -eq 0 } else {
+            $moves.Count -eq 2 -and $moves[0] -match "from=$($cells.A) .*returned=true to=$($cells.B) " -and
+                $moves[1] -match "from=$($cells.B) .*returned=true to=$($cells.A) "
+        }
+        Assert-Test $expected 'Survey avoided chamber transfers' $moves
         $profile = $Run.deckProfile
         $profile.pairs = @(for ($i=0; $i -lt $profile.stock.Count; $i++) {
             $a = $profile.stock[$i]
@@ -267,6 +280,15 @@ function Invoke-DockedRoom {
         })
         $matched = @($profile.pairs | Where-Object { $null -ne $_.deltaMm }).Count
         Assert-Test ($matched -eq $profile.stock.Count) "Matched $matched of $($profile.stock.Count) settled positions within 2 mm" $profile.pairs
+        if ($ExtendDen) {
+            $profile.arrivalY = 42.2268
+            foreach ($phase in 'stock','mounted') {
+                $nearby = @($profile[$phase] | Where-Object { [Math]::Abs($_.y-$profile.arrivalY) -lt .020 })
+                $bounds = $nearby | Measure-Object -Property y -Minimum -Maximum
+                Assert-Test ($bounds.Count -ge 4 -and $bounds.Minimum -lt $profile.arrivalY -and $bounds.Maximum -gt $profile.arrivalY
+                ) "Settled $phase positions bracket the filmed Den arrival within 20 mm" $nearby
+            }
+        }
         return
     }
     Test-RoomWalk 'A' 'B' 1

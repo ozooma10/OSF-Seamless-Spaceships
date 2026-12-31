@@ -13,13 +13,15 @@ param(
     [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye',
     [switch]$DeckProfile,
     [switch]$WalkDeck,
-    [switch]$ShipDeck
+    [switch]$ShipDeck,
+    [switch]$ExtendDen
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
+if ($ExtendDen -and (!$WalkDeck -or $ShipDeck)) { throw '-ExtendDen requires the separate Den survey with -DeckProfile -WalkDeck.' }
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
 }
