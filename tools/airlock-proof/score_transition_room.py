@@ -17,7 +17,16 @@ for sibling in ("OSF Seamless", "OSF Seamless Transitions"):
     if (reader / "flight.py").is_file():
         sys.path.insert(0, str(reader))
         break
-from flight import frames, read_video
+try:
+    from flight import frames, read_video
+except ModuleNotFoundError:
+    def read_video(folder):
+        video = json.loads((folder / "recording.json").read_text("utf-8-sig"))["video"]
+        ticks = [json.loads(line)["qpc100ns"] for line in (folder / "video-frames.jsonl").read_text("utf-8-sig").splitlines()]
+        return (len(ticks), video["height"], video["width"], 4), ticks
+
+    def frames(folder, shape):
+        return np.memmap(folder / "video.bgra", np.uint8, "r", shape=shape)
 
 
 def read_json(path):
