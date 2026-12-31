@@ -158,6 +158,20 @@ class DeckHeightTest(unittest.TestCase):
         self.assertEqual(check_deck(result, flat)["status"], "level")
         self.assertEqual(check_deck(result, trace())["status"], "height-error")
 
+    def test_original_edges_require_the_corrected_floor_and_matching_plugin(self):
+        result = fixture()
+        hashes = result["hashes"]
+        original = hashes["OSFDockedRoom.esm"]
+        hashes["OSFDockedRoom.esm"] = "397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746"
+        self.assertEqual(check_deck(result, trace())["status"], "unverified")
+        hashes["Floor.nif"] = "039A6661CE2FB9433E440F76D6254971428D1E73BB34D3FFA75C68154D80A59F"  # inset
+        self.assertEqual(check_deck(result, trace())["status"], "unverified")
+        hashes["Floor.nif"] = "CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7"
+        self.assertTrue(check_deck(result, trace())["passed"])
+        self.assertEqual(check_deck(result, trace(landing=0))["status"], "height-error")
+        hashes["OSFDockedRoom.esm"] = original
+        self.assertEqual(check_deck(result, trace())["status"], "unverified")
+
     def test_require_live_control_and_matching_geometry(self):
         result = fixture()
         for data, key, bad in ((result, "runtime", "other"), (result["hashes"], "OSFDockedRoom.esm", "other"),

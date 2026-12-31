@@ -22,7 +22,10 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
-if ($ShipEdge -and !$ShipDeck) { throw '-ShipEdge requires the private -ShipDeck survey.' }
+$flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
+if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
+    throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
+}
 if ($ExtendDen -and (!$WalkDeck -or $ShipDeck)) { throw '-ExtendDen requires the separate Den survey with -DeckProfile -WalkDeck.' }
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
@@ -94,9 +97,13 @@ function Initialize-RoomProfile {
     Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
     $room = if ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
+    # Pin the filmed control's observer and matching source beside the candidate
+    # geometry so survey builds can keep using their own observer.
+    $observerBin = if ($flushFilm) { $room } else { $bin }
+    $observerSource = if ($flushFilm) { $room } else { "$PSScriptRoot\observer" }
     $files = @{
         $plugin = "$room\$plugin"
-        'SFSE\Plugins\RoomObserver.dll' = "$bin\RoomObserver.dll"
+        'SFSE\Plugins\RoomObserver.dll' = "$observerBin\RoomObserver.dll"
     }
     if ($ShipEdge) {
         $mesh = 'Meshes\OSFShipEdge\Floor.nif'
@@ -119,8 +126,8 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
-    Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$PSScriptRoot\observer\RoomObserver.cpp",
-        "$PSScriptRoot\observer\Dock.h","$PSScriptRoot\observer\Orbit.h","$PSScriptRoot\Docked.ps1",
+    Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$observerSource\RoomObserver.cpp",
+        "$observerSource\Dock.h","$observerSource\Orbit.h","$PSScriptRoot\Docked.ps1",
         "$PSScriptRoot\deck_height.py" $Run.path
 }
 

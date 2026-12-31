@@ -15,7 +15,14 @@ STOCK = {
     ("002AB8F0", "0021400B"): dict(
         source="20261230-223950-370-DenDeckProfile",
         extension="20261231-035614-130-DenDeckProfile",
-        runtime="1.16.244.0", esm="430B452A49D7A30850DE3E7E1E926A67979531A00003B6DFE656440C1777142A",
+        runtime="1.16.244.0",
+        # The station kit is identical. The second ESM shares a private floor
+        # between ship and chamber, so its exact loose mesh is required too.
+        payloads=(
+            ("430B452A49D7A30850DE3E7E1E926A67979531A00003B6DFE656440C1777142A", None),
+            ("397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746",
+             "CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7"),
+        ),
         vessel="002AB7CF", base="00169FAB", port=(46, 43.9, 2, 4.712389), kit=(46, 39.3, 2, 3.141593),
         control=(46, 42.75, 2.01), flat=10,
         crest_end=-2413.5,  # Last stock plateau before the descent. Coverage only.
@@ -92,7 +99,9 @@ def stock_profile(result):
     def pose(row):
         return tuple(number(row[k]) for k in ("x", "y", "z", "yaw"))
 
-    if not (result["runtime"] == profile["runtime"] and result["hashes"]["OSFDockedRoom.esm"] == profile["esm"]
+    hashes = result["hashes"]
+    payload = hashes["OSFDockedRoom.esm"], hashes.get("Floor.nif")
+    if not (result["runtime"] == profile["runtime"] and payload in profile["payloads"]
             and station["vessel"] == kit["vessel"] == berth["partner"] == direct["owner"] == vessel
             and station["port"] == kit["mounted"] == direct["cell"] == f"{control['cellFormId']:08X}"
             and station["base"] == profile["base"] and pose(station) == profile["port"] and pose(kit) == profile["kit"]
