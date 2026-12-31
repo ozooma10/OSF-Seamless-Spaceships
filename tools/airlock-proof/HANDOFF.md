@@ -66,7 +66,7 @@ python -B tools/airlock-proof/deck_height.py 'artifacts/game-tests/<run>-DockedT
 `floorRange` retains the raw minimum and maximum in metres. Read `floorCheck` in `result.json` or `visibility.json` for millimetres, the four transfers, the first station observation, the largest observed error and any missing evidence. A pass requires **less than 10 mm** error in either direction.
 
 - `level` uses the original zero datum on the ship, in the chamber and at stations without a matching survey. Fixed interior tests keep their original eight-transfer check.
-- `stock-relief` requires The Den's surveyed door, passage placement, runtime, ESM and direct boarding control. The transfer and stationary samples each use the first-person stock starts at their own local Y, interpolated only from −2941.9 to −2747.0 mm and within 2 mm of the centerline. For this passage, local Y in metres is 39.3 minus world Y.
+- `stock-relief` requires The Den's surveyed door, passage placement, runtime, ESM and direct boarding control. The transfer and stationary samples each use the first-person stock starts at their own local Y, interpolated only from −2941.9 to −2732.0 mm and within 2 mm of the centerline. For this passage, local Y in metres is 39.3 minus world Y.
 - During the first walk off the cover, interpolate each overlapping stock walk at the observed Y. Measure error from the closest edge of that range, with zero error inside. Each trace stays at +10 mm after settling. Require observations on the crest, descent and flat deck. From Y = −2055.2 mm onward and throughout the walk back, use only the +10 mm deck. Mounted measurements never set the limits.
 - `height-error` records the first violation, its expected range, signed error and log line. It identifies a discrepancy against stock. It cannot establish the cause on its own. `unverified` blocks a pass when comparisons are missing or unreliable. The read-only command exits 0 for a pass, 1 for a height error and 2 for unverified evidence.
 
@@ -172,6 +172,14 @@ Run `20261231-141957-491-DockedTransitionRoom` at `3e7106f` completed both films
 The deck check stopped as **unverified**. The closure and landing both shifted +189.2 mm along the walk. The Den landing at local Y −2737.6 mm and Z +58.9 mm was 9.4 mm beyond the upper end of the surveyed starts. A separate comparison of moving samples at Y −2447.6 and −2386.1 mm found heights 16.840 and 16.910 mm below the stock range (log lines 193–194). No extrapolation was applied. Bracketing the landing and investigating the descent are separate experiments.
 
 No blanks were detected in 812 frames. The largest transfer gap fell from 166.63 to 88.73 ms. All four exposure checks still failed. The source window changed from 5120×2880 to 1920×1080, with both films recorded at 640×360. Attempt `20261231-141416-344` stopped on an outbound recorder exit crash and is excluded. See `Compare-films.html`, `Den-deck-comparison.md`, `comparison.json`, `outbound.mp4` and `return.mp4` in the completed run folder.
+
+### Extending the Den arrival range at the crest
+
+Use the ordinary Den survey payload and `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-ExtendDenCrest'` with `-TimeoutMinutes 10`. Keep `-ExtendDen` for the earlier approach extension. Run `20261231-144510-001-DenDeckProfile` at `50e0073` repeated the flat control, the previous endpoint and six new starts twice per pass. All 16 stock and mounted pairs matched in XY and reported height. Docking, both links and both models held for 69/69 stock and 63/63 mounted station observations.
+
+Only the settled stock starts extend the arrival profile, from −2747.0 to −2732.0 mm at the upper end. The filmed arrival at Y −2737.6 mm falls between −2738.0 and −2737.0 mm. Both measured +58.942 mm. Replaying `20261231-141957-491` gives −0.042 mm error at the transfer and all four stationary readings. All four transfers now have height coverage. The first failure is on the later walk at log line 193, with a maximum absolute error of 16.910 mm at line 194. Leave the descent for a separate experiment.
+
+The previous arrival range and all walking ranges were unchanged at 0.1 mm increments. Both saved clips reproduced the original visual and docking results. See `Deck-comparison.md`, `Deck-comparison.html`, `filmed-replay.json` and `filmed-visibility.json` in the new survey folder. The original film folder retains the initial unverified result.
 
 ## Reading the evidence
 

@@ -15,6 +15,7 @@ STOCK = {
     ("002AB8F0", "0021400B"): dict(
         source="20261230-223950-370-DenDeckProfile",
         extension="20261231-035614-130-DenDeckProfile",
+        crest_extension="20261231-144510-001-DenDeckProfile",
         runtime="1.16.244.0",
         # The station kit is identical. The second ESM shares a private floor
         # between ship and chamber, so its exact loose mesh is required too.
@@ -32,7 +33,10 @@ STOCK = {
                 (-2924.8, 32.070), (-2924.3, 32.288), (-2918.1, 34.580),
                 (-2917.5, 34.797), (-2903.6, 38.761), (-2902.7, 38.684),
                 (-2887.1, 44.308), (-2886.2, 44.566), (-2859.5, 51.110),
-                (-2833.6, 55.553), (-2763.0, 58.335), (-2747.0, 58.942)],
+                (-2833.6, 55.553), (-2763.0, 58.335), (-2747.0, 58.942),
+                # Settled crest starts only. Retain the original walking ranges.
+                (-2742.0, 58.942), (-2740.0, 58.942), (-2738.0, 58.942),
+                (-2737.0, 58.942), (-2735.0, 58.942), (-2732.0, 58.942)],
         # Extended stock walks through the first sample inside the original
         # survey. Use that sample only to bracket positions before the join.
         approach=[
@@ -280,6 +284,8 @@ def _measure(result, log, report):
             expected = interpolate(profile["starts"], y)
             if on_extension(profile, y):
                 report["profileExtension"] = profile["extension"]
+            elif y > max(path[0][0] for path in profile["walks"]):
+                report["profileExtension"] = profile["crest_extension"]
             sample = dict(xMm=x, yMm=y, heightMm=z, stockMm=expected, errorMm=round(z - expected, 3))
             if transfer:
                 report["transfers"][-1].update(sample)

@@ -128,6 +128,27 @@ class DeckHeightTest(unittest.TestCase):
         self.assertEqual(len(failed["transfers"]), 4)
         self.assertFalse(failed["missing"])
 
+    def test_crest_starts_cover_the_filmed_landing_and_hold(self):
+        # Landing and first step from 141957-491. Use the normal synthetic
+        # walk after that step to isolate the arrival checks.
+        path = [(-2.7206, .0589), (-2.35, .0252), (-2.05, .010)]
+
+        def score(y=-2.7376, landing=.0589, hold=.0589):
+            return check_deck(fixture(), trace(y=y, landing=landing, hold=hold, outbound=path))
+
+        result = score()
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(len(result["transfers"]), 4)
+        for sample in (result["transfers"][1], result["stationStart"]):
+            self.assertEqual(sample["stockMm"], 58.942)
+            self.assertEqual(sample["errorMm"], -.042)
+        self.assertIn("profileExtension", result)
+        self.assertNotIn("profileExtension", score(y=-2.747))
+        self.assertTrue(score(y=-2.732)["passed"])
+        self.assertEqual(score(y=-2.7319)["status"], "unverified")
+        self.assertEqual(score(landing=.068942)["violation"]["errorMm"], 10)
+        self.assertEqual(score(hold=.048942)["violation"]["errorMm"], -10)
+
     def test_approach_is_bounded_and_preserves_the_old_join(self):
         def score(y, z):
             path = [(y, z), (-2.75, .0684), (-2.35, .0252), (-2.05, .010)]
