@@ -307,11 +307,13 @@ def validate_fixture(session, result):
             "OSFChamberCombined.esm",
             "OSFChamberCombined5k.esm",
             "OSFAirlockVolumeParity.esm",
+            "OSFAirlockLightParity.esm",
         })
     ):
         raise ValueError(
             "expected the private EV4 Flush, ChamberTonemap, ChamberSpaceCube, "
-            "ChamberReflectionProbe, ChamberCombined, ChamberCombined5k or AirlockVolumeParity film with RoomRenderState"
+            "ChamberReflectionProbe, ChamberCombined, ChamberCombined5k, "
+            "AirlockVolumeParity or AirlockLightParity film with RoomRenderState"
         )
 
 

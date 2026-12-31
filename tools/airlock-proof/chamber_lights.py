@@ -20,6 +20,7 @@ REFLECTION_PROBE_PATCH = "OSFChamberReflectionProbe.esm"
 COMBINED_PATCH = "OSFChamberCombined.esm"
 COMBINED_5K_PATCH = "OSFChamberCombined5k.esm"
 VOLUME_PARITY_PATCH = "OSFAirlockVolumeParity.esm"
+LIGHT_PARITY_PATCH = "OSFAirlockLightParity.esm"
 # XVL2+0x24 flags bit 0 triggers AttachReflectionProbe (1.16.244.0 ID 63499) on PostEffectVolume.
 XVL2_PROBE_FLAGS_OFFSET = 0x24
 XVL2_REFLECTION_PROBE_BIT = 1
@@ -33,6 +34,10 @@ SHIP_CUBEMAP = b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"
 SPACE_CUBEMAP = b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0"
 FLUSH = "397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746"
 LIGHTS = (LOCAL | 0x8B4, LOCAL | 0x8B5, LOCAL | 0x8B6)
+ENDPOINT_LIGHTS = (
+    (0x800, (LOCAL | 0x834, LOCAL | 0x835, LOCAL | 0x836)),
+    (0x801, (LOCAL | 0x875, LOCAL | 0x876, LOCAL | 0x877)),
+)
 VOLUME = LOCAL | 0x8B7
 ENDPOINT_VOLUMES = ((0x800, LOCAL | 0x837), (0x801, LOCAL | 0x878))
 EV2 = struct.pack("<I", 0x0003605E)  # LGT_LUT_Int_NoLut_Ev2
@@ -114,7 +119,7 @@ def _patch_volume_xvl2(effect: bytes, *, imgs_id: bytes | None = None, fog_none:
 
 def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False,
                    tonemap_refl=None, reflection_probe=False, combined_refl=None, combined_5k_refl=None,
-                   volume_parity_refl=None):
+                   volume_parity_refl=None, light_parity_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
@@ -122,7 +127,7 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
     if sum(bool(x) for x in (
         ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None,
         reflection_probe, combined_refl is not None, combined_5k_refl is not None,
-        volume_parity_refl is not None,
+        volume_parity_refl is not None, light_parity_refl is not None,
     )) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
@@ -185,24 +190,37 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], imgs_id=tonemap_id, reflection_probe=True)
         refs[VOLUME] = volume
         next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
-    elif volume_parity_refl is not None:
+    elif volume_parity_refl is not None or light_parity_refl is not None:
         # Extend Combined5k to all three airlock PostEffectVolumes (Kit A 000837,
         # Kit B 000878, Room 0008B7) with identical Hable+Space LUT EV4 IMGS,
         # ATM_Fog_None (00046F59, weight 1.0) and local ReflectionProbe bit 0.
+        # In light_parity mode, also match Kit A and Kit B's 3 passage lights to
+        # the chamber's 5k cool base (002997EA) so all three airlock spaces share
+        # the same direct light rig and local reflection probe capture.
+        refl_bytes = volume_parity_refl if volume_parity_refl is not None else light_parity_refl
         imgs = pack_record(b"IMGS", TONEMAP_FORM, VERSION, [
             (b"EDID", b"OSFChamberTonemapEV4\0"),
-            (b"REFL", volume_parity_refl),
+            (b"REFL", refl_bytes),
         ])
         extra_groups = pack_group(b"IMGS", [imgs])
         tonemap_id = struct.pack("<I", TONEMAP_FORM)
         rows[room][b"XCIM"] = tonemap_id
         rows[room][b"XEMP"] = SPACE_CUBEMAP
+        chamber_light_base = rows[LIGHTS[0]][b"NAME"]  # 002997EA (5k cool)
+        endpoint_light_map = dict(ENDPOINT_LIGHTS)
         for cell_local, vol_form in ENDPOINT_VOLUMES:
+            cell_refs = {}
+            if light_parity_refl is not None:
+                for light_form in endpoint_light_map[cell_local]:
+                    litems = rows[light_form]
+                    litems[b"NAME"] = chamber_light_base
+                    cell_refs[light_form] = litems
             vol = rows[vol_form]
             vol[b"XVL2"] = _patch_volume_xvl2(
                 vol[b"XVL2"], imgs_id=tonemap_id, fog_none=True, reflection_probe=True,
             )
-            persistent_cells.append((cell_local, {vol_form: vol}))
+            cell_refs[vol_form] = vol
+            persistent_cells.append((cell_local, cell_refs))
         volume = rows[VOLUME]
         volume[b"XVL2"] = _patch_volume_xvl2(
             volume[b"XVL2"], imgs_id=tonemap_id, fog_none=True, reflection_probe=True,
@@ -264,16 +282,19 @@ if __name__ == "__main__":
                          help="Combine Hable+Space LUT, Cell_SpaceCube.dds and ReflectionProbe while keeping original 5k chamber lights.")
     control.add_argument("--volume-parity", action="store_true",
                          help="Apply identical Hable+Space LUT EV4, ATM_Fog_None and ReflectionProbe to Kit A, Kit B and Room volumes.")
+    control.add_argument("--light-parity", action="store_true",
+                         help="Extend --volume-parity by matching Kit A and Kit B's 3 passage lights to the chamber's 5k cool base (002997EA).")
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
-                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k/--volume-parity).")
+                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k/--volume-parity/--light-parity).")
     args = parser.parse_args()
     tonemap_bytes = None
-    if args.tonemap or args.combined or args.combined_5k or args.volume_parity:
+    if args.tonemap or args.combined or args.combined_5k or args.volume_parity or args.light_parity:
         master_esm = args.data / "Starfield.esm"
         if not master_esm.is_file():
-            parser.error("--tonemap/--combined/--combined-5k/--volume-parity requires --data or STARFIELD_DATA pointing to Starfield.esm")
+            parser.error("--tonemap/--combined/--combined-5k/--volume-parity/--light-parity requires --data or STARFIELD_DATA pointing to Starfield.esm")
         tonemap_bytes = build_tonemap_refl(master_esm)
     target_name = (
+        LIGHT_PARITY_PATCH if args.light_parity else
         VOLUME_PARITY_PATCH if args.volume_parity else
         COMBINED_5K_PATCH if args.combined_5k else
         COMBINED_PATCH if args.combined else
@@ -295,5 +316,6 @@ if __name__ == "__main__":
         combined_refl=tonemap_bytes if args.combined else None,
         combined_5k_refl=tonemap_bytes if args.combined_5k else None,
         volume_parity_refl=tonemap_bytes if args.volume_parity else None,
+        light_parity_refl=tonemap_bytes if args.light_parity else None,
     ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")

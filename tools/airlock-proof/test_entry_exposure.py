@@ -28,7 +28,7 @@ class LightOverrideTest(unittest.TestCase):
         for options in (
             {}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True},
             {"tonemap_refl": b"x"}, {"reflection_probe": True}, {"combined_refl": b"x"}, {"combined_5k_refl": b"x"},
-            {"volume_parity_refl": b"x"},
+            {"volume_parity_refl": b"x"}, {"light_parity_refl": b"x"},
         ):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
@@ -241,6 +241,27 @@ class LightOverrideTest(unittest.TestCase):
             expected = expected[:XVL2_PROBE_FLAGS_OFFSET] + struct.pack("<I", 1) + expected[XVL2_PROBE_FLAGS_OFFSET + 4:]
             expected = expected[:XVL2_FOG_WEIGHT_OFFSET] + struct.pack("<f", 1.0) + expected[XVL2_FOG_WEIGHT_OFFSET + 4:]
             self.assertEqual(rows[row_idx], (b"REFR", vol_form, {**base[vol_form], b"XVL2": expected}))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_light_parity_override_matches_endpoint_lights_to_chamber_5k(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        patched = build_tonemap_refl(master)
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, volume_parity_refl=patched, light_parity_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        cell_a, cell_b, room = LOCAL | 0x800, LOCAL | 0x801, LOCAL | 0x802
+        lights_a = [LOCAL | i for i in (0x834, 0x835, 0x836)]
+        lights_b = [LOCAL | i for i in (0x875, 0x876, 0x877)]
+        vol_a, vol_b, vol_r = LOCAL | 0x837, LOCAL | 0x878, LOCAL | 0x8B7
+        patch = build_override(source, light_parity_refl=patched)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        expected_ids = [0, TONEMAP_FORM, cell_a, *lights_a, vol_a, cell_b, *lights_b, vol_b, room, vol_r]
+        self.assertEqual([f for _, f, _ in rows], expected_ids)
+        self.assertEqual(rows[0][2][b"ONAM"], struct.pack("<9I", *lights_a, vol_a, *lights_b, vol_b, vol_r))
+        by_form = {f: items for _, f, items in rows}
+        for lf in (*lights_a, *lights_b):
+            self.assertEqual(by_form[lf], {**base[lf], b"NAME": struct.pack("<I", 0x2997EA)})
 
 
 class ExposureTest(unittest.TestCase):

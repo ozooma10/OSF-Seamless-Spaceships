@@ -84,6 +84,7 @@ class RendererStateTest(unittest.TestCase):
             {"OSFChamberCombined.esm"},
             {"OSFChamberCombined5k.esm"},
             {"OSFAirlockVolumeParity.esm"},
+            {"OSFAirlockLightParity.esm"},
         ):
             result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files | override))
             validate_fixture(session, result)
