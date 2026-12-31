@@ -252,6 +252,25 @@ All four moves completed. Docking, both links and both models held for 51/51 obs
 
 See `entry-cubemap/Cubemap-comparison.html`, `Cubemap-comparison.md`, `reflections.json` and `fixture.json` in the new run folder, alongside the two MP4s and `visibility.json`. The baseline and comparison films use the same observer, deck and visual checks.
 
+### Isolating the chamber's fixed exposure
+
+Keep EV4, the original 5k lights and `blackcube.dds` as the control. For a requested filmed Flush comparison, build with `python -B tools/airlock-proof/chamber_lights.py --exposure-ev2`. In the light comparison recipe use `OSFChamberEV2.esm` in place of `OSFChamberLights.esm` and `-ChamberEV2` in place of `-MatchChamberLights`. The three experiments are mutually exclusive.
+
+Only the chamber CELL 000802 (XCIM) and its post-effect volume 0008B7 (XVL2) switch from 0007CCC9 to 0003605E. Both endpoint volumes retain EV4. The two stock IMGS records use fixed exposure. Their 6,088-byte REFL settings differ by one byte in a float that changes from 4.0 to 2.0. Both chamber selectors changed together, so the comparison cannot establish priority or which image space the renderer applied.
+
+Run `20261231-160432-166` at `ea0b559` compared with EV4 control `20261231-141957-491`. Peaks and held differences are absolute grayscale changes on the same central crop. The hold uses the median image 500–1000 ms after entry. The last column compares the chamber means in independent 1920 × 1080 screenshots.
+
+| Entry from | EV4 peak | EV2 peak | EV4 held | EV2 held | EV2 minus EV4 chamber mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Silent Runner | 72.12 | 68.20 | 71.91 | 67.89 | +2.35 |
+| The Den | 71.59 | 70.81 | 70.97 | 70.77 | +0.32 |
+
+**EV2 left both jumps in place.** The ship-side ceiling darkened by 97.62 levels while both vents brightened by about 65. From The Den the ceiling brightened by 93.35. The held far door stayed within 0.1 level of EV4 in both directions. Stops differed by 68.2 and 27.3 mm along the passage. In the first EV2 attempt the ship-side stop was only 5.9 mm from the control and chamber means differed by 0.08. There is no clear broad response to the preset change. Check effective image-space selection before tuning exposure further.
+
+Both exits failed at 84.11 and 76.57. No blanks were detected in 807 frames. The largest gap near a transfer was 62.49 ms. All four native moves completed. The dock, both stock links and both models held for 53/53 observations. Orbit was retained twice, the return corrected Narion to Wolf and requested undocking worked. **Height failed independently** with the unchanged 10 mm limit. The Den landing at −2805.8 mm had +1.652 mm error. During descent line 189 measured +27.300 mm at −2425.1 mm against a lower bound of +41.764 mm, an error of −14.464 mm.
+
+Exclude attempt `20261231-155949-481` from the film comparison. A 333.39 ms ship entry gap and only two outbound hold samples left coverage incomplete. The covered return peak was 70.28. Height was unverified at −2731.7 mm outside the surveyed range. Both attempts removed all four temporary directories. See `entry-exposure/Exposure-comparison.html`, `Exposure-comparison.md`, `preset-checks.json`, `cross-run.json` and `partial-run.json` in the repeat's folder alongside both MP4s and `visibility.json`.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
