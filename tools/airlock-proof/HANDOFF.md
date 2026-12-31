@@ -235,6 +235,23 @@ All four native transfers completed. Docking and both links held for 53/53 obser
 
 See `entry-lighting/Lighting-comparison.html`, `Lighting-comparison.md` and `fixture.json` in the matched run, plus `outbound.mp4`, `return.mp4` and `visibility.json`. The Eye recordings at `20261230-203730-782` and `20261230-205950-719` also show persistent regional changes with no measured local position shift. They provide context only.
 
+### Isolating the chamber environment map
+
+Keep the original 5k lights and `blackcube.dds` as the control. For a requested repeat of the map experiment, use the same filmed Flush setup above. Build with `python -B tools/airlock-proof/chamber_lights.py --ship-cubemap`, substitute `OSFChamberCubemap.esm` for `OSFChamberLights.esm` in the pinned payload and replace `-MatchChamberLights` with `-ChamberCubemap`. The switches are mutually exclusive. Only chamber CELL 000802's XEMP changes. The test uses the stock `Cell_ShipInteriorCube.dds` path from MenuLightGen 00092C81 as a brighter probe. The Den CELL 002AB8F0 has no explicit XEMP. The live ship's effective map remains unverified.
+
+Run `20261231-154740-261` at `e52303b` compared with the original-light control `20261231-141957-491`. The map lifted the darker areas of the ceiling reflections most. The table gives grayscale levels out of 255. Ceiling change compares the region just before the recorded step with the same region in the median image 500–1000 ms later. Peak is the original scorer's absolute frame change across the central view.
+
+| Entry from | Original ceiling change | Test ceiling change | Original peak | Test peak |
+| --- | ---: | ---: | ---: | ---: |
+| Silent Runner | −104.20 | −34.97 | 72.12 | 56.84 |
+| The Den | +92.49 | +118.81 | 71.59 | 82.00 |
+
+The held ceiling brightened by 77.04 and 28.31 levels between runs, while the far door brightened by only 1.65 and 4.84. Stops differed along the passage by 13.6 and 26.4 mm. Earlier original-map screenshots within 5 mm along that axis also showed darker ceilings. The map contributes to the mismatch, but the replacement worsened the return. Both exits also failed at 127.83 and 94.52. No blanks were detected in 755 frames. The largest gap near a transfer was 88.99 ms.
+
+All four moves completed. Docking, both links and both models held for 51/51 observations. Orbit was retained twice, the system correction restored Wolf and intentional undocking succeeded. All four temporary directories were removed. **Height failed independently** with the unchanged scorer. The Den landing was at −2751.2 mm with +0.117 mm error. This differs from the surveyed −2737.6 mm descent start. Line 194 measured +21.1 mm at −2405.5 mm against a lower bound of +34.299 mm, an error of −13.199 mm.
+
+See `entry-cubemap/Cubemap-comparison.html`, `Cubemap-comparison.md`, `reflections.json` and `fixture.json` in the new run folder, alongside the two MP4s and `visibility.json`. The baseline and comparison films use the same observer, deck and visual checks.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
