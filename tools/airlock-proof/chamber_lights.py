@@ -18,6 +18,7 @@ EXPOSURE_PATCH = "OSFChamberEV2.esm"
 TONEMAP_PATCH = "OSFChamberTonemap.esm"
 REFLECTION_PROBE_PATCH = "OSFChamberReflectionProbe.esm"
 COMBINED_PATCH = "OSFChamberCombined.esm"
+COMBINED_5K_PATCH = "OSFChamberCombined5k.esm"
 # XVL2+0x24 flags bit 0 triggers AttachReflectionProbe (1.16.244.0 ID 63499) on PostEffectVolume.
 XVL2_PROBE_FLAGS_OFFSET = 0x24
 XVL2_REFLECTION_PROBE_BIT = 1
@@ -79,14 +80,14 @@ def build_tonemap_refl(master_esm: Path) -> bytes:
 
 
 def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False,
-                   tonemap_refl=None, reflection_probe=False, combined_refl=None):
+                   tonemap_refl=None, reflection_probe=False, combined_refl=None, combined_5k_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
         raise ValueError("expected the private Flush master")
     if sum(bool(x) for x in (
         ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None,
-        reflection_probe, combined_refl is not None,
+        reflection_probe, combined_refl is not None, combined_5k_refl is not None,
     )) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
@@ -137,22 +138,25 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
             + effect[XVL2_PROBE_FLAGS_OFFSET + 4:]
         )
         refs[VOLUME] = volume
-    elif combined_refl is not None:
-        # Combine the four individually proven chamber parity fixes:
-        # Hable + Space LUT (02000805), Cell_SpaceCube.dds XEMP, 3 x 1k passage
-        # lights (000027BB), and ReflectionProbe bit 0 on chamber volume 0008B7.
+    elif combined_refl is not None or combined_5k_refl is not None:
+        # Combine Hable + Space LUT (02000805), Cell_SpaceCube.dds XEMP, and
+        # ReflectionProbe bit 0 on chamber volume 0008B7, either matching the
+        # endpoints' 1k passage lights (combined_refl) or keeping the chamber's
+        # original 5k lights (combined_5k_refl).
+        refl_bytes = combined_refl if combined_refl is not None else combined_5k_refl
         imgs = pack_record(b"IMGS", TONEMAP_FORM, VERSION, [
             (b"EDID", b"OSFChamberTonemapEV4\0"),
-            (b"REFL", combined_refl),
+            (b"REFL", refl_bytes),
         ])
         extra_groups = pack_group(b"IMGS", [imgs])
         tonemap_id = struct.pack("<I", TONEMAP_FORM)
         rows[room][b"XCIM"] = tonemap_id
         rows[room][b"XEMP"] = SPACE_CUBEMAP
-        for form in LIGHTS:
-            items = rows[form]
-            items[b"NAME"] = rows[LOCAL | 0x835][b"NAME"]
-            refs[form] = items
+        if combined_refl is not None:
+            for form in LIGHTS:
+                items = rows[form]
+                items[b"NAME"] = rows[LOCAL | 0x835][b"NAME"]
+                refs[form] = items
         volume = rows[VOLUME]
         effect = volume[b"XVL2"]
         if len(effect) != 85:
@@ -208,16 +212,19 @@ if __name__ == "__main__":
                          help="Enable only the ReflectionProbe bit (XVL2+0x24=1) on chamber volume 0008B7.")
     control.add_argument("--combined", action="store_true",
                          help="Combine Hable+Space LUT, Cell_SpaceCube.dds, 1k lights and ReflectionProbe in the chamber.")
+    control.add_argument("--combined-5k", action="store_true",
+                         help="Combine Hable+Space LUT, Cell_SpaceCube.dds and ReflectionProbe while keeping original 5k chamber lights.")
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
-                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined).")
+                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k).")
     args = parser.parse_args()
     tonemap_bytes = None
-    if args.tonemap or args.combined:
+    if args.tonemap or args.combined or args.combined_5k:
         master_esm = args.data / "Starfield.esm"
         if not master_esm.is_file():
-            parser.error("--tonemap/--combined requires --data or STARFIELD_DATA pointing to Starfield.esm")
+            parser.error("--tonemap/--combined/--combined-5k requires --data or STARFIELD_DATA pointing to Starfield.esm")
         tonemap_bytes = build_tonemap_refl(master_esm)
     target_name = (
+        COMBINED_5K_PATCH if args.combined_5k else
         COMBINED_PATCH if args.combined else
         REFLECTION_PROBE_PATCH if args.reflection_probe else
         TONEMAP_PATCH if args.tonemap else
@@ -235,5 +242,6 @@ if __name__ == "__main__":
         tonemap_refl=tonemap_bytes if args.tonemap else None,
         reflection_probe=args.reflection_probe,
         combined_refl=tonemap_bytes if args.combined else None,
+        combined_5k_refl=tonemap_bytes if args.combined_5k else None,
     ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")
