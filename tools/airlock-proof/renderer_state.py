@@ -300,9 +300,17 @@ def validate_fixture(session, result):
         or result["runtime"] != "1.16.244.0"
         or not required.issubset(result["hashes"].keys())
         or len(extras) > 1
-        or not extras.issubset({"OSFChamberTonemap.esm", "OSFChamberSpaceCube.esm", "OSFChamberReflectionProbe.esm"})
+        or not extras.issubset({
+            "OSFChamberTonemap.esm",
+            "OSFChamberSpaceCube.esm",
+            "OSFChamberReflectionProbe.esm",
+            "OSFChamberCombined.esm",
+        })
     ):
-        raise ValueError("expected the private EV4 Flush, ChamberTonemap, ChamberSpaceCube or ChamberReflectionProbe film with RoomRenderState")
+        raise ValueError(
+            "expected the private EV4 Flush, ChamberTonemap, ChamberSpaceCube, "
+            "ChamberReflectionProbe or ChamberCombined film with RoomRenderState"
+        )
 
 
 def inspect(folder):

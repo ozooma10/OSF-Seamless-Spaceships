@@ -76,7 +76,13 @@ class RendererStateTest(unittest.TestCase):
     def test_fixture_validation_requires_ev4_control_or_supported_override(self):
         session = {"mode": "isolated"}
         files = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
-        for override in (set(), {"OSFChamberTonemap.esm"}, {"OSFChamberSpaceCube.esm"}, {"OSFChamberReflectionProbe.esm"}):
+        for override in (
+            set(),
+            {"OSFChamberTonemap.esm"},
+            {"OSFChamberSpaceCube.esm"},
+            {"OSFChamberReflectionProbe.esm"},
+            {"OSFChamberCombined.esm"},
+        ):
             result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files | override))
             validate_fixture(session, result)
             for extra in ("OSFChamberEV2.esm", "OSFChamberLights.esm", "OSFChamberCubemap.esm", "RoomExposure.dll"):

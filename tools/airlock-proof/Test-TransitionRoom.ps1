@@ -21,6 +21,7 @@ param(
     [switch]$ChamberEV2,
     [switch]$ChamberTonemap,
     [switch]$ChamberReflectionProbe,
+    [switch]$ChamberCombined,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -33,7 +34,7 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe | Where-Object { $_ })
+$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
@@ -43,11 +44,11 @@ if ($lighting.Count -and !$flushFilm) {
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe)) {
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
-    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube or -ChamberReflectionProbe.'
+    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe or -ChamberCombined.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -121,6 +122,8 @@ function Initialize-RoomProfile {
         'OSFChamberTonemap.esm'
     } elseif ($ChamberReflectionProbe) {
         'OSFChamberReflectionProbe.esm'
+    } elseif ($ChamberCombined) {
+        'OSFChamberCombined.esm'
     } elseif ($ChamberSpaceCube) {
         'OSFChamberSpaceCube.esm'
     } elseif ($ChamberCubemap) {
@@ -204,6 +207,8 @@ function Initialize-RoomProfile {
             '6433BB6B6E5259579AD0111995BAF41CFF437D9663DCD828D86184D0979190C7'
         } elseif ($ChamberReflectionProbe) {
             'C2562E1DB8D55763D5572EAFEE0F6925D68E159D41486D61527922C3B4DF424A'
+        } elseif ($ChamberCombined) {
+            '4F4EE23CF17CB6D2C73BB2FC4A75BF5D6296FF74BFD94F27341D4EA8ED998308'
         } elseif ($ChamberSpaceCube) {
             '59E552D5B054710790854B21E1959FAD646929249592EA6E08B16B6CE642EFD4'
         } elseif ($ChamberCubemap) {

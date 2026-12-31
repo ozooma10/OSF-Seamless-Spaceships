@@ -17,7 +17,10 @@ from pack_ships import read_records
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        for options in ({}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}, {"reflection_probe": True}):
+        for options in (
+            {}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True},
+            {"tonemap_refl": b"x"}, {"reflection_probe": True}, {"combined_refl": b"x"},
+        ):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
 
@@ -143,6 +146,37 @@ class LightOverrideTest(unittest.TestCase):
         self.assertEqual(new_xvl2[:XVL2_PROBE_FLAGS_OFFSET], old_xvl2[:XVL2_PROBE_FLAGS_OFFSET])
         self.assertEqual(new_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:], old_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:])
         self.assertEqual(rows[2], (b"REFR", volume, {**base[volume], b"XVL2": new_xvl2}))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_combined_override_applies_only_four_proven_chamber_fixes(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        patched = build_tonemap_refl(master)
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, reflection_probe=True, combined_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        room, volume = LOCAL | 0x802, LOCAL | 0x8B7
+        lights = [LOCAL | i for i in (0x8B4, 0x8B5, 0x8B6)]
+        old_imgs, new_imgs = struct.pack("<I", 0x7CCC9), struct.pack("<I", TONEMAP_FORM)
+        patch = build_override(source, combined_refl=patched)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        self.assertEqual([f for _, f, _ in rows], [0, TONEMAP_FORM, room, *lights, volume])
+        self.assertEqual(rows[0][2][b"ONAM"], struct.pack("<4I", *lights, volume))
+        self.assertEqual(rows[1], (b"IMGS", TONEMAP_FORM, {b"EDID": b"OSFChamberTonemapEV4\0", b"REFL": patched}))
+        self.assertEqual(rows[2], (b"CELL", room, {
+            **base[room], b"XCIM": new_imgs, b"XEMP": b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0",
+        }))
+        for kind, form, items in rows[3:6]:
+            self.assertEqual(kind, b"REFR")
+            self.assertEqual(items, {**base[form], b"NAME": struct.pack("<I", 0x27BB)})
+        old_xvl2 = base[volume][b"XVL2"]
+        expected_xvl2 = old_xvl2.replace(old_imgs, new_imgs)
+        expected_xvl2 = (
+            expected_xvl2[:XVL2_PROBE_FLAGS_OFFSET]
+            + struct.pack("<I", 1)
+            + expected_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:]
+        )
+        self.assertEqual(rows[6], (b"REFR", volume, {**base[volume], b"XVL2": expected_xvl2}))
 
 
 class ExposureTest(unittest.TestCase):
