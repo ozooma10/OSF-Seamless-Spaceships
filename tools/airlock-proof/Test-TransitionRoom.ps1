@@ -16,6 +16,7 @@ param(
     [switch]$ShipDeck,
     [ValidateSet('Inset','Extended','BothInset','Matched','Flush')][string]$ShipEdge,
     [switch]$MatchChamberLights,
+    [switch]$ChamberCubemap,
     [switch]$ExtendDen,
     [switch]$ExtendDenCrest,
     [switch]$DenDescent
@@ -26,8 +27,11 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-if ($MatchChamberLights -and !$flushFilm) {
-    throw '-MatchChamberLights requires the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
+if ($MatchChamberLights -and $ChamberCubemap) {
+    throw 'Choose only one chamber lighting control.'
+}
+if (($MatchChamberLights -or $ChamberCubemap) -and !$flushFilm) {
+    throw 'Chamber lighting controls require the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -86,7 +90,8 @@ function Initialize-RoomProfile {
     Write-JsonFile "$ProfileRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
     $required + $library | ForEach-Object { "+$_" } | Set-Content "$ProfileRoot\modlist.txt"
     $order = @($plugin)
-    if ($MatchChamberLights) { $order += 'OSFChamberLights.esm' }
+    $override = if ($ChamberCubemap) { 'OSFChamberCubemap.esm' } elseif ($MatchChamberLights) { 'OSFChamberLights.esm' }
+    if ($override) { $order += $override }
     $order | ForEach-Object { "*$_" } | Set-Content "$ProfileRoot\plugins.txt"
     $order | Set-Content "$ProfileRoot\loadorder.txt"
     $script:SaveRoot = Assert-ChildPath "$GameDocuments\OSFTestingFixture" "$GameDocuments\OSFTestingFixture\$($Run.id)"
@@ -117,8 +122,8 @@ function Initialize-RoomProfile {
         $plugin = "$room\$plugin"
         'SFSE\Plugins\RoomObserver.dll' = "$observerBin\RoomObserver.dll"
     }
-    if ($MatchChamberLights) {
-        $files['OSFChamberLights.esm'] = "$room\OSFChamberLights.esm"
+    if ($override) {
+        $files[$override] = "$room\$override"
         Copy-Item "$PSScriptRoot\chamber_lights.py" $Run.path
     }
     if ($ShipEdge) {
@@ -142,14 +147,18 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
-    if ($MatchChamberLights) {
-        # Only the three light base substitutions built against the filmed master.
-        if ($Run.hashes['OSFChamberLights.esm'] -ne 'A63E8EFFD9020AC762881594CDD0CD0FDFDEFBA770DA9FAA8E757D9772FB29DC' -or
+    if ($override) {
+        $expected = if ($ChamberCubemap) {
+            '351F56FAC22B44FD1401907E5B8DD1DAAD0BE8350F8AB0C15AF7E81275762E9C'
+        } else {
+            'A63E8EFFD9020AC762881594CDD0CD0FDFDEFBA770DA9FAA8E757D9772FB29DC'
+        }
+        if ($Run.hashes[$override] -ne $expected -or
             $Run.hashes[$plugin] -ne '397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746' -or
             $Run.hashes['Floor.nif'] -ne 'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7') {
             throw '[blocked] Unexpected lighting comparison payload.'
         }
-        Copy-Item "$payload\OSFChamberLights.esm" $Run.path
+        Copy-Item "$payload\$override" $Run.path
     }
     Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$observerSource\RoomObserver.cpp",
         "$observerSource\Dock.h","$observerSource\Orbit.h","$PSScriptRoot\Docked.ps1",

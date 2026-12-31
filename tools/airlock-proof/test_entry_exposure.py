@@ -16,8 +16,24 @@ from transition_room import LOCAL, build, records
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        with self.assertRaises(ValueError):
-            build_override(build(docked=True))
+        for cubemap in (False, True):
+            with self.assertRaises(ValueError):
+                build_override(build(docked=True), ship_cubemap=cubemap)
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_cubemap_overrides_only_the_chamber_environment(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        room = LOCAL | 0x802
+        cell = next(items for _, form, items in records(source) if form == room)
+        self.assertEqual(cell[b"XEMP"], b"Data\\Textures\\cubemaps\\blackcube.dds\0")
+        patch = build_override(source, ship_cubemap=True)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn(b"ONAM", rows[0][2])
+        self.assertEqual(rows[1], (b"CELL", room, {
+            **cell, b"XEMP": b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0",
+        }))
 
     @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
     def test_only_chamber_light_bases_change(self):
