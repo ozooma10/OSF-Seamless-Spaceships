@@ -297,9 +297,9 @@ def validate_fixture(session, result):
     if (
         session["mode"] != "isolated"
         or result["runtime"] != "1.16.244.0"
-        or set(result["hashes"].keys()) != required
+        or set(result["hashes"].keys()) - {"OSFChamberTonemap.esm"} != required
     ):
-        raise ValueError("expected the private EV4 Flush control film with RoomRenderState")
+        raise ValueError("expected the private EV4 Flush or ChamberTonemap film with RoomRenderState")
 
 
 def inspect(folder):

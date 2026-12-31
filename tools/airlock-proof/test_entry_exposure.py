@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chamber_lights import build_override
+from chamber_lights import TONEMAP_FORM, build_override, build_tonemap_refl
 from entry_exposure import measure, pair, tone_error_bound
 from ship_edge import floor_fields
 from transition_room import LOCAL, build, records
@@ -17,7 +17,7 @@ from pack_ships import read_records
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        for options in ({}, {"ship_cubemap": True}, {"exposure_ev2": True}):
+        for options in ({}, {"ship_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
 
@@ -87,6 +87,37 @@ class LightOverrideTest(unittest.TestCase):
             self.assertEqual(kind, b"REFR")
             self.assertEqual(base[form][b"NAME"], struct.pack("<I", 0x2997EA))
             self.assertEqual(items, {**base[form], b"NAME": struct.pack("<I", 0x27BB)})
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_tonemap_override_changes_only_chamber_tonemap_and_lut(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        ev4 = next(dict(items)[b"REFL"] for _, form, _, items in read_records(master, {b"IMGS"}) if form == 0x7CCC9)
+        patched = build_tonemap_refl(master)
+        self.assertEqual(len(patched), len(ev4) + 28)
+        self.assertIn(b"EXPOSURE_MODE_FIXED\0", patched)
+        self.assertIn(b"Effects\\LUTs\\LGT_LUT_Space_curve.dds\0", patched)
+        self.assertIn(b"\x01\x06\x00Hable\0", patched)
+        self.assertNotIn(b"ACESReference", patched)
+        # Header before OBJT length and fixed exposure block remain bit-exact with 0007CCC9.
+        self.assertEqual(patched[:4708], ev4[:4708])
+        self.assertEqual(patched[4712:5353], ev4[4712:5353])
+        self.assertEqual(patched[5392:5886], ev4[5356:5850])
+
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, exposure_ev2=True, tonemap_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        room, volume = LOCAL | 0x802, LOCAL | 0x8B7
+        old, new = struct.pack("<I", 0x7CCC9), struct.pack("<I", TONEMAP_FORM)
+        patch = build_override(source, tonemap_refl=patched)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        self.assertEqual([f for _, f, _ in rows], [0, TONEMAP_FORM, room, volume])
+        self.assertEqual(rows[0][2][b"ONAM"], struct.pack("<I", volume))
+        self.assertEqual(rows[1], (b"IMGS", TONEMAP_FORM, {b"EDID": b"OSFChamberTonemapEV4\0", b"REFL": patched}))
+        self.assertEqual(rows[2], (b"CELL", room, {**base[room], b"XCIM": new}))
+        self.assertEqual(rows[3], (b"REFR", volume, {
+            **base[volume], b"XVL2": base[volume][b"XVL2"].replace(old, new),
+        }))
 
 
 class ExposureTest(unittest.TestCase):

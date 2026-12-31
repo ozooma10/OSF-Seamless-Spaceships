@@ -18,6 +18,7 @@ param(
     [switch]$MatchChamberLights,
     [switch]$ChamberCubemap,
     [switch]$ChamberEV2,
+    [switch]$ChamberTonemap,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -30,7 +31,7 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberEV2 | Where-Object { $_ })
+$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberEV2, $ChamberTonemap | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
@@ -40,11 +41,11 @@ if ($lighting.Count -and !$flushFilm) {
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap)) {
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberTonemap)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
-if ($TraceRenderState -and (!$flushFilm -or $lighting.Count)) {
-    throw '-TraceRenderState requires the private Flush Den film with the original EV4 control.'
+if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
+    throw '-TraceRenderState requires the private Flush Den film with original EV4 or -ChamberTonemap.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -114,6 +115,8 @@ function Initialize-RoomProfile {
     $order = @($plugin)
     $override = if ($ChamberEV2) {
         'OSFChamberEV2.esm'
+    } elseif ($ChamberTonemap) {
+        'OSFChamberTonemap.esm'
     } elseif ($ChamberCubemap) {
         'OSFChamberCubemap.esm'
     } elseif ($MatchChamberLights) {
@@ -191,6 +194,8 @@ function Initialize-RoomProfile {
     if ($override) {
         $expected = if ($ChamberEV2) {
             'E468395D02F7C4DCA81C0F596B8EC8A4C8CBD3EFB7D6422BCBC5D7FCD5A69106'
+        } elseif ($ChamberTonemap) {
+            '6433BB6B6E5259579AD0111995BAF41CFF437D9663DCD828D86184D0979190C7'
         } elseif ($ChamberCubemap) {
             '351F56FAC22B44FD1401907E5B8DD1DAAD0BE8350F8AB0C15AF7E81275762E9C'
         } else {

@@ -73,17 +73,18 @@ class RendererStateTest(unittest.TestCase):
         self.assertEqual(HEADER.size, 16)
         self.assertEqual(SAMPLE.size, 896)
 
-    def test_fixture_validation_requires_ev4_control_only(self):
+    def test_fixture_validation_requires_ev4_control_or_tonemap_only(self):
         session = {"mode": "isolated"}
         files = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
-        result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files))
-        validate_fixture(session, result)
-        for extra in ("OSFChamberEV2.esm", "OSFChamberLights.esm", "OSFChamberCubemap.esm", "RoomExposure.dll"):
-            with self.assertRaises(ValueError):
-                validate_fixture(session, {**result, "hashes": {**result["hashes"], extra: None}})
-        del result["hashes"]["RoomRenderState.dll"]
-        with self.assertRaises(ValueError):
+        for override in (set(), {"OSFChamberTonemap.esm"}):
+            result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files | override))
             validate_fixture(session, result)
+            for extra in ("OSFChamberEV2.esm", "OSFChamberLights.esm", "OSFChamberCubemap.esm", "RoomExposure.dll"):
+                with self.assertRaises(ValueError):
+                    validate_fixture(session, {**result, "hashes": {**result["hashes"], extra: None}})
+            del result["hashes"]["RoomRenderState.dll"]
+            with self.assertRaises(ValueError):
+                validate_fixture(session, result)
 
     def test_decode_and_tex_key_formatting(self):
         self.assertIsNone(format_tex_key(0, 0, 0))

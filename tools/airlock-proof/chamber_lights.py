@@ -1,35 +1,87 @@
-"""Build one local Flush control for the chamber lights, cubemap or fixed exposure."""
+"""Build one local Flush control for chamber lights, cubemap, exposure or tonemap+LUT."""
 
 import argparse
 import hashlib
+import os
 import struct
+from pathlib import Path
 
 from transition_room import LOCAL, OUTPUT, ROOM, VERSION, group, records
-from pack_ships import pack_group, pack_record
+from pack_ships import pack_group, pack_record, read_records
 
 FOLDER = OUTPUT.parent / "ship-edge" / "Flush"
 MASTER = "OSFDockedRoom.esm"
 PATCH = "OSFChamberLights.esm"
 CUBEMAP_PATCH = "OSFChamberCubemap.esm"
 EXPOSURE_PATCH = "OSFChamberEV2.esm"
+TONEMAP_PATCH = "OSFChamberTonemap.esm"
 # Stock XEMP from MenuLightGen (00092C81). The Den has no explicit XEMP.
 SHIP_CUBEMAP = b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"
 FLUSH = "397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746"
 LIGHTS = (LOCAL | 0x8B4, LOCAL | 0x8B5, LOCAL | 0x8B6)
 VOLUME = LOCAL | 0x8B7
 EV2 = struct.pack("<I", 0x0003605E)  # LGT_LUT_Int_NoLut_Ev2
+TONEMAP_FORM = (2 << 24) | 0x805  # Local IMGS in master-index-2 override ESM
+EV4_IMGS = 0x0007CCC9
+GALAXY_IMGS = 0x0009A68A
 
 
-def build_override(source, *, ship_cubemap=False, exposure_ev2=False):
+def build_tonemap_refl(master_esm: Path) -> bytes:
+    """Patch only LUT and ToneMappingSettings from 0009A68A onto 0007CCC9's REFL."""
+    presets = {form: dict(items)[b"REFL"] for _, form, _, items in read_records(master_esm, {b"IMGS"})
+               if form in (EV4_IMGS, GALAXY_IMGS)}
+    if len(presets) != 2:
+        raise ValueError("missing stock IMGS 0007CCC9 or 0009A68A in Starfield.esm")
+    ev4, gal = presets[EV4_IMGS], presets[GALAXY_IMGS]
+    objt_pos = 4704
+    if ev4[:objt_pos + 4] != gal[:objt_pos + 4] or ev4[objt_pos:objt_pos + 4] != b"OBJT":
+        raise ValueError("unexpected REFL header or OBJT framing")
+    ev4_objt_len = struct.unpack_from("<I", ev4, objt_pos + 4)[0]
+    gal_objt_len = struct.unpack_from("<I", gal, objt_pos + 4)[0]
+    ev4_user_pos = objt_pos + 8 + ev4_objt_len
+    gal_user_pos = objt_pos + 8 + gal_objt_len
+    if ev4[ev4_user_pos:ev4_user_pos + 4] != b"USER" or ev4[ev4_user_pos:] != gal[gal_user_pos:]:
+        raise ValueError("unexpected REFL USER/LIST tail")
+
+    # 1. ColorGradingTextureName: empty string -> Effects\LUTs\LGT_LUT_Space_curve.dds
+    lut_before = b"\x00\x00\x80?\x00\x01\x00\x00\x00\x00\x80?\x0f\x00DOF_FRONT_BACK\x00"
+    lut_after = b"\x00\x00\x80?\x00\x25\x00Effects\\LUTs\\LGT_LUT_Space_curve.dds\x00\x00\x00\x80?\x0f\x00DOF_FRONT_BACK\x00"
+    if ev4.count(lut_before) != 1 or gal.count(lut_after) != 1:
+        raise ValueError("unexpected ColorGradingTextureName bytes in stock IMGS")
+
+    # 2. OverrideToneMapping + ToneMappingSettings (right before trailing \x00USER)
+    tm_anchor = b"\x00\x00\x80?\x00\x00\x80?\x00\x01"
+    ev4_tm_start = ev4.index(tm_anchor + b"\x00\x0e\x00ACESReference\x00")
+    gal_tm_start = gal.index(tm_anchor + b"\x01\x06\x00Hable\x00")
+    ev4_tm_block = ev4[ev4_tm_start:ev4_user_pos]
+    gal_tm_block = gal[gal_tm_start:gal_user_pos]
+    if not ev4_tm_block.endswith(b"\x00") or not gal_tm_block.endswith(b"\x00"):
+        raise ValueError("unexpected ToneMappingSettings termination")
+
+    patched = ev4.replace(lut_before, lut_after, 1)
+    if patched.count(ev4_tm_block) != 1:
+        raise ValueError("unexpected ToneMappingSettings anchor in 0007CCC9")
+    patched = patched.replace(ev4_tm_block, gal_tm_block, 1)
+    new_objt_len = ev4_objt_len + (len(patched) - len(ev4))
+    patched = patched[:objt_pos + 4] + struct.pack("<I", new_objt_len) + patched[objt_pos + 8:]
+    new_user_pos = objt_pos + 8 + new_objt_len
+    if patched[new_user_pos:new_user_pos + 4] != b"USER" or patched[new_user_pos:] != ev4[ev4_user_pos:]:
+        raise ValueError("REFL OBJT chunk size verification failed")
+    return patched
+
+
+def build_override(source, *, ship_cubemap=False, exposure_ev2=False, tonemap_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
         raise ValueError("expected the private Flush master")
-    if ship_cubemap and exposure_ev2:
+    if sum(bool(x) for x in (ship_cubemap, exposure_ev2, tonemap_refl is not None)) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
     room = LOCAL | ROOM
     refs = {}
+    extra_groups = b""
+    next_object_id = 0x800
     if ship_cubemap:
         rows[room][b"XEMP"] = SHIP_CUBEMAP
     elif exposure_ev2:
@@ -40,6 +92,21 @@ def build_override(source, *, ship_cubemap=False, exposure_ev2=False):
         effect = volume[b"XVL2"]
         volume[b"XVL2"] = effect[:8] + EV2 + effect[12:]
         refs[VOLUME] = volume
+    elif tonemap_refl is not None:
+        # Clone 0007CCC9 with only Hable tonemapper and LGT_LUT_Space_curve.dds
+        # patched in, applied only to the chamber cell and its volume.
+        imgs = pack_record(b"IMGS", TONEMAP_FORM, VERSION, [
+            (b"EDID", b"OSFChamberTonemapEV4\0"),
+            (b"REFL", tonemap_refl),
+        ])
+        extra_groups = pack_group(b"IMGS", [imgs])
+        tonemap_id = struct.pack("<I", TONEMAP_FORM)
+        rows[room][b"XCIM"] = tonemap_id
+        volume = rows[VOLUME]
+        effect = volume[b"XVL2"]
+        volume[b"XVL2"] = effect[:8] + tonemap_id + effect[12:]
+        refs[VOLUME] = volume
+        next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
     else:
         for form in LIGHTS:
             items = rows[form]
@@ -53,9 +120,9 @@ def build_override(source, *, ship_cubemap=False, exposure_ev2=False):
         overrides.append((b"ONAM", struct.pack(f"<{len(refs)}I", *refs)))
     cell = pack_record(b"CELL", room, VERSION, list(rows[room].items()))
     block = group(ROOM % 10, 2, group(ROOM // 10 % 10, 3, cell + children))
-    groups = pack_group(b"CELL", [block])
+    groups = extra_groups + pack_group(b"CELL", [block])
     header = pack_record(b"TES4", 0, VERSION, [
-        (b"HEDR", struct.pack("<fII", .96, len(list(records(groups))), 0x800)),
+        (b"HEDR", struct.pack("<fII", .96, len(list(records(groups))), next_object_id)),
         (b"CNAM", b"OSF\0"),
         (b"MAST", b"Starfield.esm\0"),
         (b"MAST", MASTER.encode() + b"\0"),
@@ -71,7 +138,28 @@ if __name__ == "__main__":
     control = parser.add_mutually_exclusive_group()
     control.add_argument("--ship-cubemap", action="store_true", help="Change only XEMP. Keep the original 5k lights.")
     control.add_argument("--exposure-ev2", action="store_true", help="Change only the chamber's fixed EV4 to EV2.")
+    control.add_argument("--tonemap", action="store_true",
+                         help="Change only the chamber's tonemapper (Hable) and 3D LUT (Space_curve) at fixed EV4.")
+    parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
+                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap).")
     args = parser.parse_args()
-    target = FOLDER / (EXPOSURE_PATCH if args.exposure_ev2 else CUBEMAP_PATCH if args.ship_cubemap else PATCH)
-    target.write_bytes(build_override((FOLDER / MASTER).read_bytes(), **vars(args)))
+    tonemap_bytes = None
+    if args.tonemap:
+        master_esm = args.data / "Starfield.esm"
+        if not master_esm.is_file():
+            parser.error("--tonemap requires --data or STARFIELD_DATA pointing to Starfield.esm")
+        tonemap_bytes = build_tonemap_refl(master_esm)
+    target_name = (
+        TONEMAP_PATCH if args.tonemap else
+        EXPOSURE_PATCH if args.exposure_ev2 else
+        CUBEMAP_PATCH if args.ship_cubemap else
+        PATCH
+    )
+    target = FOLDER / target_name
+    target.write_bytes(build_override(
+        (FOLDER / MASTER).read_bytes(),
+        ship_cubemap=args.ship_cubemap,
+        exposure_ev2=args.exposure_ev2,
+        tonemap_refl=tonemap_bytes,
+    ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")
