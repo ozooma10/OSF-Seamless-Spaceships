@@ -17,6 +17,7 @@ param(
     [ValidateSet('Inset','Extended','BothInset','Matched','Flush')][string]$ShipEdge,
     [switch]$MatchChamberLights,
     [switch]$ChamberCubemap,
+    [switch]$ChamberEV2,
     [switch]$ExtendDen,
     [switch]$ExtendDenCrest,
     [switch]$DenDescent
@@ -27,10 +28,11 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-if ($MatchChamberLights -and $ChamberCubemap) {
+$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberEV2 | Where-Object { $_ })
+if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
-if (($MatchChamberLights -or $ChamberCubemap) -and !$flushFilm) {
+if ($lighting.Count -and !$flushFilm) {
     throw 'Chamber lighting controls require the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
@@ -90,7 +92,13 @@ function Initialize-RoomProfile {
     Write-JsonFile "$ProfileRoot\.osf-test-harness.json" @{harnessRoot=$HarnessRoot}
     $required + $library | ForEach-Object { "+$_" } | Set-Content "$ProfileRoot\modlist.txt"
     $order = @($plugin)
-    $override = if ($ChamberCubemap) { 'OSFChamberCubemap.esm' } elseif ($MatchChamberLights) { 'OSFChamberLights.esm' }
+    $override = if ($ChamberEV2) {
+        'OSFChamberEV2.esm'
+    } elseif ($ChamberCubemap) {
+        'OSFChamberCubemap.esm'
+    } elseif ($MatchChamberLights) {
+        'OSFChamberLights.esm'
+    }
     if ($override) { $order += $override }
     $order | ForEach-Object { "*$_" } | Set-Content "$ProfileRoot\plugins.txt"
     $order | Set-Content "$ProfileRoot\loadorder.txt"
@@ -148,7 +156,9 @@ function Initialize-RoomProfile {
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
     if ($override) {
-        $expected = if ($ChamberCubemap) {
+        $expected = if ($ChamberEV2) {
+            'E468395D02F7C4DCA81C0F596B8EC8A4C8CBD3EFB7D6422BCBC5D7FCD5A69106'
+        } elseif ($ChamberCubemap) {
             '351F56FAC22B44FD1401907E5B8DD1DAAD0BE8350F8AB0C15AF7E81275762E9C'
         } else {
             'A63E8EFFD9020AC762881594CDD0CD0FDFDEFBA770DA9FAA8E757D9772FB29DC'

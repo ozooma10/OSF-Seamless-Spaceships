@@ -12,13 +12,50 @@ from chamber_lights import build_override
 from entry_exposure import measure, pair, tone_error_bound
 from ship_edge import floor_fields
 from transition_room import LOCAL, build, records
+from pack_ships import read_records
 
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        for cubemap in (False, True):
+        for options in ({}, {"ship_cubemap": True}, {"exposure_ev2": True}):
             with self.assertRaises(ValueError):
-                build_override(build(docked=True), ship_cubemap=cubemap)
+                build_override(build(docked=True), **options)
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_fixed_exposure_is_the_only_preset_difference(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        presets = {form: dict(items) for _, form, _, items in read_records(master, {b"IMGS"})
+                   if form in (0x7CCC9, 0x3605E)}
+        ev4, ev2 = presets[0x7CCC9], presets[0x3605E]
+        self.assertEqual(ev4[b"EDID"], b"LGT_LUT_Int_NoLut_Ev4\0")
+        self.assertEqual(ev2[b"EDID"], b"LGT_LUT_Int_NoLut_Ev2\0")
+        # Other settings also contain 4.0. Change only the first such value
+        # after the fixed mode tag, then compare the entire settings block.
+        settings = ev4[b"REFL"]
+        start = settings.index(b"EXPOSURE_MODE_FIXED\0")
+        original = b"Replace\0" + struct.pack("<ff", 4, 1)
+        changed = b"Replace\0" + struct.pack("<ff", 2, 1)
+        self.assertIn(original, settings[start:])
+        self.assertEqual(ev2[b"REFL"], settings[:start] + settings[start:].replace(original, changed, 1))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_only_the_chamber_and_its_volume_select_ev2(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, ship_cubemap=True, exposure_ev2=True)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        room, volume = LOCAL | 0x802, LOCAL | 0x8B7
+        old, new = struct.pack("<I", 0x7CCC9), struct.pack("<I", 0x3605E)
+        self.assertEqual(base[room][b"XCIM"], old)
+        self.assertEqual(base[volume][b"XVL2"].count(old), 1)
+        patch = build_override(source, exposure_ev2=True)
+        header, cell, effect = [row for row in records(patch) if row[1] is not None]
+        self.assertEqual(header[2][b"ONAM"], struct.pack("<I", volume))
+        self.assertEqual(cell, (b"CELL", room, {**base[room], b"XCIM": new}))
+        self.assertEqual(effect, (b"REFR", volume, {
+            **base[volume], b"XVL2": base[volume][b"XVL2"].replace(old, new),
+        }))
 
     @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
     def test_cubemap_overrides_only_the_chamber_environment(self):
