@@ -135,7 +135,13 @@ Use the same private ship survey with `$edge = 'Matched'` and `'-ShipEdge','Matc
 
 All 185 mounted walk samples stayed level, with at most 16 ms between samples. All 16 stock and mounted positions matched in XY. The eleven settled drops differed by at most 0.00024 mm before rounding. Docking, both links, orbit and both exterior models held for 123/123 observations between ship checkpoints. The open door stayed open. See `Deck-comparison.md`, `Deck-comparison.html` and `height-comparison.json` in the new run folder.
 
-This calibration applies to the inset Silent Runner survey. Keep the ordinary geometry and 10 mm limit unchanged. The original edge position, chamber travel, intentional undocking and The Den descent remain untested with this height.
+### Restoring both original edges at the corrected height
+
+Use the same ship survey with `$edge = 'Flush'` and `'-ShipEdge','Flush'`. Run `20261231-135916-211-ShipDeckProfile` at `f2ed80c` restored both near faces from +200 mm to 0 mm. Compared with `Matched`, only seven Y values in the shared collision model changed. Both tops remained at local Z −5.2726 mm. The ESM, observer, save, visible geometry and 10 mm check stayed fixed.
+
+All five mounted walks stayed level again, with 180 samples versus 185 previously and a maximum interval of 16 ms in both runs. The 16 positions matched exactly in XY. Across eleven drops the largest raw difference from stock remained 0.000238 mm (0.001 mm after rounding the individual heights). The first such reading moved from Y +249.7 mm to +99.7 mm. Docking, links, orbit and both models held for 104/104 observations, compared with 123/123 previously. See `Deck-comparison.md`, `Deck-comparison.html` and `edge-comparison.json` in the new run folder.
+
+The insets were unnecessary for these Silent Runner approaches. Keep the calibration private. Chamber travel, intentional undocking, The Den descent and other ships remain untested with this height.
 
 ### Extended Den arrival survey
 
