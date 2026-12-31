@@ -73,10 +73,10 @@ class RendererStateTest(unittest.TestCase):
         self.assertEqual(HEADER.size, 16)
         self.assertEqual(SAMPLE.size, 896)
 
-    def test_fixture_validation_requires_ev4_control_or_tonemap_only(self):
+    def test_fixture_validation_requires_ev4_control_or_supported_override(self):
         session = {"mode": "isolated"}
         files = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
-        for override in (set(), {"OSFChamberTonemap.esm"}):
+        for override in (set(), {"OSFChamberTonemap.esm"}, {"OSFChamberSpaceCube.esm"}):
             result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files | override))
             validate_fixture(session, result)
             for extra in ("OSFChamberEV2.esm", "OSFChamberLights.esm", "OSFChamberCubemap.esm", "RoomExposure.dll"):
@@ -85,6 +85,11 @@ class RendererStateTest(unittest.TestCase):
             del result["hashes"]["RoomRenderState.dll"]
             with self.assertRaises(ValueError):
                 validate_fixture(session, result)
+        # Reject combining two overrides at once.
+        both = dict(runtime="1.16.244.0",
+                    hashes=dict.fromkeys(files | {"OSFChamberTonemap.esm", "OSFChamberSpaceCube.esm"}))
+        with self.assertRaises(ValueError):
+            validate_fixture(session, both)
 
     def test_decode_and_tex_key_formatting(self):
         self.assertIsNone(format_tex_key(0, 0, 0))

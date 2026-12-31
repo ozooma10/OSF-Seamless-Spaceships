@@ -17,7 +17,7 @@ from pack_ships import read_records
 
 class LightOverrideTest(unittest.TestCase):
     def test_reject_another_fixture(self):
-        for options in ({}, {"ship_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}):
+        for options in ({}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True}, {"tonemap_refl": b"x"}):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
 
@@ -64,13 +64,15 @@ class LightOverrideTest(unittest.TestCase):
         room = LOCAL | 0x802
         cell = next(items for _, form, items in records(source) if form == room)
         self.assertEqual(cell[b"XEMP"], b"Data\\Textures\\cubemaps\\blackcube.dds\0")
-        patch = build_override(source, ship_cubemap=True)
-        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
-        self.assertEqual(len(rows), 2)
-        self.assertNotIn(b"ONAM", rows[0][2])
-        self.assertEqual(rows[1], (b"CELL", room, {
-            **cell, b"XEMP": b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0",
-        }))
+        for flag, expected in (
+            ({"ship_cubemap": True}, b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"),
+            ({"space_cubemap": True}, b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0"),
+        ):
+            patch = build_override(source, **flag)
+            rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+            self.assertEqual(len(rows), 2)
+            self.assertNotIn(b"ONAM", rows[0][2])
+            self.assertEqual(rows[1], (b"CELL", room, {**cell, b"XEMP": expected}))
 
     @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
     def test_only_chamber_light_bases_change(self):

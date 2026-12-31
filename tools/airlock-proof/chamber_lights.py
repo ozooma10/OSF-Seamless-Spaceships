@@ -13,10 +13,13 @@ FOLDER = OUTPUT.parent / "ship-edge" / "Flush"
 MASTER = "OSFDockedRoom.esm"
 PATCH = "OSFChamberLights.esm"
 CUBEMAP_PATCH = "OSFChamberCubemap.esm"
+SPACE_CUBEMAP_PATCH = "OSFChamberSpaceCube.esm"
 EXPOSURE_PATCH = "OSFChamberEV2.esm"
 TONEMAP_PATCH = "OSFChamberTonemap.esm"
 # Stock XEMP from MenuLightGen (00092C81). The Den has no explicit XEMP.
 SHIP_CUBEMAP = b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"
+# Live IBL fallback cubemap observed on both Silent Runner and The Den (SceneNodeDB+0x138).
+SPACE_CUBEMAP = b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0"
 FLUSH = "397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746"
 LIGHTS = (LOCAL | 0x8B4, LOCAL | 0x8B5, LOCAL | 0x8B6)
 VOLUME = LOCAL | 0x8B7
@@ -70,12 +73,12 @@ def build_tonemap_refl(master_esm: Path) -> bytes:
     return patched
 
 
-def build_override(source, *, ship_cubemap=False, exposure_ev2=False, tonemap_refl=None):
+def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False, tonemap_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
         raise ValueError("expected the private Flush master")
-    if sum(bool(x) for x in (ship_cubemap, exposure_ev2, tonemap_refl is not None)) > 1:
+    if sum(bool(x) for x in (ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None)) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
     room = LOCAL | ROOM
@@ -84,6 +87,8 @@ def build_override(source, *, ship_cubemap=False, exposure_ev2=False, tonemap_re
     next_object_id = 0x800
     if ship_cubemap:
         rows[room][b"XEMP"] = SHIP_CUBEMAP
+    elif space_cubemap:
+        rows[room][b"XEMP"] = SPACE_CUBEMAP
     elif exposure_ev2:
         # The chamber and its post-effect volume both select the same
         # fixed exposure. Leave the two endpoint volumes on EV4.
@@ -137,6 +142,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     control = parser.add_mutually_exclusive_group()
     control.add_argument("--ship-cubemap", action="store_true", help="Change only XEMP. Keep the original 5k lights.")
+    control.add_argument("--space-cubemap", action="store_true",
+                         help="Change only XEMP to Cell_SpaceCube.dds. Keep original 5k lights and EV4.")
     control.add_argument("--exposure-ev2", action="store_true", help="Change only the chamber's fixed EV4 to EV2.")
     control.add_argument("--tonemap", action="store_true",
                          help="Change only the chamber's tonemapper (Hable) and 3D LUT (Space_curve) at fixed EV4.")
@@ -152,6 +159,7 @@ if __name__ == "__main__":
     target_name = (
         TONEMAP_PATCH if args.tonemap else
         EXPOSURE_PATCH if args.exposure_ev2 else
+        SPACE_CUBEMAP_PATCH if args.space_cubemap else
         CUBEMAP_PATCH if args.ship_cubemap else
         PATCH
     )
@@ -159,6 +167,7 @@ if __name__ == "__main__":
     target.write_bytes(build_override(
         (FOLDER / MASTER).read_bytes(),
         ship_cubemap=args.ship_cubemap,
+        space_cubemap=args.space_cubemap,
         exposure_ev2=args.exposure_ev2,
         tonemap_refl=tonemap_bytes,
     ))

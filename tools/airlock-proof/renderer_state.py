@@ -294,12 +294,15 @@ def diff_states(before_summary, held_summary):
 
 def validate_fixture(session, result):
     required = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
+    extras = set(result["hashes"].keys()) - required
     if (
         session["mode"] != "isolated"
         or result["runtime"] != "1.16.244.0"
-        or set(result["hashes"].keys()) - {"OSFChamberTonemap.esm"} != required
+        or not required.issubset(result["hashes"].keys())
+        or len(extras) > 1
+        or not extras.issubset({"OSFChamberTonemap.esm", "OSFChamberSpaceCube.esm"})
     ):
-        raise ValueError("expected the private EV4 Flush or ChamberTonemap film with RoomRenderState")
+        raise ValueError("expected the private EV4 Flush, ChamberTonemap or ChamberSpaceCube film with RoomRenderState")
 
 
 def inspect(folder):
