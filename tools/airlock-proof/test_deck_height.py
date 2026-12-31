@@ -149,6 +149,43 @@ class DeckHeightTest(unittest.TestCase):
         self.assertEqual(score(landing=.068942)["violation"]["errorMm"], 10)
         self.assertEqual(score(hold=.048942)["violation"]["errorMm"], -10)
 
+    def test_stock_descent_only_from_the_surveyed_start(self):
+        # Station motion from 141957-491. The other cells are simulated.
+        path = [(-2.7206, .0589), (-2.6969, .0589), (-2.666, .0589), (-2.6287, .0589),
+                (-2.5737, .0589), (-2.5123, .0503), (-2.4476, .0293), (-2.3861, .01),
+                (-2.3193, .01), (-2.2535, .01), (-2.1885, .01), (-2.1235, .01),
+                (-2.0577, .01), (-1.991, .01)]
+        log = trace(y=-2.7376, landing=.0589, hold=.0589, outbound=path)
+        score = check_deck(fixture(), log)
+        self.assertTrue(score["passed"], score)
+        self.assertEqual(score["descentProfile"], "20261231-150137-084-DenDeckProfile")
+        self.assertEqual(score["motionSamples"], dict(crest=7, descent=6))
+        self.assertEqual(score["maxObservedErrorMm"], .042)
+        self.assertEqual(score["transfers"][1]["errorMm"], -.042)
+        # Keep the same transfer. Move only the settled start by one log unit.
+        for y in (-2.7377, -2.7375):
+            with self.subTest(y=y):
+                shifted = log.replace(f"cell={STATION} x=0 y=-2.7376", f"cell={STATION} x=0 y={y}")
+                prior = check_deck(fixture(), shifted)
+                self.assertNotIn("descentProfile", prior)
+                self.assertEqual(prior["status"], "height-error")
+                self.assertEqual(prior["violation"]["errorMm"], -16.84)
+                self.assertEqual(prior["maxObservedErrorMm"], 16.91)
+
+    def test_descent_limits_are_local_and_strict(self):
+        def score(y, height_mm):
+            path = [(-2.72, .0589), (y, height_mm / 1000), (-2.2, .01), (-2.05, .01)]
+            return check_deck(fixture(), trace(y=-2.7376, landing=.0589, hold=.0589, outbound=path))
+
+        for y, low, high in [(-2.4476, 26.357, 69.33), (-2.3861, 4.259, 65.32),
+                             (-2.36328, -4.821, 61.979)]:
+            for boundary, sign in ((low, -1), (high, 1)):
+                with self.subTest(y=y, sign=sign):
+                    self.assertTrue(score(y, boundary + sign * 9.999)["passed"])
+                    violation = score(y, boundary + sign * 10)["violation"]
+                    self.assertEqual(violation["expectedMm"], [low, high])
+                    self.assertEqual(violation["errorMm"], sign * 10)
+
     def test_approach_is_bounded_and_preserves_the_old_join(self):
         def score(y, z):
             path = [(y, z), (-2.75, .0684), (-2.35, .0252), (-2.05, .010)]

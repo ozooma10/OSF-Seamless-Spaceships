@@ -16,6 +16,7 @@ STOCK = {
         source="20261230-223950-370-DenDeckProfile",
         extension="20261231-035614-130-DenDeckProfile",
         crest_extension="20261231-144510-001-DenDeckProfile",
+        descent_source="20261231-150137-084-DenDeckProfile",
         runtime="1.16.244.0",
         # The station kit is identical. The second ESM shares a private floor
         # between ship and chamber, so its exact loose mesh is required too.
@@ -72,6 +73,44 @@ STOCK = {
             [(-2747, 58.942), (-2696.4, 58.942), (-2607.9, 58.942), (-2464.5, 57.525),
              (-2319.6, 31.351), (-2171.9, 10)],
         ],
+        # All 16 stock walks from one settled Y (at room log precision).
+        # Keep survey precision from the last crest sample through the
+        # first settled deck sample, including both transient dips.
+        descent_start=-2737.6,
+        descent=[
+            [(-2654.87, 58.942), (-2606.56, 58.783), (-2549.02, 52.024),
+             (-2483.11, 35.655), (-2403.16, 15.929), (-2337.69, 10)],
+            [(-2641.91, 58.942), (-2589.31, 58.572), (-2526.85, 49.416),
+             (-2457.14, 28.966), (-2387.78, 10)],
+            [(-2660.14, 58.942), (-2613.6, 58.714), (-2544.06, 58.382),
+             (-2464.96, 43.962), (-2388.55, 11.972), (-2324.08, 10)],
+            [(-2589.89, 58.942), (-2523.31, 51.491), (-2449.11, 30.349),
+             (-2376.95, 0.47), (-2298.72, 10)],
+            [(-2637.04, 58.942), (-2584.23, 58.719), (-2522.29, 49.135),
+             (-2453.84, 28.395), (-2385.6, 10)],
+            [(-2652.39, 58.942), (-2605.43, 58.866), (-2550.28, 52.205),
+             (-2486.86, 36.512), (-2406.38, 17.25), (-2341.24, 10)],
+            [(-2584.58, 58.942), (-2515.63, 50.799), (-2437, 27.539),
+             (-2363.28, -4.821), (-2281.68, 10.061)],
+            [(-2655.59, 58.942), (-2608.31, 58.849), (-2551.37, 52.326),
+             (-2486, 36.397), (-2405.35, 16.875), (-2339.62, 10)],
+            [(-2615.15, 58.942), (-2564.97, 53.724), (-2495.25, 47.163),
+             (-2419.25, 22.966), (-2355.41, 10)],
+            [(-2658.79, 58.942), (-2612.63, 58.799), (-2556.55, 52.809),
+             (-2478.22, 44.441), (-2400.28, 17.003), (-2335.94, 10)],
+            [(-2643.2, 58.942), (-2590.98, 58.738), (-2528.86, 49.862),
+             (-2459.42, 29.829), (-2390.46, 10)],
+            [(-2608.46, 58.942), (-2541.93, 58.758), (-2466.58, 41.826),
+             (-2391.88, 15.797), (-2329.65, 10)],
+            [(-2655.33, 58.942), (-2609.99, 58.872), (-2556.02, 52.785),
+             (-2481.11, 45.043), (-2403.54, 18.207), (-2340.26, 10)],
+            [(-2648.81, 58.942), (-2599.96, 58.908), (-2542.62, 51.491),
+             (-2477.69, 34.436), (-2408.78, 19.286), (-2341.03, 10)],
+            [(-2608.01, 58.942), (-2541.23, 58.632), (-2465.67, 41.508),
+             (-2390.78, 15.241), (-2327.97, 10)],
+            [(-2655.52, 58.942), (-2608.89, 58.749), (-2553.71, 52.438),
+             (-2478.11, 44.305), (-2401, 16.946), (-2338.07, 10)],
+        ],
     )
 }
 
@@ -126,7 +165,7 @@ def on_extension(profile, y):
     return y < min(path[0][0] for path in profile["walks"])
 
 
-def moving_range(profile, y):
+def moving_range(profile, y, descent=()):
     """Allow the observed variation at this position, never a global peak."""
     if on_extension(profile, y):
         heights = [interpolate(path, y) for path in profile["approach"] if path[0][0] <= y <= path[-1][0]]
@@ -135,6 +174,7 @@ def moving_range(profile, y):
     else:
         heights = [interpolate(path, y) if y < path[-1][0] else profile["flat"]
                    for path in profile["walks"] if path[0][0] <= y]
+        heights.extend(interpolate(path, y) for path in descent if path[0][0] <= y <= path[-1][0])
     return min(heights), max(heights)
 
 
@@ -186,6 +226,7 @@ def _measure(result, log, report):
     crest_samples = descent_samples = 0
     cleared = False
     last_y = None
+    descent = ()
     worst = 0
 
     def compare(reading, z, low=0, high=0):
@@ -207,8 +248,12 @@ def _measure(result, log, report):
                 walk_start = count
                 target = number(row["target"])
                 if station_phase == "arrival" and target > 0:
+                    # Select the descent by the last stationary sample before moving.
                     if not count:
                         missing("no station observation between transfer and walking")
+                    elif last_y == profile["descent_start"]:
+                        descent = profile["descent"]
+                        report["descentProfile"] = profile["descent_source"]
                     station_phase = "outbound"
                 elif station_phase == "flat" and target < 0:
                     station_phase = "return"
@@ -306,7 +351,7 @@ def _measure(result, log, report):
                 else:
                     descent_samples += 1
                 reading["phase"] = "stock-motion"
-                compare(reading, z, *moving_range(profile, y))
+                compare(reading, z, *moving_range(profile, y, descent))
         else:
             compare(reading, z, flat, flat)
 
