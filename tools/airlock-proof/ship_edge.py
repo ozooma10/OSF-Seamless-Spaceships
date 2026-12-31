@@ -13,6 +13,8 @@ SOURCE = rb"Architecture\City\Blockers\BKit_Floor04x04_01.nif"
 MODEL = rb"OSFShipEdge\Floor.nif"
 OUT = OUTPUT.parent / "ship-edge"
 EDGES = {"Inset": 0.200, "Extended": -0.250}  # metres along the unmodified walk
+# All 11 stock drops in 20261231-052713-123, relative to the approach (metres).
+STOCK_TOP = -0.932172656059265 - (-0.9269000291824341)
 
 
 def read_floor(archive):
@@ -33,7 +35,7 @@ def read_floor(archive):
     raise ValueError("Stock floor missing from the mesh patch")
 
 
-def shift_edge(model, edge):
+def shape_floor(model, edge, *, match_stock=False):
     # This exact NIF contains one axis-aligned hknpBoxShape. The TAG0 DATA
     # and ITEM tables locate its OBB, eight float3 vertices and six planes.
     if hashlib.sha256(model).hexdigest() != "76e1d3986f976f34f0ac4c3b14a51c8aa6ef197266fc4b2eac9a8fd449cb003f":
@@ -44,13 +46,23 @@ def shift_edge(model, edge):
         value, = struct.unpack_from("<f", model, offset)
         struct.pack_into("<f", result, offset, value + delta)
 
-    # Keep the far face, convex radius and top plane fixed. The OBB stores
-    # each inner half extent in the W component of its corresponding axis.
+    # The OBB stores each inner half extent in the W component of its axis.
     shift(1068, -edge / 2)  # Y half extent
     shift(1092, edge / 2)   # center Y
     for corner in (2, 3, 6, 7):
         shift(1104 + 12 * corner + 4, edge)
     shift(1260, edge)  # -Y plane constant
+    if match_stock:
+        # The walking surface includes the convex radius. Move only the top
+        # face of the shared box, keeping the underside and visual mesh fixed.
+        radius, = struct.unpack_from("<f", model, 960)
+        inner_top, = struct.unpack_from("<f", model, 1112)
+        delta = STOCK_TOP - (inner_top + radius)
+        shift(1084, delta / 2)  # Z half extent
+        shift(1096, delta / 2)  # center Z
+        for corner in range(4):
+            shift(1104 + 12 * corner + 8, delta)
+        shift(1276, -delta)  # +Z plane constant
     return bytes(result)
 
 
@@ -67,13 +79,14 @@ def floor_fields(master):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path, help="Starfield Data folder")
-    parser.add_argument("--edge", choices=(*EDGES, "BothInset"), required=True)
+    parser.add_argument("--edge", choices=(*EDGES, "BothInset", "Matched"), required=True)
     args = parser.parse_args()
-    # Reuse the identical inset model on the chamber side of the open door.
-    # Only the temporary chamber floor reference changes from the Inset run.
-    both = args.edge == "BothInset"
+    # BothInset and Matched use the same ESM and share one floor model
+    # between the ship and chamber. Only its collision top varies.
+    both = args.edge in ("BothInset", "Matched")
     edge = EDGES["Inset" if both else args.edge]
-    model = shift_edge(read_floor(args.data / "Starfield - MeshesPatch.ba2"), edge)
+    stock = read_floor(args.data / "Starfield - MeshesPatch.ba2")
+    model = shape_floor(stock, edge, match_stock=args.edge == "Matched")
     plugin = build(docked=True, ship_floor=floor_fields(args.data / "Starfield.esm"), inset_chamber=both)
     folder = OUT / args.edge
     mesh = folder / "Meshes" / MODEL.decode("ascii")

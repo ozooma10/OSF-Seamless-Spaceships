@@ -29,7 +29,7 @@ class ShipEdgeTest(unittest.TestCase):
 
     def test_unverified_mesh_is_rejected(self):
         with self.assertRaises(ValueError):
-            ship_edge.shift_edge(bytes(6897), .2)
+            ship_edge.shape_floor(bytes(6897), .2)
 
     def test_chamber_control_only_changes_the_floor_base(self):
         with self.assertRaises(ValueError):
@@ -51,7 +51,7 @@ class ShipEdgeTest(unittest.TestCase):
         data = Path(os.environ["STARFIELD_DATA"])
         stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
         for near in (0, *ship_edge.EDGES.values()):
-            model = ship_edge.shift_edge(stock, near)
+            model = ship_edge.shape_floor(stock, near)
             self.assertEqual(len(stock), len(model))
             changed = [i for i in range(0, len(stock), 4) if stock[i:i+4] != model[i:i+4]]
             self.assertEqual(changed, [1068, 1092, 1132, 1144, 1180, 1192, 1260] if near else [])
@@ -66,3 +66,21 @@ class ShipEdgeTest(unittest.TestCase):
                 distances = [a*x + b*y + c*z + d for x, y, z in vertices]
                 self.assertLess(max(distances), 1e-6)
                 self.assertEqual(sum(abs(v) < 1e-6 for v in distances), 4)
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_matched_floor_only_lowers_the_collision_top(self):
+        data = Path(os.environ["STARFIELD_DATA"])
+        stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
+        inset = ship_edge.shape_floor(stock, .2)
+        matched = ship_edge.shape_floor(stock, .2, match_stock=True)
+        self.assertEqual(len(inset), len(matched))
+        changed = [i for i in range(0, len(inset), 4) if inset[i:i+4] != matched[i:i+4]]
+        self.assertEqual(changed, [1084, 1096, 1112, 1124, 1136, 1148, 1276])
+        radius, = struct.unpack_from("<f", matched, 960)
+        half_z, _, _, center_z = struct.unpack_from("<4f", matched, 1084)
+        top_plane, = struct.unpack_from("<f", matched, 1276)
+        self.assertAlmostEqual(center_z - half_z - radius, -1, places=6)
+        self.assertAlmostEqual(center_z + half_z + radius, -.005272627, places=7)
+        for _, _, z in struct.iter_unpack("<3f", matched[1104:1152]):
+            self.assertAlmostEqual(z, -top_plane, places=7)
+            self.assertAlmostEqual(z + radius, -.005272627, places=7)
