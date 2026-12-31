@@ -14,7 +14,7 @@ param(
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
-    [ValidateSet('Inset','Extended','BothInset','Matched')][string]$ShipEdge,
+    [ValidateSet('Inset','Extended','BothInset','Matched','Flush')][string]$ShipEdge,
     [switch]$ExtendDen
 )
 Set-StrictMode -Version Latest
@@ -103,9 +103,13 @@ function Initialize-RoomProfile {
         $files[$mesh] = "$room\$mesh"
         $null = New-Item -ItemType Directory -Path "$payload\Meshes\OSFShipEdge"
         Copy-Item "$PSScriptRoot\ship_edge.py" $Run.path
-        $Run.shipEdgeInsetMm = if ($ShipEdge -eq 'Extended') { -250 } else { 200 }
+        $Run.shipEdgeInsetMm = switch ($ShipEdge) {
+            'Extended' { -250 }
+            'Flush' { 0 }
+            default { 200 }
+        }
         $Run.chamberEdgeInsetMm = if ($ShipEdge -in 'BothInset','Matched') { 200 } else { 0 }
-        if ($ShipEdge -eq 'Matched') { $Run.sharedFloorTopMm = -5.273 }
+        if ($ShipEdge -in 'Matched','Flush') { $Run.sharedFloorTopMm = -5.273 }
     }
     $Run.hashes = @{}
     foreach ($file in $files.GetEnumerator()) {

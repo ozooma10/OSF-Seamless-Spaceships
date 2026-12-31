@@ -12,7 +12,8 @@ from pack_ships import read_records
 SOURCE = rb"Architecture\City\Blockers\BKit_Floor04x04_01.nif"
 MODEL = rb"OSFShipEdge\Floor.nif"
 OUT = OUTPUT.parent / "ship-edge"
-EDGES = {"Inset": 0.200, "Extended": -0.250}  # metres along the unmodified walk
+# Near face in metres along the unmodified walk. Zero uses the stock face.
+EDGES = {"Inset": 0.200, "Extended": -0.250, "BothInset": 0.200, "Matched": 0.200, "Flush": 0.0}
 # All 11 stock drops in 20261231-052713-123, relative to the approach (metres).
 STOCK_TOP = -0.932172656059265 - (-0.9269000291824341)
 
@@ -79,14 +80,14 @@ def floor_fields(master):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path, help="Starfield Data folder")
-    parser.add_argument("--edge", choices=(*EDGES, "BothInset", "Matched"), required=True)
+    parser.add_argument("--edge", choices=EDGES, required=True)
     args = parser.parse_args()
-    # BothInset and Matched use the same ESM and share one floor model
-    # between the ship and chamber. Only its collision top varies.
-    both = args.edge in ("BothInset", "Matched")
-    edge = EDGES["Inset" if both else args.edge]
+    # Both height-matched surveys keep the same shared floor references.
+    match_stock = args.edge in ("Matched", "Flush")
+    both = match_stock or args.edge == "BothInset"
+    edge = EDGES[args.edge]
     stock = read_floor(args.data / "Starfield - MeshesPatch.ba2")
-    model = shape_floor(stock, edge, match_stock=args.edge == "Matched")
+    model = shape_floor(stock, edge, match_stock=match_stock)
     plugin = build(docked=True, ship_floor=floor_fields(args.data / "Starfield.esm"), inset_chamber=both)
     folder = OUT / args.edge
     mesh = folder / "Meshes" / MODEL.decode("ascii")

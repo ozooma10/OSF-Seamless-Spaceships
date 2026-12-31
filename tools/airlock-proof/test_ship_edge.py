@@ -50,7 +50,7 @@ class ShipEdgeTest(unittest.TestCase):
     def test_only_the_near_collision_face_moves(self):
         data = Path(os.environ["STARFIELD_DATA"])
         stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
-        for near in (0, *ship_edge.EDGES.values()):
+        for near in set(ship_edge.EDGES.values()):
             model = ship_edge.shape_floor(stock, near)
             self.assertEqual(len(stock), len(model))
             changed = [i for i in range(0, len(stock), 4) if stock[i:i+4] != model[i:i+4]]
@@ -84,3 +84,14 @@ class ShipEdgeTest(unittest.TestCase):
         for _, _, z in struct.iter_unpack("<3f", matched[1104:1152]):
             self.assertAlmostEqual(z, -top_plane, places=7)
             self.assertAlmostEqual(z + radius, -.005272627, places=7)
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_flush_restores_only_the_stock_near_face(self):
+        data = Path(os.environ["STARFIELD_DATA"])
+        stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
+        matched = ship_edge.shape_floor(stock, ship_edge.EDGES["Matched"], match_stock=True)
+        flush = ship_edge.shape_floor(stock, ship_edge.EDGES["Flush"], match_stock=True)
+        expected = bytearray(matched)
+        for offset in (1068, 1092, 1132, 1144, 1180, 1192, 1260):
+            expected[offset:offset+4] = stock[offset:offset+4]
+        self.assertEqual(flush, expected)
