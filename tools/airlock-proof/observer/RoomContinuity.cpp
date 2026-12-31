@@ -23,12 +23,12 @@ namespace
 
     // Verified Steam 1.16.244.0 / Address Library v21 bindings (see OSF RE rendering.doorway_portals):
     //   - ID 102642 + 0x1F88: call TESCell_GetEnvData(newCell) (ID 62677) inside MovePlayerToInteriorCell.
-    //   - ID 930964: DiffuseProbeFastConvergeCount (uint32_t, default 3).
     //   - ExtraLight (ExtraDataType::kLight = 0x27) + 0x18: BSLight* (verified at 0x0F9B0B6).
     //   - BSLight + 0x198 fade, + 0x19C baseIntensity, + 0x1A0 altIntensity, + 0x367 dirty byte (0x243A330 / 0x0F9B0D9).
+    //   - Reflection probe capture pool (0x29B8790 / 0x29BA510) has bounded free-list slots and clamps faces per probe
+    //     to 6 (0x29B8861); fade-in increments alpha by (1 - fReflectionProbeFadeInHysteresis) per frame (0x29BA372).
     constexpr std::uint64_t kMovePlayerToInteriorCellId = 102642;
     constexpr std::ptrdiff_t kMovePlayerCellEnvCallOffset = 0x1F88;
-    constexpr std::uint64_t kDiffuseProbeFastConvergeCountId = 930964;
 
     constexpr std::ptrdiff_t kExtraLightPtrOffset = 0x18;
     constexpr std::ptrdiff_t kBsLightFadeOffset = 0x198;
@@ -51,6 +51,15 @@ namespace
         float altIntensity{};
     };
 
+    struct SavedProbeIni
+    {
+        bool applied{};
+        std::int32_t maxCaptures{ 1 };
+        std::uint32_t minFaces{ 2u };
+        std::uint32_t captureReq{ 2u };
+        float fadeInHysteresis{ 0.98f };
+    };
+
     struct EndpointLightState
     {
         RE::TESFormID cellId{};
@@ -62,7 +71,7 @@ namespace
 
     // Main-thread (TaskQueue drain) owned state only.
     std::array<EndpointLightState, 2> g_endpoints{};
-    bool g_probeSettingsApplied{};
+    SavedProbeIni g_probeIni{};
 
     [[nodiscard]] bool IsMountedEndpoint(RE::TESFormID cellId) noexcept
     {
@@ -107,47 +116,43 @@ namespace
     }
 
     template <class T>
-    void ApplyIniSetting(const char* key, T value)
+    [[nodiscard]] T ApplyIniSetting(const char* key, T value)
     {
         auto* setting = RE::GetINISetting(key);
         if (!setting) {
             REX::WARN("[Continuity] INI setting not found: {}", key);
-            return;
+            return value;
         }
-        const auto before = setting->GetValue<T>(T{});
+        const auto before = setting->GetValue<T>(value);
         if (setting->SetValue<T>(value)) {
             REX::INFO("[Continuity] Set {} : {} -> {}", key, before, value);
         } else {
             REX::WARN("[Continuity] Type mismatch for INI setting: {}", key);
         }
+        return before;
     }
 
-    void ApplyProbeConvergenceSettings()
+    void SetProbeConvergenceActive(bool active)
     {
-        if (g_probeSettingsApplied) {
+        if (active == g_probeIni.applied) {
             return;
         }
-        g_probeSettingsApplied = true;
-        ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", 32);
-        ApplyIniSetting<std::uint32_t>("uMinReflectionProbeFacesToRenderPerFrame:Display", 192u);
-        ApplyIniSetting<std::uint32_t>("uReflectionProbeCaptureCountRequirement:Display", 1u);
-        ApplyIniSetting<std::uint32_t>("uDiffuseProbeGridFastConvergeFrameUpdateCount_HighSpec:Display", 16u);
-        ApplyIniSetting<std::uint32_t>("uDiffuseProbeGridFastConvergeFrameUpdateCount_MidSpec:Display", 16u);
-        ApplyIniSetting<std::uint32_t>("uDiffuseProbeGridFastConvergeFrameUpdateCount_LowSpec:Display", 16u);
-        if (const auto* fadeIn = RE::GetINISetting("fReflectionProbeFadeInHysteresis:Display")) {
-            REX::INFO("[Continuity] Observed fReflectionProbeFadeInHysteresis:Display = {:.4f}", fadeIn->GetValue<float>(0.0f));
+        if (active) {
+            // Keep maxCaptures small (2) so the capture free-list (0x29B8790) cannot underflow in large cells.
+            // 6 faces renders an entire cubemap in one frame (0x29B8861 clamps to 6); 0.01 hysteresis matches
+            // fReflectionProbeFastUpdateHysteresis so the nearest airlock probe reaches 99% weight on Frame 0.
+            g_probeIni.maxCaptures = ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", 2);
+            g_probeIni.minFaces = ApplyIniSetting<std::uint32_t>("uMinReflectionProbeFacesToRenderPerFrame:Display", 6u);
+            g_probeIni.captureReq = ApplyIniSetting<std::uint32_t>("uReflectionProbeCaptureCountRequirement:Display", 1u);
+            g_probeIni.fadeInHysteresis = ApplyIniSetting<float>("fReflectionProbeFadeInHysteresis:Display", 0.01f);
+            g_probeIni.applied = true;
+            return;
         }
-        if (const auto* fastHyst = RE::GetINISetting("fReflectionProbeFastUpdateHysteresis:Display")) {
-            REX::INFO("[Continuity] Observed fReflectionProbeFastUpdateHysteresis:Display = {:.4f}", fastHyst->GetValue<float>(0.0f));
-        }
-
-        REL::Relocation<std::uint32_t*> fastConverge{ REL::ID(kDiffuseProbeFastConvergeCountId) };
-        if (auto* ptr = fastConverge.get()) {
-            const auto before = *ptr;
-            *ptr = 16u;
-            REX::INFO("[Continuity] Set DiffuseProbeFastConvergeCount (ID {}): {} -> {}",
-                kDiffuseProbeFastConvergeCountId, before, *ptr);
-        }
+        (void)ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", g_probeIni.maxCaptures);
+        (void)ApplyIniSetting<std::uint32_t>("uMinReflectionProbeFacesToRenderPerFrame:Display", g_probeIni.minFaces);
+        (void)ApplyIniSetting<std::uint32_t>("uReflectionProbeCaptureCountRequirement:Display", g_probeIni.captureReq);
+        (void)ApplyIniSetting<float>("fReflectionProbeFadeInHysteresis:Display", g_probeIni.fadeInHysteresis);
+        g_probeIni.applied = false;
     }
 
     [[nodiscard]] std::byte* GetRefBsLight(RE::TESObjectREFR* ref) noexcept
@@ -312,6 +317,7 @@ namespace
         const auto* main = RE::Main::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!main || main->quitGame || main->resetGame || !player || !player->parentCell) {
+            SetProbeConvergenceActive(false);
             g_lastPlayerCell = 0;
             g_endpointCells[0] = 0;
             g_endpointCells[1] = 0;
@@ -330,12 +336,13 @@ namespace
             fixtureIndex = *resolved;
             g_fixtureIndex = fixtureIndex;
             g_roomId = fixtureIndex + 0x802u;
-            ApplyProbeConvergenceSettings();
         }
 
         g_lastPlayerCell = player->parentCell->GetFormID();
         UpdateEndpoint(0, fixtureIndex);
         UpdateEndpoint(1, fixtureIndex);
+        const bool anyMounted = g_endpointCells[0].load() != 0 || g_endpointCells[1].load() != 0;
+        SetProbeConvergenceActive(anyMounted);
     }
 
     void Pump() noexcept
