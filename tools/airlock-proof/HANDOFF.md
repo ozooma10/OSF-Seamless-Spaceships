@@ -273,7 +273,12 @@ Exclude attempt `20261231-155949-481` from the film comparison. A 333.39 ms ship
 
 ### Reading the renderer's exposure at both entrances
 
-The private trace is optional. Keep the pinned Flush RoomObserver and the same EV2 film recipe. Build the separate observer with `xmake build -y RoomExposure`. Add `build/airlock-proof/RoomExposure.dll` and `tools/airlock-proof/observer/RoomExposure.cpp` to the pinned files and append `-TraceExposure` alongside `-ChamberEV2` for a requested repeat. The runner verifies the Steam executable, Address Library and loaded DLL, retains the process-specific mapping through shutdown and saves `exposure.bin`. No trace DLL is installed in normal profiles.
+The private trace is optional. Keep the pinned Flush RoomObserver. For a fresh build use `xmake build -y RoomExposure`. Pin `build/airlock-proof/RoomExposure.dll` and `tools/airlock-proof/observer/RoomExposure.cpp` alongside the Flush files. Reuse the same binaries for both films.
+
+- For the original EV4 chamber use `-Docked -Film -DockTarget TheDen -ShipEdge Flush -TraceExposure` with only `OSFDockedRoom.esm` enabled in the fixture.
+- For EV2 add `-ChamberEV2` and pin `OSFChamberEV2.esm`. Omit both to restore EV4. Neither trace accepts the light or cubemap override.
+
+The runner verifies the Steam executable, Address Library and loaded DLL, retains the process-specific mapping through shutdown and saves `exposure.bin`. No trace DLL is installed in normal profiles.
 
 Run the usual film scorer, then `python -B tools/airlock-proof/renderer_exposure.py <run folder>` in the same environment. Redirect its JSON to `renderer-exposure.json`. Exit 0 means the entrance observations are covered. Exit 2 flags missing or ambiguous coverage. The replay pairs each fixed or camera calculation with the view constant on its own render thread. It requires one scene before the change, one after it and a single handoff across the combined window with gaps below 100 ms. The time origin is the peak recorded change. See OSF RE `rendering.doorway_portals` at `0c74bff` for the verified call sites and limits.
 
@@ -284,9 +289,28 @@ Run `20261231-161839-732` at `b27bd60` with replay `29c7c09` compared to the pre
 | Silent Runner | −128.54 | −36.49 | 373 | 68.20 | 66.36 | 66.22 |
 | The Den | −49.78 | −16.48 | 371 | 70.81 | 70.33 | 70.41 |
 
-**Both thresholds used fixed EV4 and both chamber visits used fixed EV2.** The galaxy cell lookup alone would have suggested automatic exposure. In the chamber the resolved form was 0003605E and the base settings, lighting input and renderer agreed. The published multiplier changed from 0.05208333 to 0.20833333. Each exit briefly showed two automatic samples before EV4 resumed. CPU samples and film frames share a clock. These timings cannot identify an individual GPU presentation or distinguish the chamber cell from the volume since both select EV2. The prior EV4 control has no renderer trace. Trace it separately before attributing the persistent visual difference to another rendering stage.
+**Both thresholds used fixed EV4 and both chamber visits used fixed EV2.** The galaxy cell lookup alone would have suggested automatic exposure. In the chamber the resolved form was 0003605E and the base settings, lighting input and renderer agreed. The published multiplier changed from 0.05208333 to 0.20833333. Each exit briefly showed two automatic samples before EV4 resumed. CPU samples and film frames share a clock. These timings cannot identify an individual GPU presentation or distinguish the chamber cell from the volume since both select EV2.
 
 Both exits failed visually at 104.83 and 81.26. No blanks in 782 frames. Maximum transfer gap 80.80 ms. All four native transfers completed with no intervention, load or fade. Both models, placements, dock and original links held through 54/54 observations. Orbit held twice, the return restored Wolf, intentional release succeeded and all four temporary directories were removed. **The unchanged height check failed** during The Den descent. Landing error was +0.136 mm at −2751.7 mm. At −2451.9 mm line 194 measured +28.700 mm against a lower bound of +46.473 mm, an error of −17.773 mm. See `renderer/Renderer-exposure.html`, both MP4s and `visibility.json` in the trace run.
+
+### Original EV4 with the same renderer observer
+
+Run `20261231-164453-781` at `07b2802` repeated the traced EV2 run `20261231-161839-732` without `OSFChamberEV2.esm`. This restored 0007CCC9 in the chamber cell and volume. Both DLLs, Flush room and mesh, save, walk script, film dimensions and deck scorer matched. The first EV4 attempt `20261231-163947-552` stopped at outbound recorder shutdown. Its transfer gaps were 249.97 and 287.83 ms. It contributes no measurements to the comparison.
+
+**The brightness jump persisted with fixed EV4 on both sides of each entrance.** All 38,424 trace records decoded. The base settings, lighting input and published views agreed through both scene changes. All 312 outbound and 282 return chamber views held the threshold multiplier of 0.05208333. The EV2 chamber had used 0.20833333 in all 744 views. Maximum EV4 view gaps were 86.30 and 34.61 ms. Both replays passed coverage.
+
+| Entry from | EV2 peak | EV4 peak | EV2 held | EV4 held | EV2 exit | EV4 exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Silent Runner | 66.36 | 67.76 | 66.22 | 67.92 | 104.83 | 105.71 |
+| The Den | 70.33 | 70.87 | 70.41 | 70.53 | 81.26 | 102.21 |
+
+The central crop in the independent 1080p chamber screenshots changed by −0.88 and −0.30 levels from EV2 to EV4. Stops differed by 30.2 and 14.8 mm. Small differences cannot be attributed to the preset alone. In the EV4 ship-side film the ceiling darkened from 167.45 to 53.40 while the left vent brightened from 99.42 to 152.51 during the hold. From The Den the ceiling brightened from 97.80 to 193.13. Changing the fixed preset alone cannot resolve this mismatch. The trace does not identify the cause of the surface differences.
+
+Each exit again had two automatic views. On the ship return the EV4 film captured a single bright frame with mean 227.55 before settling near 189. The EV2 film settled near 190 without capturing that spike. This explains the larger recorded peak, although timing alone cannot distinguish sampling from a rendering change. Both views and all four transfer peaks failed the visual checks. No blanks in 807 frames. Maximum transfer gap 55.92 ms.
+
+All four native transfers completed without intervention, loading or fade. Both models, poses, dock and original links held through 49/49 observations. Orbit held twice, the return corrected Narion to Wolf and intentional undocking cleared the partner and links. All four temporary directories were removed.
+
+**Live result blocked on deck coverage.** The Den landing at Y −2721.5 mm was 10.5 mm along the passage beyond the last surveyed landing at −2732.0 mm. Height remains unverified at the unchanged 10 mm vertical limit. This run cannot confirm or clear the EV2 descent error. See `ev4-comparison/Exposure-comparison.html`, `ev4-comparison/comparison.json`, both MP4s, `renderer-exposure.json` and `visibility.json` in the EV4 run.
 
 ## Reading the evidence
 
