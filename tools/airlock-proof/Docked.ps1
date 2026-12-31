@@ -133,7 +133,11 @@ function Measure-DockedDeck([string]$Phase) {
     } elseif ($WalkDeck) {
         # Start from the flat and the five recorded arrivals. Face into the
         # station as on the native exit. Never activate a fixture door here.
-        if ($ExtendDenCrest) {
+        if ($DenDescent) {
+            # Full world Y from walk-A-arrival in 20261231-141957-491.
+            $Run.deckProfile.arrivalY = 42.037628173828125
+            $points = @($Run.deckProfile.arrivalY) * 16
+        } elseif ($ExtendDenCrest) {
             # Bracket the 42.0376 m landing from 141957-491. Repeat the flat
             # and the last surveyed start at 42.047 m in both sweeps.
             $points = @(42.50,42.047,42.042,42.040,42.038,42.037,42.035,42.032) * 2
@@ -156,7 +160,16 @@ function Measure-DockedDeck([string]$Phase) {
     foreach ($y in $points) {
         $walkPoint = $WalkDeck -and (!$ShipDeck -or $y -lt $origin.y - 1)
         $drop = if ($ShipDeck -and $walkPoint) { [double]$port.z + .1 } else { $z + .20 }
-        Set-ShipPosition $x $y $drop
+        if ($DenDescent) {
+            # Set-ShipPosition rounds to millimetres. Keep the same X, Y, Z
+            # order and drop height, preserving the filmed submillimetre Y.
+            $culture = [Globalization.CultureInfo]::InvariantCulture
+            Send-ShipCommand ('player.setpos x ' + $x.ToString('F3',$culture))
+            Send-ShipCommand ('player.setpos y ' + $y.ToString('R',$culture))
+            Send-ShipCommand ('player.setpos z ' + $drop.ToString('F3',$culture))
+        } else {
+            Set-ShipPosition $x $y $drop
+        }
         $samples = [Collections.Generic.List[object]]::new()
         $null = Wait-Observed "Settled $Phase deck at Y=$y" { Get-GameState } {
             param($s)
@@ -182,6 +195,10 @@ function Measure-DockedDeck([string]$Phase) {
             $samples.Count -ge 3 -and $sample.time - $samples[0].time -ge 500
         } 6
         $at = $samples[-1]
+        if ($DenDescent) {
+            Assert-Test ([Math]::Abs($at.x-$x) -lt .00001 -and [Math]::Abs($at.y-$y) -lt .00001
+            ) "Settled $Phase start matches the filmed landing within 0.01 mm" $at
+        }
         $mm = [Math]::Round(($at.z-$z)*1000,3)
         $point = @{targetY=$y; x=$at.x; y=$at.y; heightMm=$mm; samples=$samples.ToArray()}
         $Run.deckProfile[$Phase] += $point
