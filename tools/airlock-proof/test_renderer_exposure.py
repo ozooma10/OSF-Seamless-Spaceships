@@ -2,7 +2,7 @@
 
 import unittest
 
-from renderer_exposure import HEADER, SAMPLE, decode, interval, view_samples
+from renderer_exposure import HEADER, SAMPLE, decode, interval, validate_fixture, view_samples
 
 
 def sample(tick, stage, *values, thread=1, key=2, mode=1):
@@ -14,6 +14,19 @@ def trace(*rows):
 
 
 class RendererExposureTest(unittest.TestCase):
+    def test_traced_original_and_ev2_only(self):
+        session = {"mode": "isolated"}
+        files = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomExposure.dll"}
+        for override in (set(), {"OSFChamberEV2.esm"}):
+            result = dict(runtime="1.16.244.0", hashes=dict.fromkeys(files | override))
+            validate_fixture(session, result)
+            for extra in ("OSFChamberLights.esm", "OSFChamberCubemap.esm"):
+                with self.assertRaises(ValueError):
+                    validate_fixture(session, {**result, "hashes": {**result["hashes"], extra: None}})
+            del result["hashes"]["RoomExposure.dll"]
+            with self.assertRaises(ValueError):
+                validate_fixture(session, result)
+
     def test_clock_and_ownership(self):
         raw = trace(sample(100, 2, 4))
         self.assertEqual(decode(raw, 5)[0][0], 100)

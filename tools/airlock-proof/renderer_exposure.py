@@ -82,12 +82,17 @@ def spans(samples, peak):
                    lastMs=round((stamps[-1] - peak) / 10000, 2), samples=len(stamps), **state)
 
 
+def validate_fixture(session, result):
+    # EV4 is the original Flush master. EV2 adds just the chamber override.
+    required = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomExposure.dll"}
+    if (session["mode"] != "isolated" or result["runtime"] != "1.16.244.0"
+            or result["hashes"].keys() - {"OSFChamberEV2.esm"} != required):
+        raise ValueError("expected the private EV4 or EV2 film with RoomExposure")
+
+
 def inspect(folder):
     session = read_json(folder / "session.json")
-    result = read_json(folder / "result.json")
-    if (session["mode"] != "isolated" or result["runtime"] != "1.16.244.0"
-            or not {"OSFChamberEV2.esm", "RoomExposure.dll"} <= result["hashes"].keys()):
-        raise ValueError("expected the private EV2 film with RoomExposure")
+    validate_fixture(session, read_json(folder / "result.json"))
     rows = decode((folder / "exposure.bin").read_bytes(), session["pid"])
     views = list(view_samples(rows))
     film = inspect_run(folder)

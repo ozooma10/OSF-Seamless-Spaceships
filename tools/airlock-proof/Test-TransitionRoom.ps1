@@ -36,7 +36,9 @@ if ($lighting.Count -gt 1) {
 if ($lighting.Count -and !$flushFilm) {
     throw 'Chamber lighting controls require the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
 }
-if ($TraceExposure -and !$ChamberEV2) { throw '-TraceExposure requires the private -ChamberEV2 film.' }
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap)) {
+    throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
+}
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
 }
@@ -170,6 +172,11 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
+    if (($override -or $TraceExposure) -and (
+        $Run.hashes[$plugin] -ne '397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746' -or
+        $Run.hashes['Floor.nif'] -ne 'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7')) {
+        throw '[blocked] Unexpected lighting comparison master or floor.'
+    }
     if ($override) {
         $expected = if ($ChamberEV2) {
             'E468395D02F7C4DCA81C0F596B8EC8A4C8CBD3EFB7D6422BCBC5D7FCD5A69106'
@@ -178,9 +185,7 @@ function Initialize-RoomProfile {
         } else {
             'A63E8EFFD9020AC762881594CDD0CD0FDFDEFBA770DA9FAA8E757D9772FB29DC'
         }
-        if ($Run.hashes[$override] -ne $expected -or
-            $Run.hashes[$plugin] -ne '397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746' -or
-            $Run.hashes['Floor.nif'] -ne 'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7') {
+        if ($Run.hashes[$override] -ne $expected) {
             throw '[blocked] Unexpected lighting comparison payload.'
         }
         Copy-Item "$payload\$override" $Run.path
