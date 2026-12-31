@@ -29,17 +29,17 @@ class ShipEdgeTest(unittest.TestCase):
 
     def test_unverified_mesh_is_rejected(self):
         with self.assertRaises(ValueError):
-            ship_edge.inset_collision(bytes(6897))
+            ship_edge.shift_edge(bytes(6897), .2)
 
     @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
     def test_only_the_near_collision_face_moves(self):
         data = Path(os.environ["STARFIELD_DATA"])
         stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
-        inset = ship_edge.inset_collision(stock)
-        self.assertEqual(len(stock), len(inset))
-        changed = [i for i in range(0, len(stock), 4) if stock[i:i+4] != inset[i:i+4]]
-        self.assertEqual(changed, [1068, 1092, 1132, 1144, 1180, 1192, 1260])
-        for model, near in ((stock, 0), (inset, .2)):
+        for near in (0, *ship_edge.EDGES.values()):
+            model = ship_edge.shift_edge(stock, near)
+            self.assertEqual(len(stock), len(model))
+            changed = [i for i in range(0, len(stock), 4) if stock[i:i+4] != model[i:i+4]]
+            self.assertEqual(changed, [1068, 1092, 1132, 1144, 1180, 1192, 1260] if near else [])
             radius, = struct.unpack_from("<f", model, 960)
             half_y, = struct.unpack_from("<f", model, 1068)
             center_y, = struct.unpack_from("<f", model, 1092)

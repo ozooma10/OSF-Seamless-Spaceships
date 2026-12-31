@@ -14,7 +14,7 @@ param(
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
-    [switch]$ShipEdge,
+    [ValidateSet('Inset','Extended')][string]$ShipEdge,
     [switch]$ExtendDen
 )
 Set-StrictMode -Version Latest
@@ -93,7 +93,7 @@ function Initialize-RoomProfile {
     $null = New-Item -ItemType Directory -Path $plugins,$loader
     Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
-    $room = if ($ShipEdge) { "$bin\ship-edge" } else { $bin }
+    $room = if ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
     $files = @{
         $plugin = "$room\$plugin"
         'SFSE\Plugins\RoomObserver.dll' = "$bin\RoomObserver.dll"
@@ -103,7 +103,7 @@ function Initialize-RoomProfile {
         $files[$mesh] = "$room\$mesh"
         $null = New-Item -ItemType Directory -Path "$payload\Meshes\OSFShipEdge"
         Copy-Item "$PSScriptRoot\ship_edge.py" $Run.path
-        $Run.shipEdgeInsetMm = 200
+        $Run.shipEdgeInsetMm = if ($ShipEdge -eq 'Inset') { 200 } else { -250 }
     }
     $Run.hashes = @{}
     foreach ($file in $files.GetEnumerator()) {
