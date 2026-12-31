@@ -133,7 +133,11 @@ function Measure-DockedDeck([string]$Phase) {
     } elseif ($WalkDeck) {
         # Start from the flat and the five recorded arrivals. Face into the
         # station as on the native exit. Never activate a fixture door here.
-        if ($ExtendDen) {
+        if ($ExtendDenCrest) {
+            # Bracket the 42.0376 m landing from 141957-491. Repeat the flat
+            # and the last surveyed start at 42.047 m in both sweeps.
+            $points = @(42.50,42.047,42.042,42.040,42.038,42.037,42.035,42.032) * 2
+        } elseif ($ExtendDen) {
             # Bracket the 42.2268 m landing from 231117-418. Repeat the flat
             # and two previous starts to compare against the earlier survey.
             $points = @(42.50,42.240,42.227,42.222,42.215,42.200,42.183,42.156) * 2
@@ -280,8 +284,8 @@ function Invoke-DockedRoom {
         })
         $matched = @($profile.pairs | Where-Object { $null -ne $_.deltaMm }).Count
         Assert-Test ($matched -eq $profile.stock.Count) "Matched $matched of $($profile.stock.Count) settled positions within 2 mm" $profile.pairs
-        if ($ExtendDen) {
-            $profile.arrivalY = 42.2268
+        if ($ExtendDen -or $ExtendDenCrest) {
+            $profile.arrivalY = if ($ExtendDenCrest) { 42.0376 } else { 42.2268 }
             foreach ($phase in 'stock','mounted') {
                 $nearby = @($profile[$phase] | Where-Object { [Math]::Abs($_.y-$profile.arrivalY) -lt .020 })
                 $bounds = $nearby | Measure-Object -Property y -Minimum -Maximum

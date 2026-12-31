@@ -15,7 +15,8 @@ param(
     [switch]$WalkDeck,
     [switch]$ShipDeck,
     [ValidateSet('Inset','Extended','BothInset','Matched','Flush')][string]$ShipEdge,
-    [switch]$ExtendDen
+    [switch]$ExtendDen,
+    [switch]$ExtendDenCrest
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,10 @@ $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
 }
-if ($ExtendDen -and (!$WalkDeck -or $ShipDeck)) { throw '-ExtendDen requires the separate Den survey with -DeckProfile -WalkDeck.' }
+if ($ExtendDen -and $ExtendDenCrest) { throw 'Choose only one Den arrival extension.' }
+if (($ExtendDen -or $ExtendDenCrest) -and (!$WalkDeck -or $ShipDeck)) {
+    throw 'Den arrival extensions require the separate station survey with -DeckProfile -WalkDeck.'
+}
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
 }
