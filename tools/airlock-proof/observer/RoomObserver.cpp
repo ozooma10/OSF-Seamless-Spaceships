@@ -492,18 +492,19 @@ namespace
 
     Walk g_walk;
 
-    // The optional deck survey uses the original boarding doors on both
-    // passes. Its short station walks stop well before the transition door.
+    // The private deck survey never requests a cell change. The ship walk
+    // ends just past the sill, the station walk before the fixture door.
     void SampleDeckWalk(const State& state, const RE::PlayerCharacter& player, ULONGLONG now)
     {
-        const auto& station = Dock::g_ends[1];
-        const bool ready = station.cell && state.cell == station.cell && !state.loading && !state.fader &&
+        const bool ship = state.cell == Dock::g_ends[0].cell;
+        const auto& end = Dock::g_ends[ship ? 0 : 1];
+        const bool ready = end.cell && state.cell == end.cell && !state.loading && !state.fader &&
                            player.parentCell->IsAttached();
         static std::size_t count{};
         if (!ready && !count) {
             return;
         }
-        // Only the survey creates this event, before the first station visit.
+        // Only the survey creates this event, before discovering the dock.
         static const std::unique_ptr<void, decltype(&::CloseHandle)> trigger{ [] {
             wchar_t name[64]{};
             swprintf_s(name, L"Local\\OSFDeckWalk-%lu", ::GetCurrentProcessId());
@@ -520,22 +521,29 @@ namespace
         };
         static std::array<Point, 128> points{};
         static unsigned int sequence{};
+        static RE::TESFormID startCell{};
         const auto pos = player.GetPosition();
-        const auto local = station.ToLocal(pos);
-        const bool onPath = ready && std::abs(local.x) < .05f && local.y > -3.6f && std::abs(local.z) < .15f;
+        const auto local = end.ToLocal(pos);
+        const bool mounted = Dock::g_mounted.load();
+        const bool onPath = ready && std::abs(local.x) < .05f && std::abs(local.z) < .15f &&
+                            (ship ? local.y > -1.85f && local.y < .75f &&
+                                        (!mounted || state.doors[0].state == DoorOpenState::kOpen) :
+                                    local.y > -3.6f);
         if (!count) {
-            if (!onPath || local.y > -2.6f || !Dock::PortsMatch()) {
-                REX::WARN("[Dock] Rejected deck walk outside the station approach");
+            if (!onPath || local.y > (ship ? -1.55f : -2.6f) || !Dock::PortsMatch()) {
+                REX::WARN("[Dock] Rejected deck walk outside the docked approach");
                 return;
             }
+            startCell = state.cell;
             points[count++] = { now, pos };
             Engine::SetPlayerAutoMove(true);
             return;
         }
 
         points[count++] = { now, pos };
-        const bool reached = onPath && local.y >= -1.95f;
-        if (!reached && onPath && now - points.front().time < 2500 && count < points.size()) {
+        const bool valid = onPath && state.cell == startCell;
+        const bool reached = valid && local.y >= (ship ? .4f : -1.95f);
+        if (!reached && valid && now - points.front().time < 2500 && count < points.size()) {
             return;
         }
         Engine::SetPlayerAutoMove(false);
@@ -547,7 +555,7 @@ namespace
                 time - points.front().time, at.x, at.y, at.z);
         }
         REX::INFO("[Dock] deckWalk={} mounted={} reached={} cell={:08X} samples={} path={}",
-            ++sequence, Dock::g_mounted.load(), reached, state.cell, length, path);
+            ++sequence, mounted, reached, state.cell, length, path);
     }
 
     // Track one visit at a time, including sub-centimetre motion between emitted rows.

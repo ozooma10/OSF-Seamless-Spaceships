@@ -12,12 +12,14 @@ param(
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
     [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye',
     [switch]$DeckProfile,
-    [switch]$WalkDeck
+    [switch]$WalkDeck,
+    [switch]$ShipDeck
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
+if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
 }
@@ -343,7 +345,7 @@ $message = 'Setup incomplete'
 try {
     $lock = [IO.File]::Open("$HarnessRoot\state\runner.lock",'OpenOrCreate','ReadWrite','None')
     if (@(Get-GameProcess).Count -or (Get-Process sfse_loader,ModOrganizer -ErrorAction Ignore)) { throw 'Game or MO2 already open.' }
-    $dir = Start-RunArtifacts $(if ($DeckProfile) { 'DenDeckProfile' } elseif ($Docked) { 'DockedTransitionRoom' } else { 'NativeTransitionRoom' })
+    $dir = Start-RunArtifacts $(if ($ShipDeck) { 'ShipDeckProfile' } elseif ($DeckProfile) { 'DenDeckProfile' } elseif ($Docked) { 'DockedTransitionRoom' } else { 'NativeTransitionRoom' })
     Write-Host "Artifacts $dir"
     $Run.stages = @{}
     $Run.floor = @{}
@@ -391,7 +393,9 @@ try {
         Test-RoomFloor (Measure-RoomFloor)
     }
     $outcome = 'passed'
-    $message = if ($WalkDeck) {
+    $message = if ($ShipDeck) {
+        'Paired first-person walks and settled ship readings complete. No chamber transfers were requested.'
+    } elseif ($WalkDeck) {
         'Paired walks over the station entrance complete. No chamber transfers were requested.'
     } elseif ($DeckProfile) {
         'Paired station height survey complete. This measures stationary collision only. The native walk was not scored.'

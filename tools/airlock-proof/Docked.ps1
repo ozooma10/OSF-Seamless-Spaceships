@@ -67,7 +67,7 @@ function Test-DockState([string]$Side, [long]$After = 0) {
     }
 }
 
-function Mount-Dock {
+function Set-DockApproach {
     $port = $Run.berth.ship
     $angle = [double]$port.yaw + [Math]::PI / 2
     Send-ShipCommand 'cgf "Game.ForceThirdPerson"'
@@ -80,7 +80,18 @@ function Mount-Dock {
     Start-Sleep -Seconds 2
     Send-ShipCommand "player.setangle z $($angle * 180 / [Math]::PI)"
     Start-Sleep -Milliseconds 500
+}
+
+function Mount-Dock {
+    $port = $Run.berth.ship
+    Set-DockApproach
     Save-RoomState 'stock-ship'
+    if ($ShipDeck) {
+        $p = $Run.stages.'stock-ship'.game.position
+        $origin = $Run.deckProfile.origin
+        Assert-Test ([Math]::Abs($p.z-$origin.z) -lt .001 -and [Math]::Abs($p.y-$origin.y+1.7) -lt .002 -and
+            [Math]::Abs($p.x-$origin.x) -lt .002) 'Returned to the stock deck datum before mounting' $p
+    }
     $null = $walkEvent.Set()
     $null = Wait-Observed 'Mounted in the live ship' { Read-DockLine "mounted=$($port.port)" } { param($r) !!$r } 10
     $Run.kits = @{A=Read-DockLine "mounted=$($port.port)"; B=Read-DockLine "mounted=$($Run.berth.station.port)"}
@@ -90,18 +101,36 @@ function Mount-Dock {
     Start-Sleep -Seconds 2
 }
 
-function Measure-DenDeck([string]$Phase) {
-    $port = $Run.berth.station
-    # Both passes use harness world coordinates. The observer switches to
-    # passage-local coordinates after mounting. The Den faces down world Y.
-    if ([Math]::Abs([double]$port.yaw - 1.5*[Math]::PI) -gt .001 -or
-        [Math]::Abs([double]$port.y - 43.9) -gt .001 -or [Math]::Abs([double]$port.x - 46) -gt .001) {
-        throw '[blocked] Unexpected Den entrance for the recorded cross section.'
+function Measure-DockedDeck([string]$Phase) {
+    $side = if ($ShipDeck) { 'A' } else { 'B' }
+    $port = if ($ShipDeck) { $Run.berth.ship } else { $Run.berth.station }
+    # Use world coordinates throughout. Both measured ports face 270 degrees.
+    if ([Math]::Abs([double]$port.yaw - 1.5*[Math]::PI) -gt .001) {
+        throw '[blocked] Unexpected orientation for the recorded cross section.'
     }
     $cell = [Convert]::ToUInt32($port.port,16)
     $x = [double]$port.x
     $z = [double]$port.z
-    if ($WalkDeck) {
+    if ($ShipDeck) {
+        $origin = $Run.deckProfile.origin
+        $z = $origin.z
+        if ($Phase -eq 'mounted') {
+            $kit = $Run.kits.A
+            Assert-Test ([Math]::Abs([double]$kit.z-$z) -lt .001 -and [Math]::Abs([double]$kit.y-$origin.y) -lt .001 -and
+                [Math]::Abs([double]$kit.x-$x) -lt .001 -and [Math]::Abs([double]$kit.yaw) -lt .001
+            ) 'Mounted deck matches the stock measurement frame' $kit
+            # Open once from outside. Never close the door or request travel.
+            Wait-RoomDoor 'A' 3
+            Send-ShipCommand "$($ids.A).activate player"
+            Wait-RoomDoor 'A' 1
+        }
+        Save-RoomState "deck-$Phase"
+        $points = foreach ($offset in -1.7,-1.7,-1.7,-1.7,-1.7,-.25,-.10,0,.10,.15,.1765,.20,.25,.3654,.50,.1765) {
+            $origin.y + $offset
+        }
+    } elseif ([Math]::Abs([double]$port.y - 43.9) -gt .001 -or [Math]::Abs($x - 46) -gt .001) {
+        throw '[blocked] Unexpected Den entrance for the recorded cross section.'
+    } elseif ($WalkDeck) {
         # Start from the flat and the five recorded arrivals. Face into the
         # station as on the native exit. Never activate a fixture door here.
         $points = 42.50,42.183,42.156,42.131,42.063,42.047,42.50,42.183,42.156,42.047
@@ -115,7 +144,9 @@ function Measure-DenDeck([string]$Phase) {
                   42.00,41.96,41.917,41.85,41.75,41.66,41.54,41.50,41.40,42.042,42.156,42.50
     }
     foreach ($y in $points) {
-        Set-ShipPosition $x $y ($z + .20)
+        $walkPoint = $WalkDeck -and (!$ShipDeck -or $y -lt $origin.y - 1)
+        $drop = if ($ShipDeck -and $walkPoint) { [double]$port.z + .1 } else { $z + .20 }
+        Set-ShipPosition $x $y $drop
         $samples = [Collections.Generic.List[object]]::new()
         $null = Wait-Observed "Settled $Phase deck at Y=$y" { Get-GameState } {
             param($s)
@@ -145,23 +176,29 @@ function Measure-DenDeck([string]$Phase) {
         $point = @{targetY=$y; x=$at.x; y=$at.y; heightMm=$mm; samples=$samples.ToArray()}
         $Run.deckProfile[$Phase] += $point
         Write-Host "$Phase target=$y Y=$([Math]::Round($at.y,5)) height=$mm mm"
-        if ($WalkDeck) {
-            $sequence = $Run.deckProfile.stock.Count + $Run.deckProfile.mounted.Count
+        if ($ShipDeck -and $Phase -eq 'mounted') {
+            Assert-Test ((Read-Room).A.open -eq 1) 'Ship test door remained open' $at
+        }
+        if ($walkPoint) {
+            $Run.deckProfile.walks++
+            $sequence = $Run.deckProfile.walks
             $null = $deckEvent.Set()
-            $point.walk = Wait-Observed "Station walk $sequence" { Read-DockLine "deckWalk=$sequence " } {
+            $point.walk = Wait-Observed "Deck walk $sequence" { Read-DockLine "deckWalk=$sequence " } {
                 param($r) [bool]$r
             } 6
             $walk = $point.walk
             Assert-Test ($walk.reached -eq 'true' -and $walk.cell -eq $port.port -and
                 $walk.mounted -eq ($Phase -eq 'mounted').ToString() -and [int]$walk.samples -ge 3
-            ) "Completed $Phase station walk $sequence" $walk
+            ) "Completed $Phase deck walk $sequence" $walk
             $null = Wait-Observed "Clear of the rise in $Phase" { Get-GameState } {
-                param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell -and $s.position.y -lt 41.35
+                param($s)
+                $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell -and
+                    (($ShipDeck -and $s.position.y -gt $origin.y + .30) -or (!$ShipDeck -and $s.position.y -lt 41.35))
             } 4
             Start-Sleep -Milliseconds 500
         }
     }
-    Test-DockState 'B' -After (Read-DockLine 'home=').tick
+    Test-DockState $side -After (Read-DockLine 'home=').tick
 }
 
 function Measure-StockDock([switch]$Mounted) {
@@ -188,8 +225,8 @@ function Measure-StockDock([switch]$Mounted) {
         Write-Host "Control $side $($row.parent) $($row.stationParent)"
         Start-Sleep -Seconds 2
         Save-RoomState $(if ($Mounted) { "mounted-$side" } else { "control-$side" })
-        if ($DeckProfile -and $side -eq 'B') {
-            Measure-DenDeck $(if ($Mounted) { 'mounted' } else { 'stock' })
+        if ($DeckProfile -and !$ShipDeck -and $side -eq 'B') {
+            Measure-DockedDeck $(if ($Mounted) { 'mounted' } else { 'stock' })
         }
     }
 }
@@ -201,14 +238,25 @@ function Invoke-DockedRoom {
     $ids = @{A=$prefix+'000810';B=$prefix+'000811';RA=$prefix+'000812';RB=$prefix+'000813'}
     $script:cells = @{A=$Run.berth.ship.port; B=$Run.berth.station.port; Room=$prefix+'000802'}
     $Run.dockStates = @()
-    if ($DeckProfile) { $Run.deckProfile = @{stock=@(); mounted=@()} }
+    if ($DeckProfile) { $Run.deckProfile = @{stock=@(); mounted=@(); walks=0} }
     Measure-StockDock
     if ($Survey) { return }
     Test-DockState 'A'
+    if ($ShipDeck) {
+        Set-DockApproach
+        $port = $Run.berth.ship
+        $state = Get-GameState
+        if (!$state.loaded -or $state.snapshotStale -or $state.cellFormId -ne [Convert]::ToUInt32($port.port,16) -or
+            [Math]::Abs([double]$port.x+4) -gt .001 -or [Math]::Abs([double]$port.y-28.8253) -gt .001) {
+            throw '[blocked] Unexpected Silent Runner approach for the recorded rise.'
+        }
+        $Run.deckProfile.origin = @{x=[double]$port.x; y=[double]$port.y-4.6; z=$state.position.z}
+        Measure-DockedDeck 'stock'
+    }
     Mount-Dock
     if ($DeckProfile) {
-        # Repeat the original boarding route. Keep the drops out of the native walk.
-        Measure-StockDock -Mounted
+        if ($ShipDeck) { Measure-DockedDeck 'mounted' } else { Measure-StockDock -Mounted }
+        Assert-Test (!(Select-String -LiteralPath $observerLog -SimpleMatch '[Room] PositionPlayer ' -Quiet)) 'Survey stayed outside native travel'
         $profile = $Run.deckProfile
         $profile.pairs = @(for ($i=0; $i -lt $profile.stock.Count; $i++) {
             $a = $profile.stock[$i]
