@@ -204,6 +204,37 @@ Offline replay of `20261231-141957-491-DockedTransitionRoom` now passes height a
 
 The original live result remains `blocked`. The full replay still fails the visual checks. Both clips reproduced the previous results across 812 frames, including the brightness changes at all four transfers. Docking, both links and both models held through 54 observations and the deliberate undock succeeded. See `descent-replay/filmed-replay.json`, `filmed-visibility.json` and `replay-inputs.json` under the descent survey folder. The original capture and earlier replays are intact.
 
+## Isolating chamber entrance lighting
+
+Keep the original chamber lights as the control. The private `-MatchChamberLights` experiment is limited to a filmed Silent Runner and Den round trip with `-ShipEdge Flush`. Build the [corrected floors and filmed observer](#filming-the-corrected-floors-at-the-original-edges) first. The extra ESM overrides only the three chamber light bases (local 0008B4–0008B6) from 002997EA (5k) to the endpoint light 000027BB (1k). The chamber CELL contents and all three light poses are identical. The three authored post-effect volumes use the same settings and image space 0007CCC9. This does not establish which settings the renderer actually applied.
+
+For a requested repeat, pin the original files plus the override. The runner enables it only in the temporary test profile.
+
+```powershell
+python -B tools/airlock-proof/chamber_lights.py
+$variant = 'build\airlock-proof\ship-edge\Flush'
+$files = 'OSFDockedRoom.esm','Meshes\OSFShipEdge\Floor.nif','OSFChamberLights.esm','RoomObserver.dll','RoomObserver.cpp','Dock.h','Orbit.h'
+$payload = foreach ($name in $files) { Join-Path $variant $name }
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -ScriptArgs '-Docked','-Film','-DockTarget','TheDen','-ShipEdge','Flush','-MatchChamberLights' -Payload $payload -Purpose 'Compare the three chamber lights with the original Den film' -TimeoutMinutes 8 -Wait
+```
+
+Run the normal film scorer and use `python -B tools/airlock-proof/entry_exposure.py <run folder>` for read-only JSON diagnostics. It uses the same central crop, sample spacing and peak frame as the scorer. Compare the preceding frame to both the changed frame and the median image 500–1000 ms later. `meanChange` is signed. `absoluteChange` averages absolute pixel differences. `toneErrorBound` is a lower bound on that error after any single order-preserving grayscale correction of the chamber at fixed pixels. Reflections, view shifts and different visible surfaces can also contribute. Exit 2 flags missing evidence or entrance gaps of 100 ms or more. Exit 0 means measurements are available, independent of the visual verdict.
+
+Run `20261231-153708-101` at `d42b639` compared with `20261231-141957-491`. The master, corrected floor, observer, height scorer from the last replay, save and capture sizes matched. Stops differed by 26 mm outbound and 21 mm on return. Values below are grayscale levels out of 255. The visual limit remains below 10.
+
+| Origin | Lights | Signed mean | Recorded peak | Held difference | Threshold vs room screenshots |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Silent Runner | Original | +28.20 | 72.12 | 71.91 | 56.56 |
+| Silent Runner | Matched | −53.46 | 58.81 | 59.36 | 84.25 |
+| The Den | Original | +65.84 | 71.59 | 70.97 | 67.89 |
+| The Den | Matched | −20.07 | 49.87 | 50.10 | 51.25 |
+
+**The lights contribute to the jump. Matching them reverses its sign and leaves both entries outside the limit.** A 215.15 ms gap spans the matched ship entry, so its peak comparison is incomplete. Both Den entries have coverage. With matched lights the far door darkened by 56.08 levels on return while both vents brightened by about 20. A single global grayscale correction would still leave at least 37.05 levels of error there. Keep the remaining ceiling, reflection and door differences separate from a brief exposure adjustment. Neither exit passed. No blanks were detected in 844 frames.
+
+All four native transfers completed. Docking and both links held for 53/53 observations, both models remained loaded, orbit was retained twice, the return restored Wolf and requested undocking succeeded. **The unchanged height check failed** on line 208. The landing was at −2763.6 mm outside the single new descent start. Landing error was +0.589 mm, then a sample at −2338.7 mm fell 13.756 mm below the original range. Keep this separate from the lighting result. The run removed all four temporary directories.
+
+See `entry-lighting/Lighting-comparison.html`, `Lighting-comparison.md` and `fixture.json` in the matched run, plus `outbound.mp4`, `return.mp4` and `visibility.json`. The Eye recordings at `20261230-203730-782` and `20261230-205950-719` also show persistent regional changes with no measured local position shift. They provide context only.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
