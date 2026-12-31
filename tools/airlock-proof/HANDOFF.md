@@ -122,6 +122,21 @@ Use the same ship recipe with `$edge = 'BothInset'` for the build and `'-ShipEdg
 
 Run `20261231-052713-123-ShipDeckProfile` at `754b212` isolated the remaining support at the original threshold to the chamber floor `0008B0`. The threshold returned to stock height. The walking rise moved further inside and still reached +13.057 mm. Keep the ordinary geometry and strict 10 mm check unchanged. See `Deck-comparison.md`, `Deck-comparison.html` and `support-comparison.json` in the run folder. The engine evidence and limits are in OSF RE module `world.seamless_transitions_core` at `a73a02c`.
 
+### Matching the two inset floors to the Silent Runner deck
+
+Use the same private ship survey with `$edge = 'Matched'` and `'-ShipEdge','Matched'`. Run `20261231-132944-321-ShipDeckProfile` at `19d7cf2` used the same ESM, observer, save and two +200 mm insets as `BothInset`. The ship and chamber floors use the same model. Lowering the collision top by 5.2743 mm put both surfaces at local Z −5.2726 mm, the height measured in all eleven previous stock drops relative to the approach. The bottom, convex radius and visible mesh stayed fixed.
+
+| Silent Runner measurement | BothInset | Matched |
+|---|---:|---:|
+| Mounted walks with a rise | 5/5 | 0/5 |
+| Highest mounted sample above approach | 13.057 mm | 0.000 mm |
+| Walks reaching the 10 mm limit | 1/5 | 0/5 |
+| Largest settled difference from stock, rounded readings | 5.275 mm | 0.001 mm |
+
+All 185 mounted walk samples stayed level, with at most 16 ms between samples. All 16 stock and mounted positions matched in XY. The eleven settled drops differed by at most 0.00024 mm before rounding. Docking, both links, orbit and both exterior models held for 123/123 observations between ship checkpoints. The open door stayed open. See `Deck-comparison.md`, `Deck-comparison.html` and `height-comparison.json` in the new run folder.
+
+This calibration applies to the inset Silent Runner survey. Keep the ordinary geometry and 10 mm limit unchanged. The original edge position, chamber travel, intentional undocking and The Den descent remain untested with this height.
+
 ### Extended Den arrival survey
 
 Run separately with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-ExtendDen'` and `-TimeoutMinutes 10` on the queue. Run `20261231-035614-130-DenDeckProfile` at `c560fec` used the same observer and ESM as the ship survey. Each pass used the stock boarding doors and two sweeps of eight starts. All 16 pairs matched within 0.859 mm horizontally and 0.216 mm vertically. All 59 stock and 60 mounted station observations retained docking, links and both models.
