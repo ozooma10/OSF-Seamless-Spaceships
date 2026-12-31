@@ -181,6 +181,21 @@ Only the settled stock starts extend the arrival profile, from −2747.0 to −2
 
 The previous arrival range and all walking ranges were unchanged at 0.1 mm increments. Both saved clips reproduced the original visual and docking results. See `Deck-comparison.md`, `Deck-comparison.html`, `filmed-replay.json` and `filmed-visibility.json` in the new survey folder. The original film folder retains the initial unverified result.
 
+### Walking down The Den from the filmed landing
+
+Use the same Den survey payload with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-DenDescent'` and `-TimeoutMinutes 10`. Choose this instead of either range extension. Run `20261231-150137-084-DenDeckProfile` at `d96c322` repeated 16 first-person walks stock and then 16 mounted. All 32 settled starts matched the full world XYZ of `walk-A-arrival` in `20261231-141957-491` (46, 42.037628173828125, 2.058941602706909 m). Both passes used the original boarding doors and stopped short of the chamber. Docking, both links and both models held for 59/59 stock and 57/57 mounted station observations.
+
+Every stock walk already had a measured sample outside the old 10 mm limit. Both flagged heights in the filmed run's observer log fall inside both new ranges. These are local millimetres with the new walks interpolated at the recorded film positions.
+
+| Log line | Y | Filmed height | Old lower bound | Stock range | Mounted range |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 193 | −2447.6 | 29.30 | 46.14 | 26.357–36.694 | 24.345–31.194 |
+| 194 | −2386.1 | 10.00 | 26.91 | 4.259–16.233 | 9.864–17.358 |
+
+The −16.91 mm error came from comparing the flat deck at +10 mm with a lower bound interpolated across 143.4 mm of travel in stock walk 6 of `20261230-223950-370`. New stock walks 2 and 11 reached +10 mm earlier than the film. Walk 5 recorded it just 0.5 mm farther along. Across the 13 filmed motion samples the largest distance outside the new stock range was 0.054 mm. Across raw mounted samples on the strip it was 5.921 mm. The original walking range misses normal stock variation here. The unchanged scorer still reports `height-error`.
+
+Check the raw paths too. Stock walk 7 and mounted walk 25 dipped 14.821 and 18.668 mm below the flat deck respectively between film positions. Both recovered on the next sample. Sampling intervals differed and the observer measures player position. Contact identity and the cause of those brief dips remain open. See `Deck-comparison.html`, `Deck-comparison.md` and `matched-deck.json` in the survey folder. Run `python -B descent-analysis.py` there to reproduce the comparison from the archived runs.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
