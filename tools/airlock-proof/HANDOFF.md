@@ -141,7 +141,7 @@ Use the same ship survey with `$edge = 'Flush'` and `'-ShipEdge','Flush'`. Run `
 
 All five mounted walks stayed level again, with 180 samples versus 185 previously and a maximum interval of 16 ms in both runs. The 16 positions matched exactly in XY. Across eleven drops the largest raw difference from stock remained 0.000238 mm (0.001 mm after rounding the individual heights). The first such reading moved from Y +249.7 mm to +99.7 mm. Docking, links, orbit and both models held for 104/104 observations, compared with 123/123 previously. See `Deck-comparison.md`, `Deck-comparison.html` and `edge-comparison.json` in the new run folder.
 
-The insets were unnecessary for these Silent Runner approaches. Keep the calibration private. Chamber travel, intentional undocking, The Den descent and other ships remain untested with this height.
+The insets were unnecessary for these Silent Runner approaches. Keep the calibration private.
 
 ### Extended Den arrival survey
 
@@ -150,6 +150,28 @@ Run separately with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile'
 Ten stock starts added nine distinct local Y positions at 0.1 mm precision. The new range extends 54.8 mm toward the chamber. Use these stock approaches only before −2887.1 mm. From that point onward the original starts and movement limits are unchanged. The film landed between −2929.7 mm (+29.104 mm) and −2924.8 mm (+32.070 mm). Replaying `20261230-231117-418` now gives +30.859 mm expected, +29.3 mm measured and −1.559 mm error at transfer and while stationary. All four transfers are covered. The largest Den error was +4.332 mm. The +13.4 mm ship failure remains.
 
 The survey pass establishes coverage. In separate offline checks with the recorded station paths in simulated trips, all 14 stock paths starting on the cover fit. All mounted heights in the new approach strip were within 1.922 mm of stock. Over the full walk, six mounted paths fit and seven reversed by more than 2 mm, leaving them unverified. Mounted path 5 dipped to −11.363 mm at local Y −2299.41 mm, then recovered to +10 mm on the next sample. At observer precision it missed the original descent range by −16.949 mm. Investigate the descent and reversals separately before drawing conclusions about their cause. Keep the strict 10 mm limit. See `Deck-comparison.md`, `Deck-comparison.html`, `matched-deck.json`, `walk-replays.json` and `filmed-replay.json` in the extended survey folder.
+
+### Filming the corrected floors at the original edges
+
+Use only the isolated Silent Runner and The Den route. Build `Flush` as above. For this film the runner reads the observer DLL and its three matching source files from the variant folder. This keeps the filmed observer independent of the newer survey build. The comparison below used the saved observer from `20261230-231117-418` (SHA-256 `3B2E5233C0F82A24055A2FF220D028D7A5CC5B0E1B850BB372C73512347F2D08`). Use the matching build and sources from `b70b801` if recreating that control elsewhere. Keep payloads and captures local.
+
+```powershell
+$control = 'artifacts\game-tests\20261230-231117-418-DockedTransitionRoom'
+$variant = 'build\airlock-proof\ship-edge\Flush'
+$observer = 'RoomObserver.dll','RoomObserver.cpp','Dock.h','Orbit.h'
+foreach ($name in $observer) { Copy-Item -LiteralPath "$control\$name" -Destination $variant }
+$files = 'OSFDockedRoom.esm','Meshes\OSFShipEdge\Floor.nif' + $observer
+$payload = foreach ($name in $files) { Join-Path $variant $name }
+& '..\OSF Test Harness\Submit-GameRun.ps1' -Script 'OSF Seamless Spaceships\tools\airlock-proof\Test-TransitionRoom.ps1' -ScriptArgs '-Docked','-Film','-DockTarget','TheDen','-ShipEdge','Flush' -Payload $payload -Purpose 'Film the corrected Silent Runner floors at The Den' -TimeoutMinutes 8 -Wait
+```
+
+Score the new folder with `score_transition_room.py` as in the docked runbook. For this ESM the Den profile requires the exact `Flush` mesh hash. The inset mesh uses the same ESM and is ineligible. The ship and chamber retain the strict 10 mm limit. Compare the previous film using its [extended Den replay](#extended-den-arrival-survey) and retain its original result.
+
+Run `20261231-141957-491-DockedTransitionRoom` at `3e7106f` completed both films. The approach maximum fell from +13.4 mm to 0.0 mm. Both chamber visits and the ship return stayed at −5.3 mm. Four native transfers completed, both entries resolved Wolf and retained orbit, and the return corrected Narion to Wolf. All 54 observations retained docking, both links and both models until intentional undocking, compared with 104/104 previously.
+
+The deck check stopped as **unverified**. The closure and landing both shifted +189.2 mm along the walk. The Den landing at local Y −2737.6 mm and Z +58.9 mm was 9.4 mm beyond the upper end of the surveyed starts. A separate comparison of moving samples at Y −2447.6 and −2386.1 mm found heights 16.840 and 16.910 mm below the stock range (log lines 193–194). No extrapolation was applied. Bracketing the landing and investigating the descent are separate experiments.
+
+No blanks were detected in 812 frames. The largest transfer gap fell from 166.63 to 88.73 ms. All four exposure checks still failed. The source window changed from 5120×2880 to 1920×1080, with both films recorded at 640×360. Attempt `20261231-141416-344` stopped on an outbound recorder exit crash and is excluded. See `Compare-films.html`, `Den-deck-comparison.md`, `comparison.json`, `outbound.mp4` and `return.mp4` in the completed run folder.
 
 ## Reading the evidence
 
