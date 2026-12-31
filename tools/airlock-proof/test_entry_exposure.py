@@ -8,7 +8,15 @@ from pathlib import Path
 
 import numpy as np
 
-from chamber_lights import TONEMAP_FORM, XVL2_PROBE_FLAGS_OFFSET, build_override, build_tonemap_refl
+from chamber_lights import (
+    FOG_NONE,
+    TONEMAP_FORM,
+    XVL2_FOGV_OFFSET,
+    XVL2_FOG_WEIGHT_OFFSET,
+    XVL2_PROBE_FLAGS_OFFSET,
+    build_override,
+    build_tonemap_refl,
+)
 from entry_exposure import measure, pair, tone_error_bound
 from ship_edge import floor_fields
 from transition_room import LOCAL, build, records
@@ -20,6 +28,7 @@ class LightOverrideTest(unittest.TestCase):
         for options in (
             {}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True},
             {"tonemap_refl": b"x"}, {"reflection_probe": True}, {"combined_refl": b"x"}, {"combined_5k_refl": b"x"},
+            {"volume_parity_refl": b"x"},
         ):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
@@ -204,6 +213,34 @@ class LightOverrideTest(unittest.TestCase):
             + expected_xvl2[XVL2_PROBE_FLAGS_OFFSET + 4:]
         )
         self.assertEqual(rows[3], (b"REFR", volume, {**base[volume], b"XVL2": expected_xvl2}))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_volume_parity_override_applies_to_all_three_airlock_volumes(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        patched = build_tonemap_refl(master)
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, combined_5k_refl=patched, volume_parity_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        cell_a, cell_b, room = LOCAL | 0x800, LOCAL | 0x801, LOCAL | 0x802
+        vol_a, vol_b, vol_r = LOCAL | 0x837, LOCAL | 0x878, LOCAL | 0x8B7
+        old_imgs, new_imgs = struct.pack("<I", 0x7CCC9), struct.pack("<I", TONEMAP_FORM)
+        patch = build_override(source, volume_parity_refl=patched)
+        rows = [(kind, form, items) for kind, form, items in records(patch) if form is not None]
+        self.assertEqual([f for _, f, _ in rows], [0, TONEMAP_FORM, cell_a, vol_a, cell_b, vol_b, room, vol_r])
+        self.assertEqual(rows[0][2][b"ONAM"], struct.pack("<3I", vol_a, vol_b, vol_r))
+        self.assertEqual(rows[1], (b"IMGS", TONEMAP_FORM, {b"EDID": b"OSFChamberTonemapEV4\0", b"REFL": patched}))
+        self.assertEqual(rows[2], (b"CELL", cell_a, base[cell_a]))
+        self.assertEqual(rows[4], (b"CELL", cell_b, base[cell_b]))
+        self.assertEqual(rows[6], (b"CELL", room, {
+            **base[room], b"XCIM": new_imgs, b"XEMP": b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0",
+        }))
+        for row_idx, vol_form in ((3, vol_a), (5, vol_b), (7, vol_r)):
+            expected = base[vol_form][b"XVL2"].replace(old_imgs, new_imgs)
+            expected = expected[:XVL2_FOGV_OFFSET] + FOG_NONE + expected[XVL2_FOGV_OFFSET + 4:]
+            expected = expected[:XVL2_PROBE_FLAGS_OFFSET] + struct.pack("<I", 1) + expected[XVL2_PROBE_FLAGS_OFFSET + 4:]
+            expected = expected[:XVL2_FOG_WEIGHT_OFFSET] + struct.pack("<f", 1.0) + expected[XVL2_FOG_WEIGHT_OFFSET + 4:]
+            self.assertEqual(rows[row_idx], (b"REFR", vol_form, {**base[vol_form], b"XVL2": expected}))
 
 
 class ExposureTest(unittest.TestCase):

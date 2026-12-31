@@ -23,6 +23,7 @@ param(
     [switch]$ChamberReflectionProbe,
     [switch]$ChamberCombined,
     [switch]$ChamberCombined5k,
+    [switch]$AirlockVolumeParity,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -35,7 +36,7 @@ if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
 $flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
-$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k | Where-Object { $_ })
+$lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k, $AirlockVolumeParity | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
@@ -45,11 +46,11 @@ if ($lighting.Count -and !$flushFilm) {
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k)) {
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
-    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined or -ChamberCombined5k.'
+    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k or -AirlockVolumeParity.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -127,6 +128,8 @@ function Initialize-RoomProfile {
         'OSFChamberCombined.esm'
     } elseif ($ChamberCombined5k) {
         'OSFChamberCombined5k.esm'
+    } elseif ($AirlockVolumeParity) {
+        'OSFAirlockVolumeParity.esm'
     } elseif ($ChamberSpaceCube) {
         'OSFChamberSpaceCube.esm'
     } elseif ($ChamberCubemap) {
@@ -214,6 +217,8 @@ function Initialize-RoomProfile {
             '4F4EE23CF17CB6D2C73BB2FC4A75BF5D6296FF74BFD94F27341D4EA8ED998308'
         } elseif ($ChamberCombined5k) {
             '513AA77D585D3FE1D0D71C82E4C02B64782AAD202F94541B227B613E92F32016'
+        } elseif ($AirlockVolumeParity) {
+            'A959704E29C253EB75822F7253EFB66B229620F29AD6F78C2CB562353F2906C7'
         } elseif ($ChamberSpaceCube) {
             '59E552D5B054710790854B21E1959FAD646929249592EA6E08B16B6CE642EFD4'
         } elseif ($ChamberCubemap) {

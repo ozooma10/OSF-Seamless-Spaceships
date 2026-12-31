@@ -19,9 +19,14 @@ TONEMAP_PATCH = "OSFChamberTonemap.esm"
 REFLECTION_PROBE_PATCH = "OSFChamberReflectionProbe.esm"
 COMBINED_PATCH = "OSFChamberCombined.esm"
 COMBINED_5K_PATCH = "OSFChamberCombined5k.esm"
+VOLUME_PARITY_PATCH = "OSFAirlockVolumeParity.esm"
 # XVL2+0x24 flags bit 0 triggers AttachReflectionProbe (1.16.244.0 ID 63499) on PostEffectVolume.
 XVL2_PROBE_FLAGS_OFFSET = 0x24
 XVL2_REFLECTION_PROBE_BIT = 1
+# XVL2+0x0C holds the FOGV form ID; +0x40 holds the fog volume blend weight (1.0 on stock fog volumes).
+XVL2_FOGV_OFFSET = 0x0C
+XVL2_FOG_WEIGHT_OFFSET = 0x40
+FOG_NONE = struct.pack("<I", 0x00046F59)  # ATM_Fog_None
 # Stock XEMP from MenuLightGen (00092C81). The Den has no explicit XEMP.
 SHIP_CUBEMAP = b"data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds\0"
 # Live IBL fallback cubemap observed on both Silent Runner and The Den (SceneNodeDB+0x138).
@@ -29,6 +34,7 @@ SPACE_CUBEMAP = b"Data\\Textures\\Cubemaps\\Cell_SpaceCube.dds\0"
 FLUSH = "397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746"
 LIGHTS = (LOCAL | 0x8B4, LOCAL | 0x8B5, LOCAL | 0x8B6)
 VOLUME = LOCAL | 0x8B7
+ENDPOINT_VOLUMES = ((0x800, LOCAL | 0x837), (0x801, LOCAL | 0x878))
 EV2 = struct.pack("<I", 0x0003605E)  # LGT_LUT_Int_NoLut_Ev2
 TONEMAP_FORM = (2 << 24) | 0x805  # Local IMGS in master-index-2 override ESM
 EV4_IMGS = 0x0007CCC9
@@ -79,8 +85,36 @@ def build_tonemap_refl(master_esm: Path) -> bytes:
     return patched
 
 
+def _patch_volume_xvl2(effect: bytes, *, imgs_id: bytes | None = None, fog_none: bool = False,
+                       reflection_probe: bool = False) -> bytes:
+    if len(effect) != 85:
+        raise ValueError("unexpected XVL2 length on airlock volume")
+    if imgs_id is not None:
+        effect = effect[:8] + imgs_id + effect[12:]
+    if fog_none:
+        effect = (
+            effect[:XVL2_FOGV_OFFSET] + FOG_NONE + effect[XVL2_FOGV_OFFSET + 4:]
+        )
+        effect = (
+            effect[:XVL2_FOG_WEIGHT_OFFSET]
+            + struct.pack("<f", 1.0)
+            + effect[XVL2_FOG_WEIGHT_OFFSET + 4:]
+        )
+    if reflection_probe:
+        flags = struct.unpack_from("<I", effect, XVL2_PROBE_FLAGS_OFFSET)[0]
+        if flags != 0:
+            raise ValueError("expected zero XVL2 probe flags on control volume")
+        effect = (
+            effect[:XVL2_PROBE_FLAGS_OFFSET]
+            + struct.pack("<I", flags | XVL2_REFLECTION_PROBE_BIT)
+            + effect[XVL2_PROBE_FLAGS_OFFSET + 4:]
+        )
+    return effect
+
+
 def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False,
-                   tonemap_refl=None, reflection_probe=False, combined_refl=None, combined_5k_refl=None):
+                   tonemap_refl=None, reflection_probe=False, combined_refl=None, combined_5k_refl=None,
+                   volume_parity_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
@@ -88,11 +122,13 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
     if sum(bool(x) for x in (
         ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None,
         reflection_probe, combined_refl is not None, combined_5k_refl is not None,
+        volume_parity_refl is not None,
     )) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
     room = LOCAL | ROOM
     refs = {}
+    persistent_cells = []
     extra_groups = b""
     next_object_id = 0x800
     if ship_cubemap:
@@ -104,8 +140,7 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         # fixed exposure. Leave the two endpoint volumes on EV4.
         rows[room][b"XCIM"] = EV2
         volume = rows[VOLUME]
-        effect = volume[b"XVL2"]
-        volume[b"XVL2"] = effect[:8] + EV2 + effect[12:]
+        volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], imgs_id=EV2)
         refs[VOLUME] = volume
     elif tonemap_refl is not None:
         # Clone 0007CCC9 with only Hable tonemapper and LGT_LUT_Space_curve.dds
@@ -118,25 +153,14 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         tonemap_id = struct.pack("<I", TONEMAP_FORM)
         rows[room][b"XCIM"] = tonemap_id
         volume = rows[VOLUME]
-        effect = volume[b"XVL2"]
-        volume[b"XVL2"] = effect[:8] + tonemap_id + effect[12:]
+        volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], imgs_id=tonemap_id)
         refs[VOLUME] = volume
         next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
     elif reflection_probe:
         # Enable only the ReflectionProbe flag bit (XVL2+0x24 |= 1) on the
         # chamber's existing PostEffectVolume 0008B7. Keep EV4, blackcube and 5k lights.
         volume = rows[VOLUME]
-        effect = volume[b"XVL2"]
-        if len(effect) != 85:
-            raise ValueError("unexpected XVL2 length on chamber volume")
-        flags = struct.unpack_from("<I", effect, XVL2_PROBE_FLAGS_OFFSET)[0]
-        if flags != 0:
-            raise ValueError("expected zero XVL2 probe flags on chamber control volume")
-        volume[b"XVL2"] = (
-            effect[:XVL2_PROBE_FLAGS_OFFSET]
-            + struct.pack("<I", flags | XVL2_REFLECTION_PROBE_BIT)
-            + effect[XVL2_PROBE_FLAGS_OFFSET + 4:]
-        )
+        volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], reflection_probe=True)
         refs[VOLUME] = volume
     elif combined_refl is not None or combined_5k_refl is not None:
         # Combine Hable + Space LUT (02000805), Cell_SpaceCube.dds XEMP, and
@@ -158,19 +182,31 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
                 items[b"NAME"] = rows[LOCAL | 0x835][b"NAME"]
                 refs[form] = items
         volume = rows[VOLUME]
-        effect = volume[b"XVL2"]
-        if len(effect) != 85:
-            raise ValueError("unexpected XVL2 length on chamber volume")
-        flags = struct.unpack_from("<I", effect, XVL2_PROBE_FLAGS_OFFSET)[0]
-        if flags != 0:
-            raise ValueError("expected zero XVL2 probe flags on chamber control volume")
-        effect = effect[:8] + tonemap_id + effect[12:]
-        effect = (
-            effect[:XVL2_PROBE_FLAGS_OFFSET]
-            + struct.pack("<I", flags | XVL2_REFLECTION_PROBE_BIT)
-            + effect[XVL2_PROBE_FLAGS_OFFSET + 4:]
+        volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], imgs_id=tonemap_id, reflection_probe=True)
+        refs[VOLUME] = volume
+        next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
+    elif volume_parity_refl is not None:
+        # Extend Combined5k to all three airlock PostEffectVolumes (Kit A 000837,
+        # Kit B 000878, Room 0008B7) with identical Hable+Space LUT EV4 IMGS,
+        # ATM_Fog_None (00046F59, weight 1.0) and local ReflectionProbe bit 0.
+        imgs = pack_record(b"IMGS", TONEMAP_FORM, VERSION, [
+            (b"EDID", b"OSFChamberTonemapEV4\0"),
+            (b"REFL", volume_parity_refl),
+        ])
+        extra_groups = pack_group(b"IMGS", [imgs])
+        tonemap_id = struct.pack("<I", TONEMAP_FORM)
+        rows[room][b"XCIM"] = tonemap_id
+        rows[room][b"XEMP"] = SPACE_CUBEMAP
+        for cell_local, vol_form in ENDPOINT_VOLUMES:
+            vol = rows[vol_form]
+            vol[b"XVL2"] = _patch_volume_xvl2(
+                vol[b"XVL2"], imgs_id=tonemap_id, fog_none=True, reflection_probe=True,
+            )
+            persistent_cells.append((cell_local, {vol_form: vol}))
+        volume = rows[VOLUME]
+        volume[b"XVL2"] = _patch_volume_xvl2(
+            volume[b"XVL2"], imgs_id=tonemap_id, fog_none=True, reflection_probe=True,
         )
-        volume[b"XVL2"] = effect
         refs[VOLUME] = volume
         next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
     else:
@@ -178,15 +214,27 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
             items = rows[form]
             items[b"NAME"] = rows[LOCAL | 0x835][b"NAME"]  # same 1k base as both endpoints
             refs[form] = items
+    onam_ids = []
+    cell_blocks = []
+    for cell_local, cell_refs in persistent_cells:
+        cid = LOCAL | cell_local
+        body = b"".join(
+            pack_record(b"REFR", form, VERSION, list(items.items()), flags=0x400)
+            for form, items in cell_refs.items()
+        )
+        cell_children = group(cid, 6, group(cid, 8, body))
+        cell_rec = pack_record(b"CELL", cid, VERSION, list(rows[cid].items()))
+        cell_blocks.append(group(cell_local % 10, 2, group(cell_local // 10 % 10, 3, cell_rec + cell_children)))
+        onam_ids.extend(cell_refs.keys())
     children = b""
-    overrides = []
     if refs:
         body = b"".join(pack_record(b"REFR", form, VERSION, list(items.items())) for form, items in refs.items())
         children = group(room, 6, group(room, 9, body))
-        overrides.append((b"ONAM", struct.pack(f"<{len(refs)}I", *refs)))
+        onam_ids.extend(refs.keys())
+    overrides = [(b"ONAM", struct.pack(f"<{len(onam_ids)}I", *onam_ids))] if onam_ids else []
     cell = pack_record(b"CELL", room, VERSION, list(rows[room].items()))
-    block = group(ROOM % 10, 2, group(ROOM // 10 % 10, 3, cell + children))
-    groups = extra_groups + pack_group(b"CELL", [block])
+    cell_blocks.append(group(ROOM % 10, 2, group(ROOM // 10 % 10, 3, cell + children)))
+    groups = extra_groups + pack_group(b"CELL", cell_blocks)
     header = pack_record(b"TES4", 0, VERSION, [
         (b"HEDR", struct.pack("<fII", .96, len(list(records(groups))), next_object_id)),
         (b"CNAM", b"OSF\0"),
@@ -214,16 +262,19 @@ if __name__ == "__main__":
                          help="Combine Hable+Space LUT, Cell_SpaceCube.dds, 1k lights and ReflectionProbe in the chamber.")
     control.add_argument("--combined-5k", action="store_true",
                          help="Combine Hable+Space LUT, Cell_SpaceCube.dds and ReflectionProbe while keeping original 5k chamber lights.")
+    control.add_argument("--volume-parity", action="store_true",
+                         help="Apply identical Hable+Space LUT EV4, ATM_Fog_None and ReflectionProbe to Kit A, Kit B and Room volumes.")
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
-                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k).")
+                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k/--volume-parity).")
     args = parser.parse_args()
     tonemap_bytes = None
-    if args.tonemap or args.combined or args.combined_5k:
+    if args.tonemap or args.combined or args.combined_5k or args.volume_parity:
         master_esm = args.data / "Starfield.esm"
         if not master_esm.is_file():
-            parser.error("--tonemap/--combined/--combined-5k requires --data or STARFIELD_DATA pointing to Starfield.esm")
+            parser.error("--tonemap/--combined/--combined-5k/--volume-parity requires --data or STARFIELD_DATA pointing to Starfield.esm")
         tonemap_bytes = build_tonemap_refl(master_esm)
     target_name = (
+        VOLUME_PARITY_PATCH if args.volume_parity else
         COMBINED_5K_PATCH if args.combined_5k else
         COMBINED_PATCH if args.combined else
         REFLECTION_PROBE_PATCH if args.reflection_probe else
@@ -243,5 +294,6 @@ if __name__ == "__main__":
         reflection_probe=args.reflection_probe,
         combined_refl=tonemap_bytes if args.combined else None,
         combined_5k_refl=tonemap_bytes if args.combined_5k else None,
+        volume_parity_refl=tonemap_bytes if args.volume_parity else None,
     ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")
