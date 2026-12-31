@@ -25,6 +25,7 @@ param(
     [switch]$ChamberCombined5k,
     [switch]$AirlockVolumeParity,
     [switch]$AirlockLightParity,
+    [switch]$AirlockContinuity,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -47,7 +48,10 @@ if ($lighting.Count -and !$flushFilm) {
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity)) {
+if ($AirlockContinuity -and !$AirlockLightParity) {
+    throw '-AirlockContinuity requires -AirlockLightParity.'
+}
+if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockContinuity)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
@@ -182,6 +186,10 @@ function Initialize-RoomProfile {
     if ($TraceRenderState) {
         $files['SFSE\Plugins\RoomRenderState.dll'] = "$bin\RoomRenderState.dll"
         Copy-Item "$PSScriptRoot\observer\RoomRenderState.cpp" $Run.path
+    }
+    if ($AirlockContinuity) {
+        $files['SFSE\Plugins\RoomContinuity.dll'] = "$bin\RoomContinuity.dll"
+        Copy-Item "$PSScriptRoot\observer\RoomContinuity.cpp" $Run.path
     }
     if ($ShipEdge) {
         $mesh = 'Meshes\OSFShipEdge\Floor.nif'
@@ -510,6 +518,12 @@ try {
         $traceView = $traceMap.CreateViewAccessor(0, 0, [IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
         if ($traceView.ReadUInt32(4) -ne $game.Id -or $traceView.ReadInt64(8) -ne [Diagnostics.Stopwatch]::Frequency) {
             throw '[blocked] Wrong renderer observer process or incomplete hooks.'
+        }
+    }
+    if ($AirlockContinuity) {
+        $contMod = @($game.Modules | Where-Object ModuleName -eq 'RoomContinuity.dll')
+        if ($contMod.Count -ne 1 -or (Get-FileHash -LiteralPath $contMod[0].FileName).Hash -ne $Run.hashes['RoomContinuity.dll']) {
+            throw '[blocked] Unexpected RoomContinuity plugin.'
         }
     }
     $Run.runtime = $game.MainModule.FileVersionInfo.FileVersion

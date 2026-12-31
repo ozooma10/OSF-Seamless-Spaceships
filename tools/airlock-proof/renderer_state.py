@@ -295,12 +295,15 @@ def diff_states(before_summary, held_summary):
 def validate_fixture(session, result):
     required = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
     extras = set(result["hashes"].keys()) - required
+    has_continuity = "RoomContinuity.dll" in extras
+    esm_extras = extras - {"RoomContinuity.dll"}
     if (
         session["mode"] != "isolated"
         or result["runtime"] != "1.16.244.0"
         or not required.issubset(result["hashes"].keys())
-        or len(extras) > 1
-        or not extras.issubset({
+        or len(esm_extras) > 1
+        or (has_continuity and esm_extras != {"OSFAirlockLightParity.esm"})
+        or not esm_extras.issubset({
             "OSFChamberTonemap.esm",
             "OSFChamberSpaceCube.esm",
             "OSFChamberReflectionProbe.esm",

@@ -155,6 +155,19 @@ target("RoomRenderState")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
 target_end()
 
+-- Optional private airlock continuity prototype (foreign light isolation, exit IMGS preservation, probe convergence).
+target("RoomContinuity")
+    set_default(false)
+    set_targetdir("build/airlock-proof")
+    add_rules("commonlibsf.plugin", {
+        name = "RoomContinuity", author = "ozooma10", options = { layout_dependent = true }
+    })
+    set_values("commonlib.plugin.install", false)
+    add_files("tools/airlock-proof/observer/RoomContinuity.cpp")
+    set_pcxxheader("src/pch.h")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+target_end()
+
 -- Unit tests that need no game: `xmake test`
 target("seamless-spaceships-tests")
     set_kind("binary")
