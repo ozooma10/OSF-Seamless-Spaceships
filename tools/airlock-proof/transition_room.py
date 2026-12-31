@@ -20,6 +20,7 @@ VERSION = 581
 LOCAL = 0x01000000  # Starfield.esm is the only master
 ROOM = 0x802
 DOOR_SCENERY = LOCAL | 0x803
+SHIP_FLOOR = LOCAL | 0x804
 DOORS = (0x0025ECD5, 0x00245B8E)  # GenIntRmSmWallMid_DoorA00 and DoorA01
 # A close callback can run on a chamber door before the player has changed
 # cells. Keep the raw player coordinates outside the other cells' door boxes.
@@ -54,7 +55,7 @@ def closed_door() -> bytes:
     ])
 
 
-def cell(number: int, docked: bool) -> bytes:
+def cell(number: int, docked: bool, floor=DECK) -> bytes:
     local_id = 0x800 + number
     cell_id = LOCAL | local_id
     name = ("A", "B", "Room")[number]
@@ -92,7 +93,7 @@ def cell(number: int, docked: bool) -> bytes:
     def shell(y):
         # The deck spans four metres from its SW corner. Its underside also
         # forms the ceiling. Each active cell supplies its own walkable floor.
-        place(DECK, -2, y - 2)
+        place(floor, -2, y - 2)
         width = 1.13 if docked else 2
         place(DECK, -2, y - 2, 3.25 if docked else 4.6 + SILL)
         place(WALL, -width, y - 2, SILL, yaw=-math.pi / 2)
@@ -176,9 +177,14 @@ def records(data: bytes, start=0, end=None):
         start = stop
 
 
-def build(docked=False) -> bytes:
+def build(docked=False, *, ship_floor=None) -> bytes:
     scenery = [closed_door()]
-    groups = pack_group(b"STAT", scenery) + pack_group(b"CELL", [cell(n, docked) for n in range(3)])
+    if ship_floor is not None:
+        if not docked:
+            raise ValueError("The ship floor requires the docked fixture")
+        scenery.append(pack_record(b"STAT", SHIP_FLOOR, VERSION, ship_floor))
+    ship = cell(0, docked, SHIP_FLOOR if ship_floor is not None else DECK)
+    groups = pack_group(b"STAT", scenery) + pack_group(b"CELL", [ship, cell(1, docked), cell(2, docked)])
     rows = list(records(groups))
     entries = {form & 0xFFFFFF: values for _, form, values in rows if form is not None}
     if len(entries) != sum(form is not None for _, form, _ in rows):

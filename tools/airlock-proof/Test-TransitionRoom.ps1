@@ -14,6 +14,7 @@ param(
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
+    [switch]$ShipEdge,
     [switch]$ExtendDen
 )
 Set-StrictMode -Version Latest
@@ -21,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
+if ($ShipEdge -and !$ShipDeck) { throw '-ShipEdge requires the private -ShipDeck survey.' }
 if ($ExtendDen -and (!$WalkDeck -or $ShipDeck)) { throw '-ExtendDen requires the separate Den survey with -DeckProfile -WalkDeck.' }
 if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Film)) {
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
@@ -91,13 +93,25 @@ function Initialize-RoomProfile {
     $null = New-Item -ItemType Directory -Path $plugins,$loader
     Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
-    Copy-Item "$bin\$plugin" $payload
-    Copy-Item "$bin\RoomObserver.dll" $plugins
+    $room = if ($ShipEdge) { "$bin\ship-edge" } else { $bin }
+    $files = @{
+        $plugin = "$room\$plugin"
+        'SFSE\Plugins\RoomObserver.dll' = "$bin\RoomObserver.dll"
+    }
+    if ($ShipEdge) {
+        $mesh = 'Meshes\OSFShipEdge\Floor.nif'
+        $files[$mesh] = "$room\$mesh"
+        $null = New-Item -ItemType Directory -Path "$payload\Meshes\OSFShipEdge"
+        Copy-Item "$PSScriptRoot\ship_edge.py" $Run.path
+        $Run.shipEdgeInsetMm = 200
+    }
     $Run.hashes = @{}
-    foreach ($file in "$payload\$plugin","$plugins\RoomObserver.dll") {
-        $name = Split-Path $file -Leaf
-        $Run.hashes[$name] = (Get-FileHash -LiteralPath $file).Hash
-        if ($Run.hashes[$name] -ne (Get-FileHash "$bin\$name").Hash) { throw "Wrong staged $name" }
+    foreach ($file in $files.GetEnumerator()) {
+        $name = Split-Path $file.Key -Leaf
+        $target = Join-Path $payload $file.Key
+        Copy-Item -LiteralPath $file.Value -Destination $target
+        $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
+        if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
     Copy-Item "$payload\$plugin",$PSCommandPath,"$PSScriptRoot\transition_room.py","$PSScriptRoot\observer\RoomObserver.cpp",
         "$PSScriptRoot\observer\Dock.h","$PSScriptRoot\observer\Orbit.h","$PSScriptRoot\Docked.ps1",

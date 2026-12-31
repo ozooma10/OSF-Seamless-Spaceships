@@ -1,0 +1,53 @@
+"""Private ship edge checks. Set STARFIELD_DATA to test the installed mesh too."""
+
+import os
+import struct
+import unittest
+from pathlib import Path
+
+import ship_edge
+from transition_room import DECK, LOCAL, SHIP_FLOOR, build, records
+
+
+class ShipEdgeTest(unittest.TestCase):
+    def test_only_the_ship_floor_uses_the_new_static(self):
+        def entries(payload):
+            return {form: values for _, form, values in records(payload) if form is not None}
+
+        floor = [(b"MODL", ship_edge.MODEL + b"\0")]
+        with self.assertRaises(ValueError):
+            build(ship_floor=floor)
+        stock = entries(build(docked=True))
+        variant = entries(build(docked=True, ship_floor=floor))
+        self.assertEqual(variant.pop(SHIP_FLOOR), dict(floor))
+        stock.pop(0)  # TES4 counts the extra STAT
+        variant.pop(0)
+        ref = LOCAL | 0x830
+        self.assertEqual(stock[ref][b"NAME"], struct.pack("<I", DECK))
+        stock[ref][b"NAME"] = struct.pack("<I", SHIP_FLOOR)
+        self.assertEqual(variant, stock)
+
+    def test_unverified_mesh_is_rejected(self):
+        with self.assertRaises(ValueError):
+            ship_edge.inset_collision(bytes(6897))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_only_the_near_collision_face_moves(self):
+        data = Path(os.environ["STARFIELD_DATA"])
+        stock = ship_edge.read_floor(data / "Starfield - MeshesPatch.ba2")
+        inset = ship_edge.inset_collision(stock)
+        self.assertEqual(len(stock), len(inset))
+        changed = [i for i in range(0, len(stock), 4) if stock[i:i+4] != inset[i:i+4]]
+        self.assertEqual(changed, [1068, 1092, 1132, 1144, 1180, 1192, 1260])
+        for model, near in ((stock, 0), (inset, .2)):
+            radius, = struct.unpack_from("<f", model, 960)
+            half_y, = struct.unpack_from("<f", model, 1068)
+            center_y, = struct.unpack_from("<f", model, 1092)
+            self.assertAlmostEqual(center_y - half_y - radius, near, places=5)
+            self.assertAlmostEqual(center_y + half_y + radius, 4, places=5)
+            vertices = list(struct.iter_unpack("<3f", model[1104:1200]))
+            self.assertAlmostEqual(min(y for x, y, z in vertices) - radius, near, places=5)
+            for a, b, c, d in struct.iter_unpack("<4f", model[1200:1296]):
+                distances = [a*x + b*y + c*z + d for x, y, z in vertices]
+                self.assertLess(max(distances), 1e-6)
+                self.assertEqual(sum(abs(v) < 1e-6 for v in distances), 4)
