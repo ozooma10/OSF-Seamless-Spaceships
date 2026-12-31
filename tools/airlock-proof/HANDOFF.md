@@ -312,6 +312,35 @@ All four native transfers completed without intervention, loading or fade. Both 
 
 **Live result blocked on deck coverage.** The Den landing at Y −2721.5 mm was 10.5 mm along the passage beyond the last surveyed landing at −2732.0 mm. Height remains unverified at the unchanged 10 mm vertical limit. This run cannot confirm or clear the EV2 descent error. See `ev4-comparison/Exposure-comparison.html`, `ev4-comparison/comparison.json`, both MP4s, `renderer-exposure.json` and `visibility.json` in the EV4 run.
 
+### Reading the full renderer scene state at both entrances
+
+To diagnose why fixed EV4 on both sides still left 67–71 level discontinuities (and why EV2 changed chamber brightness by less than 1 level), build the separate read-only `RoomRenderState` observer (`xmake build -y RoomRenderState`). Keep the pinned Flush control files (`OSFDockedRoom.esm`, `Floor.nif`, `RoomObserver.dll`, original 5k chamber lights, `blackcube.dds` and `0007CCC9`) untouched. Pin `build/airlock-proof/RoomRenderState.dll` and `tools/airlock-proof/observer/RoomRenderState.cpp` alongside the Flush payload and pass `-Docked -Film -DockTarget TheDen -ShipEdge Flush -TraceRenderState` (mutually exclusive with `-TraceExposure` and all lighting override switches).
+
+The observer installs two read-only passthrough hooks inside `SceneSetupRenderPass_Prepare` (`ID 140411 +0x1CF4` and `+0x3789`) on Steam 1.16.244.0 / Address Library v21 and writes `render-state.bin` on shutdown. Replay with `python -B tools/airlock-proof/renderer_state.py <run folder>` (exit 0 requires full film coverage, single scene before and after entry, single handoff with gaps under 100 ms, and all validity flags set). See OSF RE `rendering.doorway_portals` for the verified per-light EV clamp pipeline, `HDRComposite` post-process tables and `SPerSceneConstants` offsets.
+
+Run `20261231-182256-338` at `fe2c61b`/`daf760c` captured all 12,384 view samples with every validity flag set (`0xFF`, 100% bit-exact match between published `view->bindings+0x100` and `SPerSceneConstants+0x1370`). Exclude attempt `20261231-181510-571` from the complete comparison because `OSFTestInput.exe` exited abnormally while closing `crossing-B` before the return walk and undock check; its 10,655 decoded samples showed the exact same scene-state diffs across both crossings.
+
+| Renderer input | Silent Runner (`01000002`) | The Den (`01000002`) | Chamber (`01000001`) |
+| --- | --- | --- | --- |
+| Fixed exposure (`values[1]`) | EV4 (`0.05208333`) | EV4 (`0.05208333`) | EV4 (`0.05208333`) |
+| Tonemapper (`SceneLightingDB+0x140+0x68`) | `Hable` (`3`, flags `3`) | `Hable` (`3`, flags `3`) | `ACESReference` (`1`, flags `1`) |
+| Active 3D LUT (`SceneLightingDB+0x130`) | `lgt_lut_int_shipkit_curve.dds` (w=1) | `lgt_lut_space_curve.dds` (w=1) | Neutral engine default (w=1) |
+| Reflection probes (`ReflectionProbeDescData[0]`) | 16 (`[2]=1`, `[8]=1000.0`) | 10 (`[2]=1`, `[8]=1000.0`) | 0 (`[2]=0`, `[8]=0.0`) |
+| IBL cubemap (`SceneNodeDB+0x138`) | `cell_spacecube.dds` | `cell_spacecube.dds` | `blackcube.dds` |
+| Active lights (`view->bindings+0x98`) | 215 (212 EV-clamped 3.5, 1 directional) | 134 (133 EV-clamped 3.5, 1 directional) | 3 (3 EV-clamped 3.5, 0 directional) |
+| `GlobalLightData[0]` | `1376256` (`0x150000`) | `1376256` (`0x150000`) | `0` |
+| `SceneRenderSettings.flags0` | `00000F0D8246FB7E` (bit 14 on, 33 off) | `00000F0D8246FB7E` (bit 14 on, 33 off) | `00000F0F8246BB7E` (bit 14 off, 33 on) |
+| Cinematics (`SHDRCompositeData`), Diffuse GI (`SIndirectLightingData`, `ProbeRenderData`), Volumetrics | Identity / identical | Identity / identical | Identity / identical |
+
+**Four concrete scene-level differences change simultaneously at every chamber entry, while exposure, cinematics, diffuse GI and volumetrics remain identical:**
+
+1. **Tonemapper and 3D LUT switch (`Hable` + curve LUT → `ACESReference` + neutral LUT).** Stock `0007CCC9` (`LGT_LUT_Int_NoLut_Ev4`) sets `OverrideToneMapping = 0` and an empty LUT. In the endpoint post-effect volumes it overrides only fixed exposure and inherits the host's `Hable` tonemapper and LUT (`lgt_lut_int_shipkit_curve.dds` on Silent Runner, `lgt_lut_space_curve.dds` on The Den). As the chamber CELL's base `XCIM`, it has nothing underneath to inherit and drops to `ACESReference` + neutral LUT. Evaluating the exact DXIL `HDRComposite` tonemapper curves at equal linear radiance predicts a **+44 to +86** grayscale lift across midtones and highlights — matching the observed vent (`+59.9` ship, `+106.2` Den) and far door (`+43.1` ship, `+18.6` Den) brightenings.
+2. **Reflection probes drop from 16 (Silent Runner) or 10 (The Den) to 0, and IBL fallback switches from `cell_spacecube.dds` to `blackcube.dds`.** Losing Silent Runner's 16 local reflection probes plus `cell_spacecube.dds` explains why the glossy ceiling darkened from `167.81` to `57.55` (`−110.26`) on ship entry while diffuse vents brightened by `+60`.
+3. **Direct lights switch from 215 (ship) / 134 (Den) with a directional light and `3 × 1k` passage lights (`000027BB`) to only `3 × 5k` chamber lights (`002997EA`) with no directional light.** Almost every light on both sides (`212/215`, `133/134`, `3/3`) carries a `DAT2` per-light EV clamp at `3.5` (packed with bit 26 by `GPU_LightPacker` `ID 144174`), which overrides camera exposure in `LightCoarseCullingCompaction` and explains why changing the chamber from EV4 to EV2 shifted adapted luminance 4× with less than 1 level of screenshot brightness change.
+4. **`SceneDB+0x108` render flags toggle exterior bit 14 off and bit 33 on** when leaving the galaxy-backed endpoint scene (`01000002`) for the isolated interior chamber scene (`01000001`).
+
+Both entrance films passed video and renderer coverage (`427` and `424` frames, `0` blanks, max film gap `87.13 ms`, max renderer gap `93.87 ms` outbound and `43.11 ms` return). Entrance peaks reproduced the EV4 control (`67.50` / held `67.43` from Silent Runner; `70.67` / held `70.42` from The Den; exits `82.80` and `115.69`). All four native transfers completed without intervention, loading or fade; docking, both links and both exterior models held through 57/57 observations (`maxMeters = 0.0`, `maxRadians = 4e-6`), orbit was retained twice, the return corrected Narion to Wolf, intentional undocking succeeded and all four temporary directories were removed. **Height failed independently** during The Den descent (`−10.397 mm` at local Y `−2469.0 mm`, log line 195; landing error was `−0.012 mm` at `−2747.8 mm`). Limits: this read-only capture proves CPU/DB and `SPerSceneConstants` inputs only; individual reflection-probe texel content, per-light spatial attenuation inside the passage and the effect of toggling bits 14/33 are not isolated by observation alone. See `renderer-state.json` and `visibility.json` in `20261231-182256-338-DockedTransitionRoom`.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
