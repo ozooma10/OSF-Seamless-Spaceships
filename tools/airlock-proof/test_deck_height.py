@@ -107,6 +107,42 @@ class DeckHeightTest(unittest.TestCase):
                 self.assertEqual(score["status"], "stock-relief")
                 self.assertEqual(score["maxObservedErrorMm"], worst)
 
+    def test_extended_stock_starts_cover_the_filmed_landing(self):
+        # Recorded first-person sample positions from 231117-418, after
+        # mounting. The rest of the round trip is simulated.
+        path = [(-2.876, .0513), (-2.7929, .0713), (-2.6784, .0706), (-2.5368, .0706),
+                (-2.4026, .0706), (-2.2814, .0163), (-2.1395, .01), (-2.002, .01)]
+        log = trace(y=-2.9268, landing=.0293, hold=.0293, outbound=path)
+        score = check_deck(fixture(), log)
+        self.assertTrue(score["passed"], score)
+        self.assertEqual(score["maxObservedErrorMm"], 4.332)
+        self.assertEqual(score["transfers"][1]["errorMm"], -1.559)
+        self.assertEqual(score["stationStart"]["stockMm"], 30.859)
+        self.assertIn("profileExtension", score)
+        # Checking the station must never suppress an earlier ship violation.
+        ship = log.replace(f"cell={SHIP} x=0 y=0 z=0 zMin=0 zMax=0",
+                           f"cell={SHIP} x=0 y=.1765 z=.0134 zMin=0 zMax=.0134", 1)
+        failed = check_deck(fixture(), ship)
+        self.assertEqual(failed["status"], "height-error")
+        self.assertEqual(failed["violation"]["cell"], SHIP)
+        self.assertEqual(len(failed["transfers"]), 4)
+        self.assertFalse(failed["missing"])
+
+    def test_approach_is_bounded_and_preserves_the_old_join(self):
+        def score(y, z):
+            path = [(y, z), (-2.75, .0684), (-2.35, .0252), (-2.05, .010)]
+            return check_deck(fixture(), trace(y=-2.9419, landing=.0224, hold=.0224, outbound=path))
+
+        self.assertTrue(score(-2.91, .037)["passed"])
+        self.assertEqual(score(-2.942, .0224)["status"], "unverified")
+        for z in (.026391, .047020):
+            with self.subTest(z=z):
+                violation = score(-2.91, z)["violation"]
+                self.assertEqual(violation["expectedMm"], [36.391, 37.02])
+                self.assertEqual(abs(violation["errorMm"]), 10)
+        self.assertEqual(score(-2.8871, .055)["violation"]["expectedMm"], [44.308, 44.308])
+        self.assertEqual(check_deck(fixture(), trace(y=-2.942))["status"], "unverified")
+
     def test_profile_never_follows_station_into_room_or_ship(self):
         for origin, destination in ((SHIP, ROOM), (STATION, ROOM), (ROOM, SHIP)):
             line = f"from={origin} returned=true to={destination} z=0"

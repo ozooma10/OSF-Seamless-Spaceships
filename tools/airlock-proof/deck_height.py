@@ -8,20 +8,38 @@ from pathlib import Path
 
 LIMIT = 10  # Strict, including at the native transfer itself.
 
-# First-person stock half of 20261230-223950-370-DenDeckProfile. Coordinates
-# are in the mounted passage frame, X = 0, local Y increasing into the station.
+# First-person stock passes only. In the mounted passage frame, X = 0
+# and local Y increases into the station.
 # Only permanent station records identify a survey. Never reuse generated ship IDs.
 STOCK = {
     ("002AB8F0", "0021400B"): dict(
         source="20261230-223950-370-DenDeckProfile",
+        extension="20261231-035614-130-DenDeckProfile",
         runtime="1.16.244.0", esm="430B452A49D7A30850DE3E7E1E926A67979531A00003B6DFE656440C1777142A",
         vessel="002AB7CF", base="00169FAB", port=(46, 43.9, 2, 4.712389), kit=(46, 39.3, 2, 3.141593),
         control=(46, 42.75, 2.01), flat=10,
         crest_end=-2413.5,  # Last stock plateau before the descent. Coverage only.
         # Actual settled starts (local Y, height), rounded to the observer's
         # coordinate precision. Average repeats at the same coordinate.
-        starts=[(-2887.1, 44.308), (-2886.2, 44.566), (-2859.5, 51.110),
+        starts=[(-2941.9, 22.387), (-2941.5, 22.572), (-2929.7, 29.104),
+                (-2924.8, 32.070), (-2924.3, 32.288), (-2918.1, 34.580),
+                (-2917.5, 34.797), (-2903.6, 38.761), (-2902.7, 38.684),
+                (-2887.1, 44.308), (-2886.2, 44.566), (-2859.5, 51.110),
                 (-2833.6, 55.553), (-2763.0, 58.335), (-2747.0, 58.942)],
+        # Extended stock walks through the first sample inside the original
+        # survey. Use that sample only to bracket positions before the join.
+        approach=[
+            [(-2941.9, 22.387), (-2926.2, 30.009), (-2900.8, 40.890), (-2864.8, 52.556)],
+            [(-2929.7, 29.101), (-2909.7, 36.832), (-2880.5, 48.054)],
+            [(-2924.8, 32.070), (-2920.2, 32.070), (-2885.9, 46.601)],
+            [(-2918.1, 34.580), (-2902.2, 39.293), (-2878.7, 47.444)],
+            [(-2903.6, 38.761), (-2889.3, 43.427), (-2867.4, 50.040)],
+            [(-2941.5, 22.572), (-2924.5, 30.791), (-2899.4, 41.574), (-2865.3, 52.647)],
+            [(-2929.7, 29.106), (-2927.2, 29.106), (-2892.6, 44.397), (-2855.1, 56.197)],
+            [(-2924.3, 32.288), (-2909.2, 36.714), (-2886.8, 44.982)],
+            [(-2917.5, 34.797), (-2903.9, 38.551), (-2883.0, 45.844)],
+            [(-2902.8, 38.684), (-2891.1, 42.772), (-2871.2, 49.710)],
+        ],
         # Local (Y, Z) for each stock walk starting on the cover, stopping
         # at its first settled flat point. The two starts at -3200 were on
         # the approach, outside the native arrival strip.
@@ -91,10 +109,19 @@ def interpolate(points, y):
     raise ValueError(f"outside the surveyed positions at Y={y} mm")
 
 
+def on_extension(profile, y):
+    return y < min(path[0][0] for path in profile["walks"])
+
+
 def moving_range(profile, y):
     """Allow the observed variation at this position, never a global peak."""
-    heights = [interpolate(path, y) if y < path[-1][0] else profile["flat"]
-               for path in profile["walks"] if path[0][0] <= y]
+    if on_extension(profile, y):
+        heights = [interpolate(path, y) for path in profile["approach"] if path[0][0] <= y <= path[-1][0]]
+        if not heights:
+            raise ValueError(f"outside the surveyed walks at Y={y} mm")
+    else:
+        heights = [interpolate(path, y) if y < path[-1][0] else profile["flat"]
+                   for path in profile["walks"] if path[0][0] <= y]
     return min(heights), max(heights)
 
 
@@ -242,6 +269,8 @@ def _measure(result, log, report):
         flat = profile["flat"]
         if station_phase == "arrival":
             expected = interpolate(profile["starts"], y)
+            if on_extension(profile, y):
+                report["profileExtension"] = profile["extension"]
             sample = dict(xMm=x, yMm=y, heightMm=z, stockMm=expected, errorMm=round(z - expected, 3))
             if transfer:
                 report["transfers"][-1].update(sample)

@@ -66,7 +66,7 @@ python -B tools/airlock-proof/deck_height.py 'artifacts/game-tests/<run>-DockedT
 `floorRange` retains the raw minimum and maximum in metres. Read `floorCheck` in `result.json` or `visibility.json` for millimetres, the four transfers, the first station observation, the largest observed error and any missing evidence. A pass requires **less than 10 mm** error in either direction.
 
 - `level` uses the original zero datum on the ship, in the chamber and at stations without a matching survey. Fixed interior tests keep their original eight-transfer check.
-- `stock-relief` requires The Den's surveyed door, passage placement, runtime, ESM and direct boarding control. The transfer and stationary samples each use the first-person stock starts at their own local Y, interpolated only from −2887.1 to −2747.0 mm and within 2 mm of the centerline. For this passage, local Y in metres is 39.3 minus world Y.
+- `stock-relief` requires The Den's surveyed door, passage placement, runtime, ESM and direct boarding control. The transfer and stationary samples each use the first-person stock starts at their own local Y, interpolated only from −2941.9 to −2747.0 mm and within 2 mm of the centerline. For this passage, local Y in metres is 39.3 minus world Y.
 - During the first walk off the cover, interpolate each overlapping stock walk at the observed Y. Measure error from the closest edge of that range, with zero error inside. Each trace stays at +10 mm after settling. Require observations on the crest, descent and flat deck. From Y = −2055.2 mm onward and throughout the walk back, use only the +10 mm deck. Mounted measurements never set the limits.
 - `height-error` records the first violation, its expected range, signed error and log line. It identifies a discrepancy against stock. It cannot establish the cause on its own. `unverified` blocks a pass when comparisons are missing or unreliable. The read-only command exits 0 for a pass, 1 for a height error and 2 for unverified evidence.
 
@@ -76,11 +76,27 @@ Offline checks used the recorded station samples inside simulated round trips. A
 
 ### First filmed run with stock height checks
 
-Run `20261230-231117-418` at `b70b801` failed on the **outbound Silent Runner approach**. At local Y = +0.1765 m the ship reading was +13.4 mm, dropping to +7.8 mm 27 ms later. The previous ship approach stayed at zero. Log line 220 falls 7.700 s before the first transfer and inside a 383.25 ms recording gap. Compare stock and mounted ship approaches at this position before attributing the rise to a surface.
+Run `20261230-231117-418` at `b70b801` failed on the **outbound Silent Runner approach**. At local Y = +0.1765 m the ship reading was +13.4 mm, dropping to +7.8 mm 27 ms later. The previous ship approach stayed at zero. Log line 220 falls 7.700 s before the first transfer and inside a 383.25 ms recording gap.
 
-The player crossed 70.9 mm less far into the doorway than in `20261230-220227-268`. The Den arrival shifted by the same amount to local Y = −2.9268 m, 39.7 mm beyond the surveyed starts. The +29.3 mm landing remains unverified. Both scorers retained the ship failure and stopped height scoring at this point. The log independently shows a +71.3 mm walking peak at Y = −2.7929 m, 4.332 mm above the interpolated stock range, then +10 mm on the flat deck.
+The player crossed 70.9 mm less far into the doorway than in `20261230-220227-268`. The Den arrival shifted by the same amount to local Y = −2.9268 m, 39.7 mm beyond the original survey. Both scorers retained the ship failure and stopped height scoring at the +29.3 mm landing. The log independently shows a +71.3 mm walking peak at Y = −2.7929 m, 4.332 mm above the interpolated stock range, then +10 mm on the flat deck.
 
 All four transfers completed. Both entries resolved Wolf and retained orbit. The return corrected Narion to Wolf. All 104 observations retained the dock, stock links and both models, followed by a successful intentional release. No blanks were detected in 846 frames. All four exposure checks failed and the first transfer had a 166.63 ms gap. See `Den-deck-comparison.md` and both MP4s in the run folder.
+
+### Silent Runner doorway survey
+
+Use the docked recipe with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-ShipDeck'`. Run `20261231-035011-104-ShipDeckProfile` at `cbe1d51` measured five first-person approaches and eleven settled drops per pass. Both used the original approach height at world Z = −0.926900 m. Restore that start before mounting. The original boarding door pivot is about 89 mm lower. The mounted test door opens once and stays open. The walks stop just past local Y +0.4 m, without preloading the station or requesting a chamber transfer.
+
+All 16 pairs matched within 0.05 mm horizontally. Before the sill, both sets of drops settled at −5.273 mm. At local Y +0.1767 m, two drops per pass measured −5.273 mm stock and +0.002 mm mounted. The +5.275 mm difference begins near the leading edge of the added deck. Compare drops with drops and walks with walks.
+
+All five stock walks stayed level. Mounted peaks were +11.809, 0, +13.376, +5.772 and +4.453 mm. The four rises peaked at Y +0.104 to +0.116 m, earlier than the filmed sample. The mounted passage can reproduce an over-limit rise without a transfer. The contacting shape remains unknown. Keep the strict ship check. The harness pass denotes survey coverage only. See `Deck-comparison.md`, `Deck-comparison.html` and `matched-deck.json` in the run folder.
+
+### Extended Den arrival survey
+
+Run separately with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-ExtendDen'` and `-TimeoutMinutes 10` on the queue. Run `20261231-035614-130-DenDeckProfile` at `c560fec` used the same observer and ESM as the ship survey. Each pass used the stock boarding doors and two sweeps of eight starts. All 16 pairs matched within 0.859 mm horizontally and 0.216 mm vertically. All 59 stock and 60 mounted station observations retained docking, links and both models.
+
+Ten stock starts added nine distinct local Y positions at 0.1 mm precision. The new range extends 54.8 mm toward the chamber. Use these stock approaches only before −2887.1 mm. From that point onward the original starts and movement limits are unchanged. The film landed between −2929.7 mm (+29.104 mm) and −2924.8 mm (+32.070 mm). Replaying `20261230-231117-418` now gives +30.859 mm expected, +29.3 mm measured and −1.559 mm error at transfer and while stationary. All four transfers are covered. The largest Den error was +4.332 mm. The +13.4 mm ship failure remains.
+
+The survey pass establishes coverage. In separate offline checks with the recorded station paths in simulated trips, all 14 stock paths starting on the cover fit. All mounted heights in the new approach strip were within 1.922 mm of stock. Over the full walk, six mounted paths fit and seven reversed by more than 2 mm, leaving them unverified. Mounted path 5 dipped to −11.363 mm at local Y −2299.41 mm, then recovered to +10 mm on the next sample. At observer precision it missed the original descent range by −16.949 mm. Investigate the descent and reversals separately before drawing conclusions about their cause. Keep the strict 10 mm limit. See `Deck-comparison.md`, `Deck-comparison.html`, `matched-deck.json`, `walk-replays.json` and `filmed-replay.json` in the extended survey folder.
 
 ## Reading the evidence
 
