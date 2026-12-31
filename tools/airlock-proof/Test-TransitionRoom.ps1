@@ -19,6 +19,7 @@ param(
     [switch]$ChamberCubemap,
     [switch]$ChamberEV2,
     [switch]$TraceExposure,
+    [switch]$TraceRenderState,
     [switch]$ExtendDen,
     [switch]$ExtendDenCrest,
     [switch]$DenDescent
@@ -36,8 +37,14 @@ if ($lighting.Count -gt 1) {
 if ($lighting.Count -and !$flushFilm) {
     throw 'Chamber lighting controls require the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
 }
+if ($TraceExposure -and $TraceRenderState) {
+    throw 'Choose either -TraceExposure or -TraceRenderState.'
+}
 if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
+}
+if ($TraceRenderState -and (!$flushFilm -or $lighting.Count)) {
+    throw '-TraceRenderState requires the private Flush Den film with the original EV4 control.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
     throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
@@ -87,7 +94,7 @@ function Initialize-RoomProfile {
         }
     })
     if ($library.Count -ne 1) { throw 'Need one enabled Address Library for 1.16.244.' }
-    if ($TraceExposure) {
+    if ($TraceExposure -or $TraceRenderState) {
         # Only these offline images have verified offsets for the renderer calls.
         $exe = Join-Path $Config.Game 'Starfield.exe'
         $ids = "$ModRoot\$($library[0])\SFSE\Plugins\versionlib-1-16-244-0.bin"
@@ -151,6 +158,10 @@ function Initialize-RoomProfile {
         $files['SFSE\Plugins\RoomExposure.dll'] = "$bin\RoomExposure.dll"
         Copy-Item "$PSScriptRoot\observer\RoomExposure.cpp" $Run.path
     }
+    if ($TraceRenderState) {
+        $files['SFSE\Plugins\RoomRenderState.dll'] = "$bin\RoomRenderState.dll"
+        Copy-Item "$PSScriptRoot\observer\RoomRenderState.cpp" $Run.path
+    }
     if ($ShipEdge) {
         $mesh = 'Meshes\OSFShipEdge\Floor.nif'
         $files[$mesh] = "$room\$mesh"
@@ -172,7 +183,7 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
-    if (($override -or $TraceExposure) -and (
+    if (($override -or $TraceExposure -or $TraceRenderState) -and (
         $Run.hashes[$plugin] -ne '397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746' -or
         $Run.hashes['Floor.nif'] -ne 'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7')) {
         throw '[blocked] Unexpected lighting comparison master or floor.'
@@ -452,13 +463,15 @@ try {
     $module = @($game.Modules | Where-Object ModuleName -eq 'RoomObserver.dll')
     if ($module.Count -ne 1 -or (Get-FileHash $module[0].FileName).Hash -ne $Run.hashes['RoomObserver.dll']) { throw 'Unexpected observer.' }
     if ($game.Modules.ModuleName -contains 'OSF Seamless Spaceships.dll') { throw 'Shipping plugin loaded.' }
-    if ($TraceExposure) {
-        $probe = @($game.Modules | Where-Object ModuleName -eq 'RoomExposure.dll')
-        if ($probe.Count -ne 1 -or (Get-FileHash -LiteralPath $probe[0].FileName).Hash -ne $Run.hashes['RoomExposure.dll']) {
+    if ($TraceExposure -or $TraceRenderState) {
+        $probeName = if ($TraceRenderState) { 'RoomRenderState.dll' } else { 'RoomExposure.dll' }
+        $mapPrefix = if ($TraceRenderState) { 'Local\OSFRoomRenderState' } else { 'Local\OSFRoomExposure' }
+        $probe = @($game.Modules | Where-Object ModuleName -eq $probeName)
+        if ($probe.Count -ne 1 -or (Get-FileHash -LiteralPath $probe[0].FileName).Hash -ne $Run.hashes[$probeName]) {
             throw '[blocked] Unexpected renderer observer.'
         }
         $traceMap = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting(
-            "Local\OSFRoomExposure-$($game.Id)", [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+            "$mapPrefix-$($game.Id)", [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
         $traceView = $traceMap.CreateViewAccessor(0, 0, [IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
         if ($traceView.ReadUInt32(4) -ne $game.Id -or $traceView.ReadInt64(8) -ne [Diagnostics.Stopwatch]::Frequency) {
             throw '[blocked] Wrong renderer observer process or incomplete hooks.'
@@ -522,11 +535,14 @@ try {
         if ($traceView) {
             try {
                 if (!$game.HasExited) { throw 'Renderer still writing.' }
+                $maxSamples = if ($TraceRenderState) { 65536 } else { 262144 }
+                $sampleBytes = if ($TraceRenderState) { 896 } else { 56 }
+                $traceFile = if ($TraceRenderState) { 'render-state.bin' } else { 'exposure.bin' }
                 $count = $traceView.ReadInt32(0)
-                if ($count -le 0 -or $count -gt 262144) { throw "Invalid renderer sample count $count" }
-                $bytes = [byte[]]::new(16 + 56 * $count)
+                if ($count -le 0 -or $count -gt $maxSamples) { throw "Invalid renderer sample count $count" }
+                $bytes = [byte[]]::new(16 + $sampleBytes * $count)
                 if ($traceView.ReadArray[byte](0, $bytes, 0, $bytes.Length) -ne $bytes.Length) { throw 'Short trace.' }
-                [IO.File]::WriteAllBytes("$($Run.path)\exposure.bin", $bytes)
+                [IO.File]::WriteAllBytes("$($Run.path)\$traceFile", $bytes)
             } catch {
                 $outcome = 'blocked'
                 $message += " Renderer trace unavailable. $_"
