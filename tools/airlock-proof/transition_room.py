@@ -177,14 +177,17 @@ def records(data: bytes, start=0, end=None):
         start = stop
 
 
-def build(docked=False, *, ship_floor=None) -> bytes:
+def build(docked=False, *, ship_floor=None, inset_chamber=False) -> bytes:
     scenery = [closed_door()]
+    if inset_chamber and ship_floor is None:
+        raise ValueError("The chamber control requires the inset ship floor")
     if ship_floor is not None:
         if not docked:
             raise ValueError("The ship floor requires the docked fixture")
         scenery.append(pack_record(b"STAT", SHIP_FLOOR, VERSION, ship_floor))
     ship = cell(0, docked, SHIP_FLOOR if ship_floor is not None else DECK)
-    groups = pack_group(b"STAT", scenery) + pack_group(b"CELL", [ship, cell(1, docked), cell(2, docked)])
+    chamber = cell(2, docked, SHIP_FLOOR if inset_chamber else DECK)
+    groups = pack_group(b"STAT", scenery) + pack_group(b"CELL", [ship, cell(1, docked), chamber])
     rows = list(records(groups))
     entries = {form & 0xFFFFFF: values for _, form, values in rows if form is not None}
     if len(entries) != sum(form is not None for _, form, _ in rows):

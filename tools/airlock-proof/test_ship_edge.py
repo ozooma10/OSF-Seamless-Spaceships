@@ -31,6 +31,21 @@ class ShipEdgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ship_edge.shift_edge(bytes(6897), .2)
 
+    def test_chamber_control_only_changes_the_floor_base(self):
+        with self.assertRaises(ValueError):
+            build(docked=True, inset_chamber=True)
+        floor = [(b"MODL", ship_edge.MODEL + b"\0")]
+        inset = build(docked=True, ship_floor=floor)
+        both = build(docked=True, ship_floor=floor, inset_chamber=True)
+        # Match the serialized REFR by ID, original base and exact pose.
+        pose = struct.pack("<6f", -2, -2, 0, 0, 0, 0)
+        old = struct.pack("<4sHI4sH", b"NAME", 4, DECK, b"DATA", len(pose)) + pose
+        new = struct.pack("<4sHI4sH", b"NAME", 4, SHIP_FLOOR, b"DATA", len(pose)) + pose
+        self.assertEqual(inset.count(old), 1)
+        self.assertEqual(both, inset.replace(old, new))
+        refs = {form: fields for kind, form, fields in records(both) if kind == b"REFR"}
+        self.assertEqual(refs[LOCAL | 0x8B0][b"NAME"], struct.pack("<I", SHIP_FLOOR))
+
     @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
     def test_only_the_near_collision_face_moves(self):
         data = Path(os.environ["STARFIELD_DATA"])

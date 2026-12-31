@@ -67,11 +67,14 @@ def floor_fields(master):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path, help="Starfield Data folder")
-    parser.add_argument("--edge", choices=EDGES, required=True)
+    parser.add_argument("--edge", choices=(*EDGES, "BothInset"), required=True)
     args = parser.parse_args()
-    edge = EDGES[args.edge]
+    # Reuse the identical inset model on the chamber side of the open door.
+    # Only the temporary chamber floor reference changes from the Inset run.
+    both = args.edge == "BothInset"
+    edge = EDGES["Inset" if both else args.edge]
     model = shift_edge(read_floor(args.data / "Starfield - MeshesPatch.ba2"), edge)
-    plugin = build(docked=True, ship_floor=floor_fields(args.data / "Starfield.esm"))
+    plugin = build(docked=True, ship_floor=floor_fields(args.data / "Starfield.esm"), inset_chamber=both)
     folder = OUT / args.edge
     mesh = folder / "Meshes" / MODEL.decode("ascii")
     mesh.parent.mkdir(parents=True, exist_ok=True)
