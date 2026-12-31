@@ -90,6 +90,32 @@ All 16 pairs matched within 0.05 mm horizontally. Before the sill, both sets of 
 
 All five stock walks stayed level. Mounted peaks were +11.809, 0, +13.376, +5.772 and +4.453 mm. The four rises peaked at Y +0.104 to +0.116 m, earlier than the filmed sample. The mounted passage can reproduce an over-limit rise without a transfer. The contacting shape remains unknown. Keep the strict ship check. The harness pass denotes survey coverage only. See `Deck-comparison.md`, `Deck-comparison.html` and `matched-deck.json` in the run folder.
 
+### Isolating the Silent Runner floor edge
+
+Run only with the private `-ShipDeck` survey above. Build one variant from the local Starfield Data folder, then add `'-ShipEdge','Inset'` or `'-ShipEdge','Extended'` to the queue arguments. Pin the variant ESM and NIF together with the same RoomObserver DLL. Omit `-ShipEdge` and use the original ESM for the ordinary survey. Keep generated game data local.
+
+```powershell
+# Set $env:STARFIELD_DATA to the installed game's Data folder.
+$edge = 'Inset' # or 'Extended'
+python -B tools/airlock-proof/ship_edge.py --data $env:STARFIELD_DATA --edge $edge
+python -B -m unittest discover -s tools/airlock-proof
+$bin = 'build\airlock-proof'
+$variant = "$bin\ship-edge\$edge"
+$payload = "$variant\OSFDockedRoom.esm","$variant\Meshes\OSFShipEdge\Floor.nif","$bin\RoomObserver.dll"
+```
+
+Reference `000830` alone points at the private static `000804`. Both variants have the same ESM. The builder checks the exact patch model and changes seven floats in its Havok box. They set the Y half extent, Y center, four near vertices and near plane. The top, far edge, radius and rendered geometry stay fixed. The baseline and both variants used the same observer DLL.
+
+| Floor collision edge | Run | Walks with a rise | At least 10 mm | Maximum | Median local Y of positive peaks |
+|---|---|---:|---:|---:|---:|
+| Original at 0 | `20261231-035011-104` | 4/5 | 2/5 | +13.376 mm | +111.64 mm |
+| Inset to +200 mm | `20261231-045106-171` | 3/5 | 0/5 | +8.016 mm | +94.52 mm |
+| Extended to −250 mm | `20261231-045659-408` | 5/5 | 0/5 | +8.537 mm | −152.98 mm |
+
+The inset at `9a018f6` left all eleven mounted drops unchanged to 0.001 mm. The extension at `54e0ef3` moved the median first peak 264.62 mm toward the ship. At Y −250.3 and −100.3 mm the mounted drops changed from −5.273 mm to −0.107 and +0.002 mm respectively. All stock walks stayed level. All three mounted configurations still settled 5.275 mm above stock at +176.7 mm. The two new surveys matched 16/16 positions each and retained the dock, both links and both models in 125/125 and 105/105 observations between ship checkpoints.
+
+The exposed floor edge can produce a walking rise. Insetting it did not remove the original step. The player samples cannot distinguish overlapping support or identify the contacting body. Neither variant justifies changing the ordinary fixture or the 10 mm limit. The next useful ship measurement is to identify which surfaces support the player near Y = 0 with the inset. See `Deck-comparison.md` and `Deck-comparison.html` in the extended ship run for all three traces.
+
 ### Extended Den arrival survey
 
 Run separately with `-ScriptArgs '-Docked','-DockTarget','TheDen','-DeckProfile','-WalkDeck','-ExtendDen'` and `-TimeoutMinutes 10` on the queue. Run `20261231-035614-130-DenDeckProfile` at `c560fec` used the same observer and ESM as the ship survey. Each pass used the stock boarding doors and two sweeps of eight starts. All 16 pairs matched within 0.859 mm horizontally and 0.216 mm vertically. All 59 stock and 60 mounted station observations retained docking, links and both models.
