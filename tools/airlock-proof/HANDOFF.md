@@ -271,6 +271,23 @@ Both exits failed at 84.11 and 76.57. No blanks were detected in 807 frames. The
 
 Exclude attempt `20261231-155949-481` from the film comparison. A 333.39 ms ship entry gap and only two outbound hold samples left coverage incomplete. The covered return peak was 70.28. Height was unverified at −2731.7 mm outside the surveyed range. Both attempts removed all four temporary directories. See `entry-exposure/Exposure-comparison.html`, `Exposure-comparison.md`, `preset-checks.json`, `cross-run.json` and `partial-run.json` in the repeat's folder alongside both MP4s and `visibility.json`.
 
+### Reading the renderer's exposure at both entrances
+
+The private trace is optional. Keep the pinned Flush RoomObserver and the same EV2 film recipe. Build the separate observer with `xmake build -y RoomExposure`. Add `build/airlock-proof/RoomExposure.dll` and `tools/airlock-proof/observer/RoomExposure.cpp` to the pinned files and append `-TraceExposure` alongside `-ChamberEV2` for a requested repeat. The runner verifies the Steam executable, Address Library and loaded DLL, retains the process-specific mapping through shutdown and saves `exposure.bin`. No trace DLL is installed in normal profiles.
+
+Run the usual film scorer, then `python -B tools/airlock-proof/renderer_exposure.py <run folder>` in the same environment. Redirect its JSON to `renderer-exposure.json`. Exit 0 means the entrance observations are covered. Exit 2 flags missing or ambiguous coverage. The replay pairs each fixed or camera calculation with the view constant on its own render thread. It requires one scene before the change, one after it and a single handoff across the combined window with gaps below 100 ms. The time origin is the peak recorded change. See OSF RE `rendering.doorway_portals` at `0c74bff` for the verified call sites and limits.
+
+Run `20261231-161839-732` at `b27bd60` with replay `29c7c09` compared to the previous EV2 film `20261231-160432-166`. The room, floor, EV2 override, original observer, save, film dimensions and height scorer matched. All 44,542 trace records were read.
+
+| Entry from | Last EV4 view (ms) | First EV2 view (ms) | EV2 chamber views | Previous peak | Traced peak | Traced held |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Silent Runner | −128.54 | −36.49 | 373 | 68.20 | 66.36 | 66.22 |
+| The Den | −49.78 | −16.48 | 371 | 70.81 | 70.33 | 70.41 |
+
+**Both thresholds used fixed EV4 and both chamber visits used fixed EV2.** The galaxy cell lookup alone would have suggested automatic exposure. In the chamber the resolved form was 0003605E and the base settings, lighting input and renderer agreed. The published multiplier changed from 0.05208333 to 0.20833333. Each exit briefly showed two automatic samples before EV4 resumed. CPU samples and film frames share a clock. These timings cannot identify an individual GPU presentation or distinguish the chamber cell from the volume since both select EV2. The prior EV4 control has no renderer trace. Trace it separately before attributing the persistent visual difference to another rendering stage.
+
+Both exits failed visually at 104.83 and 81.26. No blanks in 782 frames. Maximum transfer gap 80.80 ms. All four native transfers completed with no intervention, load or fade. Both models, placements, dock and original links held through 54/54 observations. Orbit held twice, the return restored Wolf, intentional release succeeded and all four temporary directories were removed. **The unchanged height check failed** during The Den descent. Landing error was +0.136 mm at −2751.7 mm. At −2451.9 mm line 194 measured +28.700 mm against a lower bound of +46.473 mm, an error of −17.773 mm. See `renderer/Renderer-exposure.html`, both MP4s and `visibility.json` in the trace run.
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.
