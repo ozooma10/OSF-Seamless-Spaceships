@@ -1,15 +1,17 @@
 // Private Steam 1.16.244 airlock visual continuity prototype.
 // Keeps the pinned EV4 control RoomObserver.dll untouched while testing:
-//   1. Non-destructive isolation of foreign host LIGHs and OBB-overlapping host
+//   1. Non-destructive isolation of foreign host LIGHs and VolumeDB OBB-overlapping host
 //      BSReflectionProbes and BSDiffuseProbes in mounted airlock passages
 //      (zero TESForm / save mutation; reversible runtime edits).
 //   2. Preserving the chamber's fixed-EV4 IMGS across MovePlayerToInteriorCell exits and the
 //      subsequent GalaxyCell ImageSpaceManager::Update frames until the endpoint volume takes over.
-//   3. Snapping SceneDB HDR exposure adaptation on airlock volume entry and copying live
-//      PreExposure across scenes synchronously on handoffs so Frame 0 never starts cold.
-//   4. Eliminating Frame-0 prb=0 reflection dropouts: preserving warm probe captureCount across
-//      handoffs (suppressing ProbeSettings forceResetFrame) and supplying Cell_ShipInteriorCube.dds
-//      as the shared Global IBL fallback while mounted so first-visit Frame 0 never flashes black.
+//   3. Rapid HDR exposure convergence via bInstantLightAdapt on airlock volume entry and copying
+//      live PreExposure across scenes synchronously on handoffs so Frame 0 never starts cold.
+//   4. Eliminating Frame-0 prb=0 reflection dropouts: moving RenderSceneSubGraph[100]
+//      ReflectionProbe to [37] (immediately after [36] Lighting, before [41] Probe / [43] Indirect),
+//      packing freshly 6-face-queued Frame-0 probes in ProbePack so Frame 0 renders, blends and
+//      samples the local cubemap + SH in the same frame, suppressing ProbeSettings forceResetFrame
+//      across handoffs, and supplying Cell_ShipInteriorCube.dds as the shared Global IBL fallback.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -21,6 +23,7 @@
 #include <numbers>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -32,23 +35,32 @@ namespace
     //   - ID 102642 + 0x1F75: call TESObjectCELL::GetImageSpace(newCell) (0xAEEDA0) -> [ImageSpaceManager+8].
     //   - ID 102642 + 0x1F88: call TESCell_GetEnvData(newCell) (0xAEEE40, ID 62677) -> SetBaseImageSpace (+0x40).
     //   - ID 62677 + 0x60: call 0xAEED00 inside TESCell_GetEnvData (queried for GalaxyCell 00018343 on exit).
-    //   - ID 63500 (0xB5A960): GetReflectionProbeNode(TESObjectREFR*) -> NiAVObject* (vtable 0x4D71870).
-    //   - ID 63503 (0xB5AD30): GetDiffuseProbeNode(TESObjectREFR*) -> NiAVObject* (same vtable 0x4D71870).
+    //   - ID 63500 (0xB5A960): GetReflectionProbeNode(TESObjectREFR*) -> BSReflectionProbe (0x170 B;
+    //     VolumeDB handle at +0x134, fallback halfExtents at +0x13C; verified in GetOBB 0x2496F10).
+    //   - ID 63503 (0xB5AD30): GetDiffuseProbeNode(TESObjectREFR*) -> BSDiffuseProbe (0x1B0 B;
+    //     VolumeDB handle at +0x188, fallback halfExtents at +0x194; verified at 0x2482EA0..0x2482F70).
     //   - ID 69262 (0xD65660): Sky_UpdateGIFallbackCubemap; +0x0A1 (interior), +0x2E3 (exterior/space),
     //     +0x5F2 (empty fallback) intern the Global IBL cubemap path into SceneNodeDB+0x138.
     //   - ID 140411 + 0x1F72 (0x2921A02): call PrepareReflectionProbe(sub30, cam, settings, view) inside
     //     SceneSetupRenderPass_Prepare; view+0x24 is view->scene and settings+0x18 is forceResetFrame
     //     (0xFFFFFFFF disables the 0x29BA1C1 captureCount=0 wipe on already-warm cubemaps).
-    //   - ID 837401 (0x5975168): SceneDB; +0x08 generations, +0xDC capacity;
-    //     +0xF8 PreExposure column (+0x40 indexToSlot, +0x3C8 dense rows, stride 0x20, +0x00 float* pPreExposure;
-    //       verified at 0x29212E5..0x2921328 and GPU readback xchg at 0x299C3A9..0x299C3E5);
-    //     +0x130 -> +0x38 -> +0x08 array of 24-byte HDR adaptation entries (+0x00 GPU buffer ptr,
-    //       +0x10 uint8_t bInitHistory; verified at 0x2986801..0x2987002, self-cleared after snap).
+    //   - ID 140411 + 0x2164 (0x2921BF4): call ProbePack(packCtx, probeHandle, idx) (ID 140433, 0x2924FD0);
+    //     queues 6-face captures at 0x2925135..0x29252CA, checks captureCount > 0 at 0x29252F1, and reads
+    //     fadeWeight at 0x29255A9.
+    //   - ID 834950 (0x5934640) & ID 835180 (0x5937B60): writable .data RenderSceneSubGraph pass descriptor
+    //     array (101 entries, stride 0x88). All 43 inputs of [100] ReflectionProbe are produced by [0..36]
+    //     (last producer [36] Lighting -> ClusteredDataLists); [40] Probe and [42] Indirect consume its outputs.
+    //   - ID 837387 (0x59750F8): ReflectionProbeDB; +0x08 generations, +0xDC capacity, +0x160 runtime tables
+    //     (+0x08 fadeState[idx]{fadingIn, fadeWeight}, +0x20 captureCount[idx]{count, blendAge},
+    //      +0x28 captureJob[idx]{flags, startFace, endFace}, +0x38 state[idx], +0x40 vramSlot[idx]).
+    //   - ID 837389 (0x5975108): VolumeDB; +0x10 generations (cap 0x800), +0xF0 -> +0x08 -> +0x08 rows
+    //     (stride 0x28: +0x00 center, +0x0C halfExtents, +0x18 quat[4] xyzw).
+    //   - ID 837401 (0x5975168): SceneDB; +0x08 generations, +0xDC capacity, +0xF8 PreExposure column
+    //     (+0x40 indexToSlot, +0x3C8 dense rows, stride 0x20, +0x00 float* pPreExposure).
+    //   - ID 933208 (0x5F9FB10): bInstantLightAdapt (1-byte global in .data; sole .text xref 0x2986E43 in
+    //     HDRHistogramReadLightAdapt_Exec, forcing adaptRateUp = adaptRateDown = 0.8 per frame).
     //   - ExtraLight (ExtraDataType::kLight = 0x27) + 0x18: BSLight* (NiAVObject*, verified at 0x0F9B0B6);
     //     +0x198 fade, +0x19C baseIntensity, +0x1A0 altIntensity, +0x367 dirty byte.
-    //   - BSReflectionProbe / BSDiffuseProbe +0x194: NiPoint3 halfExtents (verified at 0x2482624 / 0x2483011).
-    //   - NiAVObject::UpdateWorldData(nullptr) (vtable +0x278) commits LightDB / ProbeDB immediately;
-    //     NiAVObject::flags bit 45 (1ULL << 45, verified at 0x2BD50C7) skips parent*local multiply when set.
     constexpr std::uint64_t kMovePlayerToInteriorCellId = 102642;
     constexpr std::ptrdiff_t kMovePlayerCellImageSpaceCallOffset = 0x1F75;
     constexpr std::ptrdiff_t kMovePlayerCellEnvCallOffset = 0x1F88;
@@ -62,31 +74,55 @@ namespace
     constexpr std::ptrdiff_t kSkyCubemapDefaultCallOffset = 0x5F2;
     constexpr std::uint64_t kSceneSetupPrepareId = 140411;
     constexpr std::ptrdiff_t kPrepareReflectionProbeCallOffset = 0x1F72;
+    constexpr std::ptrdiff_t kProbePackCallOffset = 0x2164;
+    constexpr std::uint64_t kRenderSceneSubGraphId = 834950;
+    constexpr std::uint64_t kReflectionProbePassId = 835180;
+    constexpr std::uint64_t kReflectionProbeDbId = 837387;
+    constexpr std::uint64_t kVolumeDbId = 837389;
     constexpr std::uint64_t kSceneDbId = 837401;
+    constexpr std::uint64_t kInstantLightAdaptId = 933208;
 
     constexpr RE::TESFormID kPostEffectVolumeBaseId = 0x43u;
     constexpr std::uint32_t kHandleIndexMask = 0x00FFFFFFu;
     constexpr std::uint32_t kInvalidHandle = 0x00FFFFFFu;
+    constexpr std::uint32_t kInvalidSlot = 0xFFFFFFFFu;
     constexpr std::uint32_t kNoProbeResetFrame = 0xFFFFFFFFu;
+
+    constexpr std::size_t kRenderScenePassStride = 0x88;
+    constexpr std::size_t kLightingPassIndex = 36;
+    constexpr std::size_t kTargetReflectionProbeIndex = 37;
+    constexpr std::size_t kSourceReflectionProbeIndex = 100;
 
     constexpr std::ptrdiff_t kExtraLightPtrOffset = 0x18;
     constexpr std::ptrdiff_t kBsLightFadeOffset = 0x198;
     constexpr std::ptrdiff_t kBsLightBaseIntensityOffset = 0x19C;
     constexpr std::ptrdiff_t kBsLightAltIntensityOffset = 0x1A0;
     constexpr std::ptrdiff_t kBsLightDirtyByteOffset = 0x367;
-    constexpr std::ptrdiff_t kProbeHalfExtentsOffset = 0x194;
 
-    constexpr std::ptrdiff_t kSceneDbGenerationsOffset = 0x08;
-    constexpr std::ptrdiff_t kSceneDbCapacityOffset = 0xDC;
+    constexpr std::ptrdiff_t kReflectionProbeVolumeHandleOffset = 0x134;
+    constexpr std::ptrdiff_t kReflectionProbeHalfExtentsOffset = 0x13C;
+    constexpr std::ptrdiff_t kDiffuseProbeVolumeHandleOffset = 0x188;
+    constexpr std::ptrdiff_t kDiffuseProbeHalfExtentsOffset = 0x194;
+
+    constexpr std::uint32_t kVolumeDbCapacity = 0x800u;
+    constexpr std::ptrdiff_t kVolumeDbGenerationsOffset = 0x10;
+    constexpr std::ptrdiff_t kVolumeDbObbColOffset = 0xF0;
+    constexpr std::size_t kVolumeDbObbStride = 0x28;
+
+    constexpr std::ptrdiff_t kDbGenerationsOffset = 0x08;
+    constexpr std::ptrdiff_t kDbCapacityOffset = 0xDC;
     constexpr std::ptrdiff_t kSceneDbPreExposureColOffset = 0xF8;
-    constexpr std::ptrdiff_t kSceneDbRenderStateOffset = 0x130;
     constexpr std::ptrdiff_t kDbColIndexToSlotOffset = 0x40;
     constexpr std::ptrdiff_t kDbColRowsOffset = 0x3C8;
     constexpr std::size_t kPreExposureRowStride = 0x20;
-    constexpr std::ptrdiff_t kSceneRenderStateAdaptHolderOffset = 0x38;
-    constexpr std::ptrdiff_t kSceneAdaptArrayOffset = 0x08;
-    constexpr std::size_t kSceneAdaptEntryStride = 0x18;
-    constexpr std::ptrdiff_t kSceneAdaptInitHistoryOffset = 0x10;
+
+    constexpr std::ptrdiff_t kProbeDbRuntimeOffset = 0x160;
+    constexpr std::ptrdiff_t kProbeRuntimeFadeStateOffset = 0x08;
+    constexpr std::ptrdiff_t kProbeRuntimeCaptureCountOffset = 0x20;
+    constexpr std::ptrdiff_t kProbeRuntimeCaptureJobOffset = 0x28;
+    constexpr std::ptrdiff_t kProbeRuntimeStateOffset = 0x38;
+    constexpr std::ptrdiff_t kProbeRuntimeVramSlotOffset = 0x40;
+    constexpr std::ptrdiff_t kProbeRuntimeArrayDataOffset = 0x08;
 
     constexpr std::ptrdiff_t kViewSceneHandleOffset = 0x24;
     constexpr std::ptrdiff_t kProbeSettingsResetFrameOffset = 0x18;
@@ -105,10 +141,11 @@ namespace
 
     constexpr std::uint64_t kExitImgsPreserveWindowMs = 500u;
     constexpr std::uint64_t kProbeResetPreserveWindowMs = 500u;
-    constexpr std::uint64_t kVolumeEntrySnapWindowMs = 1800u;
+    constexpr std::uint64_t kVolumeEntryAdaptWindowMs = 1200u;
 
     std::atomic<bool> g_taskPending{};
     std::atomic<bool> g_airlockMounted{};
+    std::atomic<bool> g_renderGraphReordered{};
     std::atomic<RE::TESFormID> g_fixtureIndex{};
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_lastPlayerCell{};
@@ -116,9 +153,10 @@ namespace
     std::atomic<std::uint32_t> g_lastActiveSceneHandle{ kInvalidHandle };
     std::atomic<std::uint64_t> g_preserveExitImgsUntilMs{};
     std::atomic<std::uint64_t> g_preserveProbesUntilMs{};
+    std::atomic<std::uint64_t> g_instantAdaptUntilMs{};
     std::atomic<bool> g_loggedExitCellImgs{};
     std::atomic<bool> g_loggedProbePreserve{};
-    std::atomic<std::uint64_t> g_snapExposureUntilMs{};
+    std::atomic<std::uint32_t> g_frame0PackedCount{};
 
     struct SavedLight
     {
@@ -140,6 +178,25 @@ namespace
         std::uint32_t minFaces{ 2u };
         std::uint32_t captureReq{ 2u };
         float fadeInHysteresis{ 0.98f };
+    };
+
+    struct LocalObb
+    {
+        RE::NiPoint3 center{};
+        RE::NiPoint3 halfExtents{};
+        float qx{};
+        float qy{};
+        float qz{};
+        float qw{ 1.0f };
+        bool fromVolumeDb{};
+    };
+
+    struct ProbeKindSpec
+    {
+        const char* name;
+        GetProbeNodeFn getter;
+        std::ptrdiff_t volumeHandleOffset;
+        std::ptrdiff_t halfExtentsOffset;
     };
 
     struct EndpointFrame
@@ -185,6 +242,7 @@ namespace
     // Main-thread (TaskQueue drain) owned state only.
     std::array<EndpointState, 2> g_endpoints{};
     SavedProbeIni g_probeIni{};
+    std::optional<std::uint8_t> g_savedInstantLightAdapt{};
     bool g_playerInEndpointVolume{};
 
     template <class T>
@@ -195,6 +253,12 @@ namespace
         return value;
     }
 
+    template <class T>
+    void WriteField(std::byte* base, std::ptrdiff_t offset, const T& value) noexcept
+    {
+        std::memcpy(base + offset, &value, sizeof(T));
+    }
+
     [[nodiscard]] float Distance(const RE::NiPoint3& a, const RE::NiPoint3& b) noexcept
     {
         const float dx = a.x - b.x;
@@ -203,60 +267,92 @@ namespace
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    [[nodiscard]] RE::NiPoint3 RotateByConjugateQuat(const RE::NiPoint3& v, float qx, float qy, float qz, float qw) noexcept
+    {
+        const float lenSq = qx * qx + qy * qy + qz * qz + qw * qw;
+        if (lenSq <= 1e-6f) {
+            return v;
+        }
+        const float invLen = 1.0f / std::sqrt(lenSq);
+        const float x = -qx * invLen;
+        const float y = -qy * invLen;
+        const float z = -qz * invLen;
+        const float w = qw * invLen;
+
+        // v' = v + 2 * w * (q_xyz x v) + 2 * (q_xyz x (q_xyz x v))
+        const float tx = 2.0f * (y * v.z - z * v.y);
+        const float ty = 2.0f * (z * v.x - x * v.z);
+        const float tz = 2.0f * (x * v.y - y * v.x);
+        return {
+            v.x + w * tx + (y * tz - z * ty),
+            v.y + w * ty + (z * tx - x * tz),
+            v.z + w * tz + (x * ty - y * tx),
+        };
+    }
+
     [[nodiscard]] bool IsMountedEndpoint(RE::TESFormID cellId) noexcept
     {
         return cellId != 0 &&
                (cellId == g_endpointCells[0].load() || cellId == g_endpointCells[1].load());
     }
 
-    // Request instant exposure adaptation (bInitHistory = 1) on every live scene slot with an
-    // allocated GPU adaptation buffer. HDRHistogramReadLightAdapt_Exec self-clears the flag.
-    [[nodiscard]] std::uint32_t SnapExposureHistory() noexcept
+    // Move [100] ReflectionProbe to [37] (right after [36] Lighting) in RenderSceneSubGraph before
+    // MainRenderGraph builds, so newly captured Frame-0 cubemaps + SH are blended BEFORE [41] Probe
+    // and [43] Indirect consume ReflectionCubemapArray_Blended and ReflectionProbeSHAtlas_Blended.
+    [[nodiscard]] bool ReorderReflectionProbeSubGraph() noexcept
     {
-        const auto dbAddr = REL::ID(kSceneDbId).address();
-        if (!dbAddr) {
-            return 0;
-        }
-        const auto* sceneDb = *reinterpret_cast<const std::byte* const*>(dbAddr);
-        if (!sceneDb) {
-            return 0;
-        }
-        const auto capacity = ReadField<std::uint32_t>(sceneDb, kSceneDbCapacityOffset);
-        const auto* generations = ReadField<const std::uint8_t*>(sceneDb, kSceneDbGenerationsOffset);
-        const auto* renderState = ReadField<const std::byte*>(sceneDb, kSceneDbRenderStateOffset);
-        if (!generations || !renderState || capacity == 0) {
-            return 0;
-        }
-        const auto* adaptHolder = ReadField<const std::byte*>(renderState, kSceneRenderStateAdaptHolderOffset);
-        if (!adaptHolder) {
-            return 0;
-        }
-        auto* adaptArray = ReadField<std::byte*>(adaptHolder, kSceneAdaptArrayOffset);
-        if (!adaptArray) {
-            return 0;
+        const auto tableAddr = REL::ID(kRenderSceneSubGraphId).address();
+        const auto rpAddr = REL::ID(kReflectionProbePassId).address();
+        if (!tableAddr || !rpAddr || rpAddr != tableAddr + kSourceReflectionProbeIndex * kRenderScenePassStride) {
+            REX::WARN("[Continuity] Unexpected RenderSceneSubGraph layout; skipping ReflectionProbe reorder");
+            return false;
         }
 
-        const auto limit = std::min<std::uint32_t>(capacity, 32u);
-        std::uint32_t snapped = 0;
-        for (std::uint32_t i = 0; i < limit; ++i) {
-            if (generations[i] == 0) {
-                continue;
-            }
-            auto* entry = adaptArray + static_cast<std::size_t>(i) * kSceneAdaptEntryStride;
-            const auto* gpuBuffer = ReadField<const void*>(entry, 0);
-            if (!gpuBuffer) {
-                continue;
-            }
-            constexpr std::uint8_t kInit = 1u;
-            std::memcpy(entry + kSceneAdaptInitHistoryOffset, &kInit, sizeof(kInit));
-            ++snapped;
+        auto* table = reinterpret_cast<std::byte*>(tableAddr);
+        const auto* lightingName = ReadField<const char*>(table + kLightingPassIndex * kRenderScenePassStride, 0);
+        const auto* rpName = ReadField<const char*>(table + kSourceReflectionProbeIndex * kRenderScenePassStride, 0);
+        if (!lightingName || !rpName || std::strcmp(lightingName, "Lighting") != 0 ||
+            std::strcmp(rpName, "ReflectionProbe") != 0) {
+            REX::WARN("[Continuity] RenderSceneSubGraph pass names did not match expected slots; skipping reorder");
+            return false;
         }
-        return snapped;
+
+        std::array<std::byte, kRenderScenePassStride> savedRp{};
+        std::memcpy(savedRp.data(), table + kSourceReflectionProbeIndex * kRenderScenePassStride,
+            kRenderScenePassStride);
+        std::memmove(table + (kTargetReflectionProbeIndex + 1) * kRenderScenePassStride,
+            table + kTargetReflectionProbeIndex * kRenderScenePassStride,
+            (kSourceReflectionProbeIndex - kTargetReflectionProbeIndex) * kRenderScenePassStride);
+        std::memcpy(table + kTargetReflectionProbeIndex * kRenderScenePassStride, savedRp.data(),
+            kRenderScenePassStride);
+        REX::INFO("[Continuity] Reordered RenderSceneSubGraph: moved ReflectionProbe [{}] -> [{}] (after Lighting)",
+            kSourceReflectionProbeIndex, kTargetReflectionProbeIndex);
+        return true;
+    }
+
+    void SetInstantLightAdaptActive(bool active) noexcept
+    {
+        const auto addr = REL::ID(kInstantLightAdaptId).address();
+        if (!addr) {
+            return;
+        }
+        auto* flag = reinterpret_cast<std::uint8_t*>(addr);
+        if (active) {
+            if (!g_savedInstantLightAdapt) {
+                g_savedInstantLightAdapt = *flag;
+                *flag = 1u;
+            }
+            return;
+        }
+        if (g_savedInstantLightAdapt) {
+            *flag = *g_savedInstantLightAdapt;
+            g_savedInstantLightAdapt.reset();
+        }
     }
 
     // Copy the departing scene's live PreExposure (*pPreExposure in SceneDB+0xF8) atomically to
     // every other live scene slot so Frame 0 of the destination scene starts at the exact same
-    // adapted PreExposure instead of a cold (e.g. 3.27) or stale value from an earlier visit.
+    // adapted PreExposure instead of a cold or stale value from an earlier visit.
     [[nodiscard]] std::pair<std::uint32_t, float> SyncPreExposureAcrossScenes(std::uint32_t sourceHandle) noexcept
     {
         const auto dbAddr = REL::ID(kSceneDbId).address();
@@ -267,8 +363,8 @@ namespace
         if (!sceneDb) {
             return { 0u, 0.0f };
         }
-        const auto capacity = ReadField<std::uint32_t>(sceneDb, kSceneDbCapacityOffset);
-        const auto* generations = ReadField<const std::uint8_t*>(sceneDb, kSceneDbGenerationsOffset);
+        const auto capacity = ReadField<std::uint32_t>(sceneDb, kDbCapacityOffset);
+        const auto* generations = ReadField<const std::uint8_t*>(sceneDb, kDbGenerationsOffset);
         const auto* preExpCol = ReadField<const std::byte*>(sceneDb, kSceneDbPreExposureColOffset);
         if (!generations || !preExpCol || capacity == 0) {
             return { 0u, 0.0f };
@@ -327,14 +423,6 @@ namespace
         return { copied, sourceVal };
     }
 
-    void ArmExposureSnapWindow(std::uint64_t durationMs) noexcept
-    {
-        const auto target = ::GetTickCount64() + durationMs;
-        auto current = g_snapExposureUntilMs.load();
-        while (current < target && !g_snapExposureUntilMs.compare_exchange_weak(current, target)) {
-        }
-    }
-
     // Preserve the airlock chamber's fixed-EV4 Hable+Space LUT IMGS and EnvData on Room -> Endpoint exits
     // so MovePlayerToInteriorCell overwrites neither [ImageSpaceManager+8] (+0x1F75) nor [+0x40] (+0x1F88)
     // with the destination cell's auto-exposure XCIM during the frames before the endpoint PostEffectVolume ticks.
@@ -353,9 +441,9 @@ namespace
                             const auto now = ::GetTickCount64();
                             g_preserveExitImgsUntilMs = now + kExitImgsPreserveWindowMs;
                             g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                            g_instantAdaptUntilMs = 0;
                             g_loggedExitCellImgs = false;
                             g_loggedProbePreserve = false;
-                            g_snapExposureUntilMs = 0;
                             const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                             REX::INFO("[Continuity] Preserved chamber IMGS+EnvData on exit to {:08X} (from {:08X}) syncedPreExp={:.3f} (scenes={})",
                                 nextCellId, roomId, preExp, copied);
@@ -366,8 +454,8 @@ namespace
                     if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
                         const auto now = ::GetTickCount64();
                         g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                        g_instantAdaptUntilMs = 0;
                         g_loggedProbePreserve = false;
-                        g_snapExposureUntilMs = 0;
                         const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                         REX::INFO("[Continuity] Synced PreExposure on entry to {:08X} (from {:08X}) preExp={:.3f} (scenes={})",
                             roomId, prevCellId, preExp, copied);
@@ -430,8 +518,7 @@ namespace
                 if (untilMs != 0 && ::GetTickCount64() < untilMs) {
                     const auto prevResetFrame = ReadField<std::uint32_t>(settings, kProbeSettingsResetFrameOffset);
                     if (prevResetFrame != kNoProbeResetFrame) {
-                        std::memcpy(settings + kProbeSettingsResetFrameOffset, &kNoProbeResetFrame,
-                            sizeof(kNoProbeResetFrame));
+                        WriteField(settings, kProbeSettingsResetFrameOffset, kNoProbeResetFrame);
                         if (!g_loggedProbePreserve.exchange(true)) {
                             REX::INFO("[Continuity] Suppressed reflection probe resetFrame={} across airlock handoff",
                                 prevResetFrame);
@@ -445,10 +532,88 @@ namespace
         inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kPrepareReflectionProbeCallOffset, Modified };
     };
 
+    // When RenderSceneSubGraph has moved ReflectionProbe ahead of Probe/Indirect, a freshly allocated
+    // probe whose full 6 faces [0..5] are queued for capture this frame will be rendered and 100%-snapped
+    // into ReflectionCubemapArray_Blended + ReflectionProbeSHAtlas_Blended BEFORE Indirect runs on Frame 0.
+    // Temporarily satisfy ProbePack's captureCount > 0 check and fadeWeight = 1.0 so Frame 0 packs and
+    // samples the probe immediately (eliminating the 1-frame prb=0 dropout), then restore captureCount=0
+    // and fadeWeight=0.0 before returning so BlendAllReflectionProbes still treats it as a clean Frame-0 snap.
+    struct ProbePackHook
+    {
+        static void Modified(void* packCtx, std::uint32_t probeHandle, std::uint32_t idx)
+        {
+            if (!g_airlockMounted.load() || !g_renderGraphReordered.load() || probeHandle == kInvalidHandle) {
+                Original(packCtx, probeHandle, idx);
+                return;
+            }
+
+            const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
+            const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+            if (!probeDb) {
+                Original(packCtx, probeHandle, idx);
+                return;
+            }
+
+            const auto probeIdx = probeHandle & kHandleIndexMask;
+            const auto probeGen = static_cast<std::uint8_t>(probeHandle >> 24);
+            const auto capacity = ReadField<std::uint32_t>(probeDb, kDbCapacityOffset);
+            const auto* generations = ReadField<const std::uint8_t*>(probeDb, kDbGenerationsOffset);
+            const auto* runtime = ReadField<const std::byte*>(probeDb, kProbeDbRuntimeOffset);
+            if (!generations || !runtime || probeIdx >= capacity || probeGen == 0 || generations[probeIdx] != probeGen) {
+                Original(packCtx, probeHandle, idx);
+                return;
+            }
+
+            auto resolveTable = [&](std::ptrdiff_t fieldOffset) noexcept -> std::byte* {
+                const auto* holder = ReadField<const std::byte*>(runtime, fieldOffset);
+                return holder ? ReadField<std::byte*>(holder, kProbeRuntimeArrayDataOffset) : nullptr;
+            };
+            auto* fadeTable = resolveTable(kProbeRuntimeFadeStateOffset);
+            auto* countTable = resolveTable(kProbeRuntimeCaptureCountOffset);
+            const auto* jobTable = resolveTable(kProbeRuntimeCaptureJobOffset);
+            const auto* stateTable = resolveTable(kProbeRuntimeStateOffset);
+            const auto* slotTable = resolveTable(kProbeRuntimeVramSlotOffset);
+            if (!fadeTable || !countTable || !jobTable || !stateTable || !slotTable) {
+                Original(packCtx, probeHandle, idx);
+                return;
+            }
+
+            const auto countOff = static_cast<std::ptrdiff_t>(probeIdx) * 8;
+            const auto jobOff = static_cast<std::ptrdiff_t>(probeIdx) * 12;
+            const auto slotOff = static_cast<std::ptrdiff_t>(probeIdx) * 4;
+            const auto captureCount = ReadField<std::uint32_t>(countTable, countOff);
+            const auto state = ReadField<std::uint8_t>(stateTable, static_cast<std::ptrdiff_t>(probeIdx));
+            const auto jobFlags = ReadField<std::uint32_t>(jobTable, jobOff);
+            const auto startFace = ReadField<std::uint32_t>(jobTable, jobOff + 4);
+            const auto endFace = ReadField<std::uint32_t>(jobTable, jobOff + 8);
+            const auto vramSlot = ReadField<std::uint32_t>(slotTable, slotOff);
+
+            if (captureCount == 0 && state == 0 && (jobFlags & 1u) != 0 &&
+                startFace == 0 && endFace >= 5 && vramSlot != kInvalidSlot) {
+                const auto origFade = ReadField<float>(fadeTable, countOff + 4);
+                WriteField<std::uint32_t>(countTable, countOff, 1u);
+                WriteField<float>(fadeTable, countOff + 4, 1.0f);
+                const REX::TScopeExit restore([&]() noexcept {
+                    WriteField<std::uint32_t>(countTable, countOff, captureCount);
+                    WriteField<float>(fadeTable, countOff + 4, origFade);
+                });
+                const auto n = g_frame0PackedCount.fetch_add(1u) + 1u;
+                if (n <= 16u) {
+                    REX::INFO("[Continuity] Frame-0 immediate probe pack #{}: handle={:08X} slot={} faces={}..{}",
+                        n, probeHandle, vramSlot, startFace, endFace);
+                }
+                Original(packCtx, probeHandle, idx);
+                return;
+            }
+
+            Original(packCtx, probeHandle, idx);
+        }
+
+        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kProbePackCallOffset, Modified };
+    };
+
     // While the airlock is mounted, supply Cell_ShipInteriorCube.dds as the shared SceneNodeDB+0x138
-    // Global IBL fallback cubemap across Ship, Chamber and Station. Frame 1+ is dominated by our
-    // Priority-3 local BSReflectionProbe; this eliminates the 1-frame pitch-black ceiling flash on
-    // first-visit Frame 0 (prb=0) caused by falling back to outer-space Cell_SpaceCube.dds.
+    // Global IBL fallback cubemap across Ship, Chamber and Station.
     template <std::ptrdiff_t CallOffset>
     struct SkyFallbackCubemapIntern
     {
@@ -519,7 +684,7 @@ namespace
         if (active) {
             // Keep maxCaptures small (2) so the capture free-list (0x29B8790) cannot underflow in large cells.
             // 6 faces renders an entire cubemap in one frame (0x29B8861 clamps to 6); 0.01 hysteresis matches
-            // fReflectionProbeFastUpdateHysteresis so the nearest airlock probe reaches 99% weight on Frame 0.
+            // fReflectionProbeFastUpdateHysteresis so the nearest airlock probe reaches 99% weight on Frame 1.
             g_probeIni.maxCaptures = ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", 2);
             g_probeIni.minFaces = ApplyIniSetting<std::uint32_t>("uMinReflectionProbeFacesToRenderPerFrame:Display", 6u);
             g_probeIni.captureReq = ApplyIniSetting<std::uint32_t>("uReflectionProbeCaptureCountRequirement:Display", 1u);
@@ -582,12 +747,10 @@ namespace
         if (fade == 0.0f && baseInt == 0.0f && altInt == 0.0f) {
             return true;
         }
-        constexpr float kZero = 0.0f;
-        constexpr std::uint8_t kDirty = 1u;
-        std::memcpy(bsLight + kBsLightFadeOffset, &kZero, sizeof(kZero));
-        std::memcpy(bsLight + kBsLightBaseIntensityOffset, &kZero, sizeof(kZero));
-        std::memcpy(bsLight + kBsLightAltIntensityOffset, &kZero, sizeof(kZero));
-        std::memcpy(bsLight + kBsLightDirtyByteOffset, &kDirty, sizeof(kDirty));
+        WriteField(bsLight, kBsLightFadeOffset, 0.0f);
+        WriteField(bsLight, kBsLightBaseIntensityOffset, 0.0f);
+        WriteField(bsLight, kBsLightAltIntensityOffset, 0.0f);
+        WriteField<std::uint8_t>(bsLight, kBsLightDirtyByteOffset, 1u);
         (void)bsLightObj->UpdateWorldData(nullptr);
         return true;
     }
@@ -622,11 +785,10 @@ namespace
                 continue;
             }
             auto* bsLight = reinterpret_cast<std::byte*>(bsLightObj);
-            constexpr std::uint8_t kDirty = 1u;
-            std::memcpy(bsLight + kBsLightFadeOffset, &orig.fade, sizeof(orig.fade));
-            std::memcpy(bsLight + kBsLightBaseIntensityOffset, &orig.baseIntensity, sizeof(orig.baseIntensity));
-            std::memcpy(bsLight + kBsLightAltIntensityOffset, &orig.altIntensity, sizeof(orig.altIntensity));
-            std::memcpy(bsLight + kBsLightDirtyByteOffset, &kDirty, sizeof(kDirty));
+            WriteField(bsLight, kBsLightFadeOffset, orig.fade);
+            WriteField(bsLight, kBsLightBaseIntensityOffset, orig.baseIntensity);
+            WriteField(bsLight, kBsLightAltIntensityOffset, orig.altIntensity);
+            WriteField<std::uint8_t>(bsLight, kBsLightDirtyByteOffset, 1u);
             (void)bsLightObj->UpdateWorldData(nullptr);
         }
         RestoreProbes(state.savedReflectionProbes, GetRefReflectionProbe);
@@ -665,18 +827,65 @@ namespace
         return frame.ToWorld(AirlockCenterLocal(side));
     }
 
-    // Test whether a BSReflectionProbe / BSDiffuseProbe's oriented bounding box (+0x194 halfExtents,
-    // world transform) overlaps the mounted airlock box. Transforming all 8 airlock box corners into
-    // probe-local space gives a conservative AABB overlap test against [-halfExtents, +halfExtents].
-    [[nodiscard]] bool ProbeOverlapsAirlock(const RE::NiAVObject* probe, std::size_t side,
-        const EndpointFrame& frame, RE::NiPoint3& outHalfExtents) noexcept
+    // Read a probe's local OBB from VolumeDB (matching BSReflectionProbe::GetOBB 0x2496F10 and
+    // BSDiffuseProbe::UpdateWorldData 0x2482EA0), falling back to the inline halfExtents field.
+    [[nodiscard]] LocalObb ReadProbeLocalObb(const RE::NiAVObject* probe, const ProbeKindSpec& spec) noexcept
     {
-        const auto rawHalf = ReadField<RE::NiPoint3>(reinterpret_cast<const std::byte*>(probe), kProbeHalfExtentsOffset);
+        const auto* raw = reinterpret_cast<const std::byte*>(probe);
+        LocalObb obb{
+            .center = {},
+            .halfExtents = ReadField<RE::NiPoint3>(raw, spec.halfExtentsOffset),
+            .qx = 0.0f,
+            .qy = 0.0f,
+            .qz = 0.0f,
+            .qw = 1.0f,
+            .fromVolumeDb = false,
+        };
+
+        const auto handle = ReadField<std::uint32_t>(raw, spec.volumeHandleOffset);
+        if (handle == kInvalidHandle) {
+            return obb;
+        }
+        const auto dbAddr = REL::ID(kVolumeDbId).address();
+        const auto* volDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        if (!volDb) {
+            return obb;
+        }
+        const auto idx = handle & kHandleIndexMask;
+        const auto gen = static_cast<std::uint8_t>(handle >> 24);
+        const auto* gens = ReadField<const std::uint8_t*>(volDb, kVolumeDbGenerationsOffset);
+        if (idx >= kVolumeDbCapacity || gen == 0 || !gens || gens[idx] != gen) {
+            return obb;
+        }
+        const auto* col = ReadField<const std::byte*>(volDb, kVolumeDbObbColOffset);
+        const auto* inner = col ? ReadField<const std::byte*>(col, 0x08) : nullptr;
+        const auto* rows = inner ? ReadField<const std::byte*>(inner, 0x08) : nullptr;
+        if (!rows) {
+            return obb;
+        }
+        const auto* entry = rows + static_cast<std::ptrdiff_t>(idx) * kVolumeDbObbStride;
+        obb.center = ReadField<RE::NiPoint3>(entry, 0x00);
+        obb.halfExtents = ReadField<RE::NiPoint3>(entry, 0x0C);
+        obb.qx = ReadField<float>(entry, 0x18);
+        obb.qy = ReadField<float>(entry, 0x1C);
+        obb.qz = ReadField<float>(entry, 0x20);
+        obb.qw = ReadField<float>(entry, 0x24);
+        obb.fromVolumeDb = true;
+        return obb;
+    }
+
+    // Test whether a BSReflectionProbe or BSDiffuseProbe's VolumeDB OBB overlaps the mounted airlock box.
+    [[nodiscard]] bool ProbeOverlapsAirlock(const RE::NiAVObject* probe, const ProbeKindSpec& spec, std::size_t side,
+        const EndpointFrame& frame, RE::NiPoint3& outWorldHalfExtents, bool& outFromVolDb) noexcept
+    {
         const float scale = std::abs(probe->world.scale);
-        if (scale <= 1e-4f || rawHalf.x <= 0.0f || rawHalf.y <= 0.0f || rawHalf.z <= 0.0f) {
+        const auto obb = ReadProbeLocalObb(probe, spec);
+        outFromVolDb = obb.fromVolumeDb;
+        if (scale <= 1e-4f || obb.halfExtents.x <= 0.0f || obb.halfExtents.y <= 0.0f || obb.halfExtents.z <= 0.0f) {
             return false;
         }
-        outHalfExtents = { rawHalf.x * scale, rawHalf.y * scale, rawHalf.z * scale };
+        outWorldHalfExtents = { obb.halfExtents.x * scale, obb.halfExtents.y * scale, obb.halfExtents.z * scale };
+        const float invScale = 1.0f / scale;
         const auto invRot = probe->world.rotate.Transpose();
         const auto& p = probe->world.translate;
         const auto centerLocal = AirlockCenterLocal(side);
@@ -696,28 +905,30 @@ namespace
                         centerLocal.y + static_cast<float>(sy) * kAirlockHalfY,
                         centerLocal.z + static_cast<float>(sz) * kAirlockHalfZ,
                     };
-                    const auto localDelta = invRot * (frame.ToWorld(cornerLocal) - p);
-                    minX = std::min(minX, localDelta.x);
-                    minY = std::min(minY, localDelta.y);
-                    minZ = std::min(minZ, localDelta.z);
-                    maxX = std::max(maxX, localDelta.x);
-                    maxY = std::max(maxY, localDelta.y);
-                    maxZ = std::max(maxZ, localDelta.z);
+                    const auto nodeLocal = (invRot * (frame.ToWorld(cornerLocal) - p)) * invScale;
+                    const auto obbLocal = RotateByConjugateQuat(nodeLocal - obb.center, obb.qx, obb.qy, obb.qz, obb.qw);
+                    minX = std::min(minX, obbLocal.x);
+                    minY = std::min(minY, obbLocal.y);
+                    minZ = std::min(minZ, obbLocal.z);
+                    maxX = std::max(maxX, obbLocal.x);
+                    maxY = std::max(maxY, obbLocal.y);
+                    maxZ = std::max(maxZ, obbLocal.z);
                 }
             }
         }
-        return maxX >= -(outHalfExtents.x + kProbeOverlapMargin) && minX <= (outHalfExtents.x + kProbeOverlapMargin) &&
-               maxY >= -(outHalfExtents.y + kProbeOverlapMargin) && minY <= (outHalfExtents.y + kProbeOverlapMargin) &&
-               maxZ >= -(outHalfExtents.z + kProbeOverlapMargin) && minZ <= (outHalfExtents.z + kProbeOverlapMargin);
+        const float localMargin = kProbeOverlapMargin * invScale;
+        return maxX >= -(obb.halfExtents.x + localMargin) && minX <= (obb.halfExtents.x + localMargin) &&
+               maxY >= -(obb.halfExtents.y + localMargin) && minY <= (obb.halfExtents.y + localMargin) &&
+               maxZ >= -(obb.halfExtents.z + localMargin) && minZ <= (obb.halfExtents.z + localMargin);
     }
 
-    void IsolateProbeKind(std::size_t side, EndpointState& state, const char* kind, GetProbeNodeFn getter,
+    void IsolateProbeKind(std::size_t side, EndpointState& state, const ProbeKindSpec& spec,
         std::unordered_map<RE::TESFormID, SavedProbe>& saved)
     {
         const auto airlockCenter = AirlockCenterWorld(side, state.frame);
         for (const auto id : state.candidateProbeRefs) {
             auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
-            auto* probe = getter(ref);
+            auto* probe = spec.getter(ref);
             if (!probe) {
                 continue;
             }
@@ -728,15 +939,17 @@ namespace
                 continue;
             }
             RE::NiPoint3 halfExtents{};
-            if (!ProbeOverlapsAirlock(probe, side, state.frame, halfExtents)) {
+            bool fromVolDb = false;
+            if (!ProbeOverlapsAirlock(probe, spec, side, state.frame, halfExtents, fromVolDb)) {
                 continue;
             }
             const float dist = Distance(probe->world.translate, airlockCenter);
             const SavedProbe orig{ probe->local, probe->flags };
             saved.emplace(id, orig);
             ApplyProbeIsolation(probe, orig);
-            REX::INFO("[Continuity] Isolated foreign {} side={} cell={:08X} ref={:08X} dist={:.2f} half=({:.2f},{:.2f},{:.2f}) origScale={:.3f}",
-                kind, side, state.cellId, id, dist, halfExtents.x, halfExtents.y, halfExtents.z, orig.local.scale);
+            REX::INFO("[Continuity] Isolated foreign {} side={} cell={:08X} ref={:08X} dist={:.2f} half=({:.2f},{:.2f},{:.2f}) volDb={} origScale={:.3f}",
+                spec.name, side, state.cellId, id, dist, halfExtents.x, halfExtents.y, halfExtents.z,
+                fromVolDb ? 1 : 0, orig.local.scale);
         }
     }
 
@@ -745,8 +958,14 @@ namespace
         if (!state.frame.valid || state.candidateProbeRefs.empty()) {
             return;
         }
-        IsolateProbeKind(side, state, "ReflectionProbe", GetRefReflectionProbe, state.savedReflectionProbes);
-        IsolateProbeKind(side, state, "DiffuseProbe", GetRefDiffuseProbe, state.savedDiffuseProbes);
+        static constexpr ProbeKindSpec kReflectionSpec{
+            "ReflectionProbe", GetRefReflectionProbe, kReflectionProbeVolumeHandleOffset, kReflectionProbeHalfExtentsOffset
+        };
+        static constexpr ProbeKindSpec kDiffuseSpec{
+            "DiffuseProbe", GetRefDiffuseProbe, kDiffuseProbeVolumeHandleOffset, kDiffuseProbeHalfExtentsOffset
+        };
+        IsolateProbeKind(side, state, kReflectionSpec, state.savedReflectionProbes);
+        IsolateProbeKind(side, state, kDiffuseSpec, state.savedDiffuseProbes);
     }
 
     void UpdateEndpoint(std::size_t side, RE::TESFormID fixtureIndex)
@@ -848,11 +1067,12 @@ namespace
         const auto* main = RE::Main::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!main || main->quitGame || main->resetGame || !player || !player->parentCell) {
+            SetInstantLightAdaptActive(false);
             SetProbeConvergenceActive(false);
             g_airlockMounted = false;
             g_preserveExitImgsUntilMs = 0;
             g_preserveProbesUntilMs = 0;
-            g_snapExposureUntilMs = 0;
+            g_instantAdaptUntilMs = 0;
             g_lastPlayerCell = 0;
             g_lastActiveSceneHandle = kInvalidHandle;
             g_endpointCells[0] = 0;
@@ -883,8 +1103,9 @@ namespace
         g_airlockMounted = anyMounted;
         SetProbeConvergenceActive(anyMounted);
 
-        // Snap HDR exposure adaptation history when walking from a host ship/station interior into
-        // our fixed-EV4 airlock PostEffectVolume so adaptation converges before threshold screenshots.
+        // Drive rapid GPU exposure convergence (bInstantLightAdapt = 1 -> 0.8/frame) when walking
+        // from a bright/dark host interior into our fixed-EV4 airlock PostEffectVolume so PreExposure
+        // finishes settling long before reaching the threshold or crossing into the chamber.
         bool inEndpointVolume = false;
         const auto playerPos = player->GetPosition();
         for (std::size_t side = 0; side < g_endpoints.size(); ++side) {
@@ -897,19 +1118,22 @@ namespace
         }
         const auto roomId = g_roomId.load();
         if (inEndpointVolume && !g_playerInEndpointVolume && prevCellId != roomId) {
-            const auto snapped = SnapExposureHistory();
-            ArmExposureSnapWindow(kVolumeEntrySnapWindowMs);
-            REX::INFO("[Continuity] Entered airlock volume in cell={:08X}; armed exposure snap ({}ms, scenes={})",
-                playerCellId, kVolumeEntrySnapWindowMs, snapped);
+            g_instantAdaptUntilMs = ::GetTickCount64() + kVolumeEntryAdaptWindowMs;
+            SetInstantLightAdaptActive(true);
+            REX::INFO("[Continuity] Entered airlock volume in cell={:08X}; enabled bInstantLightAdapt ({}ms)",
+                playerCellId, kVolumeEntryAdaptWindowMs);
         }
         g_playerInEndpointVolume = inEndpointVolume;
 
-        if (const auto snapUntil = g_snapExposureUntilMs.load(); snapUntil != 0) {
-            if (::GetTickCount64() < snapUntil) {
-                (void)SnapExposureHistory();
+        if (const auto adaptUntil = g_instantAdaptUntilMs.load(); adaptUntil != 0) {
+            if (anyMounted && ::GetTickCount64() < adaptUntil) {
+                SetInstantLightAdaptActive(true);
             } else {
-                g_snapExposureUntilMs = 0;
+                g_instantAdaptUntilMs = 0;
+                SetInstantLightAdaptActive(false);
             }
+        } else {
+            SetInstantLightAdaptActive(false);
         }
     }
 
@@ -945,16 +1169,18 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     SFSE::Init(sfse, { .trampoline = true });
     if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled() ||
         !CellImageSpace::Original.GetEnabled() || !PrepareReflectionProbeHook::Original.GetEnabled() ||
-        !SkyFallbackCubemapInterior::Original.GetEnabled() || !SkyFallbackCubemapExterior::Original.GetEnabled() ||
-        !SkyFallbackCubemapDefault::Original.GetEnabled()) {
+        !ProbePackHook::Original.GetEnabled() || !SkyFallbackCubemapInterior::Original.GetEnabled() ||
+        !SkyFallbackCubemapExterior::Original.GetEnabled() || !SkyFallbackCubemapDefault::Original.GetEnabled()) {
         REX::ERROR("[Continuity] Required continuity hooks failed to install");
         return false;
     }
     if (!REL::ID(kGetReflectionProbeNodeId).address() || !REL::ID(kGetDiffuseProbeNodeId).address() ||
-        !REL::ID(kSceneDbId).address()) {
+        !REL::ID(kReflectionProbeDbId).address() || !REL::ID(kVolumeDbId).address() ||
+        !REL::ID(kSceneDbId).address() || !REL::ID(kInstantLightAdaptId).address()) {
         REX::ERROR("[Continuity] Required engine addresses failed to resolve");
         return false;
     }
+    g_renderGraphReordered = ReorderReflectionProbeSubGraph();
     const auto* messages = SFSE::GetMessagingInterface();
     return messages && messages->RegisterListener([](SFSE::MessagingInterface::Message* message) {
         if (message && message->type == SFSE::MessagingInterface::kPostPostDataLoad) {
