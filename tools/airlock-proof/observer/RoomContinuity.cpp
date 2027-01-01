@@ -36,30 +36,39 @@ namespace
     //   - ID 102642 + 0x1F88: call TESCell_GetEnvData(newCell) (0xAEEE40, ID 62677) -> SetBaseImageSpace (+0x40).
     //   - ID 62677 + 0x60: call 0xAEED00 inside TESCell_GetEnvData (queried for GalaxyCell 00018343 on exit).
     //   - ID 63500 (0xB5A960): GetReflectionProbeNode(TESObjectREFR*) -> BSReflectionProbe (0x170 B;
-    //     VolumeDB handle at +0x134, fallback halfExtents at +0x13C; verified in GetOBB 0x2496F10).
+    //     ReflectionProbeDB handle at +0x130, VolumeDB handle at +0x134, fallback halfExtents at +0x13C;
+    //     verified at 0x2496857, 0x2496B46, 0x2496E46 and GetOBB 0x2496F10).
     //   - ID 63503 (0xB5AD30): GetDiffuseProbeNode(TESObjectREFR*) -> BSDiffuseProbe (0x1B0 B;
     //     VolumeDB handle at +0x188, fallback halfExtents at +0x194; verified at 0x2482EA0..0x2482F70).
     //   - ID 69262 (0xD65660): Sky_UpdateGIFallbackCubemap; +0x0A1 (interior), +0x2E3 (exterior/space),
     //     +0x5F2 (empty fallback) intern the Global IBL cubemap path into SceneNodeDB+0x138.
     //   - ID 140411 + 0x1F72 (0x2921A02): call PrepareReflectionProbe(sub30, cam, settings, view) inside
-    //     SceneSetupRenderPass_Prepare; view+0x24 is view->scene and settings+0x18 is forceResetFrame
-    //     (0xFFFFFFFF disables the 0x29BA1C1 captureCount=0 wipe on already-warm cubemaps).
+    //     SceneSetupRenderPass_Prepare; view+0x24 is view->scene, settings+0x14 is bFastCaptureMode
+    //     (forces 6 faces and 0.0 blend hysteresis), settings+0x18 is forceResetFrame (0xFFFFFFFF disables
+    //     the 0x29BA1C1 captureCount=0 wipe), and settings+0x20/+0x24/+0x28/+0x30 are blend hysteresis values.
     //   - ID 140411 + 0x1F9B (0x2921A2B): call AllocatePackedProbeBuffers(allocator, sub30) (0x291EB90);
     //     counts probes with captureCount > 0 in sub30+0x18..+0x20 and allocates [out+0x40..0x70].
     //   - ID 140411 + 0x2164 (0x2921BF4): call ProbePack(packCtx, probeHandle, idx) (ID 140433, 0x2924FD0);
     //     queues 6-face captures at 0x2925135..0x29252CA, checks captureCount > 0 at 0x29252F1, and reads
     //     fadeWeight at 0x29255A9.
+    //   - ID 142258 + 0x1668 (0x29BA558): call AllocOrFreeProbeVramSlot(sub30, entry, 1) (ID 142253, 0x29B8790)
+    //     inside PrepareReflectionProbe; pops a VRAM cubemap/SH slot from the LIFO stack [sub30+0x2430..0x2438].
+    //     ThinDeferredLighting samples ReflectionProbeSHAtlas_Blended[vramSlot] unconditionally during capture,
+    //     so reusing the departing airlock probe's converged EV4 slot prevents stale host-station SH contamination.
     //   - ID 834950 (0x5934640) & ID 835180 (0x5937B60): writable .data RenderSceneSubGraph pass descriptor
     //     array (101 entries, stride 0x88). All 43 inputs of [100] ReflectionProbe are produced by [0..36]
     //     (last producer [36] Lighting -> ClusteredDataLists); [40] Probe and [42] Indirect consume its outputs.
-    //   - ID 837387 (0x59750F8): ReflectionProbeDB; +0x08 generations, +0xDC capacity, +0x160 runtime tables
-    //     (+0x08 fadeState[idx]{fadingIn, fadeWeight}, +0x20 captureCount[idx]{count, blendAge},
+    //   - ID 837387 (0x59750F8): ReflectionProbeDB; +0x08 generations, +0xDC capacity, +0x138 flags column
+    //     (+0x40 indexToSlot, +0x3C8 dense 3-byte rows: row[0]==0 && row[1]==0 marks local probes), +0x160 runtime
+    //     tables (+0x08 fadeState[idx]{fadingIn, fadeWeight}, +0x20 captureCount[idx]{count, blendAge},
     //      +0x28 captureJob[idx]{flags, startFace, endFace}, +0x38 state[idx], +0x40 vramSlot[idx]).
+    //   - ID 837388 (0x5975100): ReflectionProbeSettingsDB; +0x08 generations, +0xDC capacity, +0xF0 column
+    //     (+0x40 indexToSlot, +0x3C8 dense 0x3C-byte rows read by SceneSetup 0x2921989 and BlendAllProbes 0x2B21662).
     //   - ID 837389 (0x5975108): VolumeDB; +0x10 generations (cap 0x800), +0xF0 -> +0x08 -> +0x08 rows
     //     (stride 0x28: +0x00 center, +0x0C halfExtents, +0x18 quat[4] xyzw).
     //   - ID 837401 (0x5975168): SceneDB; +0x08 generations, +0xDC capacity, +0xF8 PreExposure column
     //     (+0x40 indexToSlot, +0x3C8 dense rows, stride 0x20, +0x00 float* pPreExposure).
-    //   - ID 933208 (0x5F9FB10): bInstantLightAdapt (1-byte global in .data; sole .text xref 0x2986E43 in
+    //   - ID 933208 (0x5F9FB10): bAlwaysInstantEyeAdapt (1-byte global in .data; sole .text xref 0x2986E43 in
     //     HDRHistogramReadLightAdapt_Exec, forcing adaptRateUp = adaptRateDown = 0.8 per frame).
     //   - ExtraLight (ExtraDataType::kLight = 0x27) + 0x18: BSLight* (NiAVObject*, verified at 0x0F9B0B6);
     //     +0x198 fade, +0x19C baseIntensity, +0x1A0 altIntensity, +0x367 dirty byte.
@@ -78,9 +87,12 @@ namespace
     constexpr std::ptrdiff_t kPrepareReflectionProbeCallOffset = 0x1F72;
     constexpr std::ptrdiff_t kAllocPackedProbesCallOffset = 0x1F9B;
     constexpr std::ptrdiff_t kProbePackCallOffset = 0x2164;
+    constexpr std::uint64_t kPrepareReflectionProbeId = 142258;
+    constexpr std::ptrdiff_t kAllocProbeVramSlotCallOffset = 0x1668;
     constexpr std::uint64_t kRenderSceneSubGraphId = 834950;
     constexpr std::uint64_t kReflectionProbePassId = 835180;
     constexpr std::uint64_t kReflectionProbeDbId = 837387;
+    constexpr std::uint64_t kReflectionProbeSettingsDbId = 837388;
     constexpr std::uint64_t kVolumeDbId = 837389;
     constexpr std::uint64_t kSceneDbId = 837401;
     constexpr std::uint64_t kInstantLightAdaptId = 933208;
@@ -102,6 +114,7 @@ namespace
     constexpr std::ptrdiff_t kBsLightAltIntensityOffset = 0x1A0;
     constexpr std::ptrdiff_t kBsLightDirtyByteOffset = 0x367;
 
+    constexpr std::ptrdiff_t kReflectionProbeDbHandleOffset = 0x130;
     constexpr std::ptrdiff_t kReflectionProbeVolumeHandleOffset = 0x134;
     constexpr std::ptrdiff_t kReflectionProbeHalfExtentsOffset = 0x13C;
     constexpr std::ptrdiff_t kDiffuseProbeVolumeHandleOffset = 0x188;
@@ -115,10 +128,14 @@ namespace
     constexpr std::ptrdiff_t kDbGenerationsOffset = 0x08;
     constexpr std::ptrdiff_t kDbCapacityOffset = 0xDC;
     constexpr std::ptrdiff_t kSceneDbPreExposureColOffset = 0xF8;
+    constexpr std::ptrdiff_t kProbeSettingsDbColOffset = 0xF0;
+    constexpr std::size_t kProbeSettingsRowStride = 0x3C;
     constexpr std::ptrdiff_t kDbColIndexToSlotOffset = 0x40;
     constexpr std::ptrdiff_t kDbColRowsOffset = 0x3C8;
     constexpr std::size_t kPreExposureRowStride = 0x20;
 
+    constexpr std::ptrdiff_t kProbeDbFlagsColOffset = 0x138;
+    constexpr std::size_t kProbeFlagsRowStride = 3;
     constexpr std::ptrdiff_t kProbeDbRuntimeOffset = 0x160;
     constexpr std::ptrdiff_t kProbeRuntimeFadeStateOffset = 0x08;
     constexpr std::ptrdiff_t kProbeRuntimeCaptureCountOffset = 0x20;
@@ -128,9 +145,20 @@ namespace
     constexpr std::ptrdiff_t kProbeRuntimeArrayDataOffset = 0x08;
     constexpr std::ptrdiff_t kSub30HandlesBeginOffset = 0x18;
     constexpr std::ptrdiff_t kSub30HandlesEndOffset = 0x20;
+    constexpr std::ptrdiff_t kSub30FreeSlotsBeginOffset = 0x2430;
+    constexpr std::ptrdiff_t kSub30FreeSlotsEndOffset = 0x2438;
 
     constexpr std::ptrdiff_t kViewSceneHandleOffset = 0x24;
+    constexpr std::ptrdiff_t kProbeSettingsFastModeOffset = 0x14;
     constexpr std::ptrdiff_t kProbeSettingsResetFrameOffset = 0x18;
+    constexpr std::ptrdiff_t kProbeSettingsFadeInHystOffset = 0x20;
+    constexpr std::ptrdiff_t kProbeSettingsAltHystOffset = 0x24;
+    constexpr std::ptrdiff_t kProbeSettingsFadeOutHystOffset = 0x28;
+    constexpr std::ptrdiff_t kProbeSettingsHystLowBoundOffset = 0x30;
+
+    constexpr std::array<RE::TESFormID, 3> kAirlockVolumeLocalIds{ 0x837u, 0x878u, 0x8B7u };
+    constexpr float kMountedProbeHysteresis = 0.01f;
+    constexpr std::uint64_t kVolumeEntryFastProbeWindowMs = 2000u;
 
     constexpr std::uint64_t kNiLocalIdentityFlag = 1ULL << 45;
     constexpr float kIsolatedProbeScale = 0.001f;
@@ -155,9 +183,13 @@ namespace
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_lastPlayerCell{};
     std::atomic<RE::TESFormID> g_endpointCells[2]{};
+    std::atomic<std::uint32_t> g_airlockProbeHandles[3]{ kInvalidHandle, kInvalidHandle, kInvalidHandle };
+    std::atomic<std::uint32_t> g_lastAirlockVramSlot{ kInvalidSlot };
+    std::atomic<bool> g_airlockSlotClaimed{};
     std::atomic<std::uint32_t> g_lastActiveSceneHandle{ kInvalidHandle };
     std::atomic<std::uint64_t> g_preserveExitImgsUntilMs{};
     std::atomic<std::uint64_t> g_preserveProbesUntilMs{};
+    std::atomic<std::uint64_t> g_fastProbeUntilMs{};
     std::atomic<std::uint64_t> g_instantAdaptUntilMs{};
     std::atomic<bool> g_loggedExitCellImgs{};
     std::atomic<bool> g_loggedProbePreserve{};
@@ -244,11 +276,25 @@ namespace
         std::unordered_map<RE::TESFormID, SavedProbe> savedDiffuseProbes;
     };
 
+    struct SavedProbeSettings
+    {
+        bool hysteresisApplied{};
+        bool forcedFastMode{};
+        std::uint8_t origFastMode{};
+        float origFadeInHyst{ 0.98f };
+        float origAltHyst{ 0.98f };
+        float origFadeOutHyst{ 0.98f };
+        float origLowBound{ 0.70f };
+    };
+
     // Main-thread (TaskQueue drain) owned state only.
     std::array<EndpointState, 2> g_endpoints{};
     SavedProbeIni g_probeIni{};
     std::optional<std::uint8_t> g_savedInstantLightAdapt{};
     bool g_playerInEndpointVolume{};
+
+    // Render-prep thread (PrepareReflectionProbeHook) owned state only.
+    SavedProbeSettings g_savedProbeSettings{};
 
     template <class T>
     [[nodiscard]] T ReadField(const std::byte* base, std::ptrdiff_t offset) noexcept
@@ -428,6 +474,192 @@ namespace
         return { copied, sourceVal };
     }
 
+    [[nodiscard]] RE::NiAVObject* GetRefReflectionProbe(RE::TESObjectREFR* ref) noexcept
+    {
+        if (!ref) {
+            return nullptr;
+        }
+        static const auto fn = reinterpret_cast<GetProbeNodeFn>(REL::ID(kGetReflectionProbeNodeId).address());
+        return fn ? fn(ref) : nullptr;
+    }
+
+    [[nodiscard]] RE::NiAVObject* GetRefDiffuseProbe(RE::TESObjectREFR* ref) noexcept
+    {
+        if (!ref) {
+            return nullptr;
+        }
+        static const auto fn = reinterpret_cast<GetProbeNodeFn>(REL::ID(kGetDiffuseProbeNodeId).address());
+        return fn ? fn(ref) : nullptr;
+    }
+
+    void RefreshAirlockProbeHandles(RE::TESFormID fixtureIndex) noexcept
+    {
+        if (!fixtureIndex) {
+            return;
+        }
+        for (std::size_t i = 0; i < kAirlockVolumeLocalIds.size(); ++i) {
+            auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(fixtureIndex + kAirlockVolumeLocalIds[i]);
+            auto* probe = GetRefReflectionProbe(ref);
+            const auto handle = probe
+                ? ReadField<std::uint32_t>(reinterpret_cast<const std::byte*>(probe), kReflectionProbeDbHandleOffset)
+                : kInvalidHandle;
+            g_airlockProbeHandles[i].store(handle, std::memory_order_relaxed);
+        }
+    }
+
+    [[nodiscard]] bool IsAirlockProbeHandle(std::uint32_t handle) noexcept
+    {
+        if (handle == kInvalidHandle) {
+            return false;
+        }
+        for (const auto& entry : g_airlockProbeHandles) {
+            if (entry.load(std::memory_order_relaxed) == handle) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool IsLocalProbeHandle(std::uint32_t handle) noexcept
+    {
+        if (handle == kInvalidHandle) {
+            return false;
+        }
+        const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
+        const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        if (!probeDb) {
+            return false;
+        }
+        const auto capacity = ReadField<std::uint32_t>(probeDb, kDbCapacityOffset);
+        const auto* generations = ReadField<const std::uint8_t*>(probeDb, kDbGenerationsOffset);
+        const auto* flagsCol = ReadField<const std::byte*>(probeDb, kProbeDbFlagsColOffset);
+        if (!generations || !flagsCol || capacity == 0) {
+            return false;
+        }
+        const auto idx = handle & kHandleIndexMask;
+        const auto gen = static_cast<std::uint8_t>(handle >> 24);
+        if (idx >= capacity || gen == 0 || generations[idx] != gen) {
+            return false;
+        }
+        const auto* indexToSlot = ReadField<const std::uint32_t*>(flagsCol, kDbColIndexToSlotOffset);
+        const auto* rows = ReadField<const std::byte*>(flagsCol, kDbColRowsOffset);
+        if (!indexToSlot || !rows) {
+            return false;
+        }
+        const auto slot = indexToSlot[idx];
+        if (slot >= capacity) {
+            return false;
+        }
+        const auto* row = rows + static_cast<std::ptrdiff_t>(slot) * kProbeFlagsRowStride;
+        return static_cast<std::uint8_t>(row[0]) == 0 && static_cast<std::uint8_t>(row[1]) == 0;
+    }
+
+    [[nodiscard]] std::byte* ResolveProbeSettingsRow() noexcept
+    {
+        const auto dbAddr = REL::ID(kReflectionProbeSettingsDbId).address();
+        const auto* settingsDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        if (!settingsDb) {
+            return nullptr;
+        }
+        const auto capacity = ReadField<std::uint32_t>(settingsDb, kDbCapacityOffset);
+        const auto* generations = ReadField<const std::uint8_t*>(settingsDb, kDbGenerationsOffset);
+        const auto* col = ReadField<const std::byte*>(settingsDb, kProbeSettingsDbColOffset);
+        if (!generations || !col || capacity == 0) {
+            return nullptr;
+        }
+        const auto* indexToSlot = ReadField<const std::uint32_t*>(col, kDbColIndexToSlotOffset);
+        auto* rows = ReadField<std::byte*>(col, kDbColRowsOffset);
+        if (!indexToSlot || !rows) {
+            return nullptr;
+        }
+        const auto limit = std::min<std::uint32_t>(capacity, 32u);
+        for (std::uint32_t i = 0; i < limit; ++i) {
+            if (generations[i] != 0) {
+                const auto slot = indexToSlot[i];
+                if (slot < capacity) {
+                    return rows + static_cast<std::ptrdiff_t>(slot) * kProbeSettingsRowStride;
+                }
+                return nullptr;
+            }
+        }
+        return nullptr;
+    }
+
+    // Mirror low probe hysteresis and transient fast-capture mode directly into both the live
+    // ReflectionProbeSettingsDB row (read by BlendAllReflectionProbesRenderPass) and the per-frame
+    // stack settings copy passed to PrepareReflectionProbe, because updating the Display INI alone
+    // does not propagate into ReflectionProbeSettingsDB until SetFastCaptureMode runs.
+    void SyncReflectionProbeSettings(std::byte* stackSettings) noexcept
+    {
+        const bool mounted = g_airlockMounted.load();
+        auto* dbRow = ResolveProbeSettingsRow();
+        if (mounted) {
+            if (dbRow && !g_savedProbeSettings.hysteresisApplied) {
+                g_savedProbeSettings.origFadeInHyst = ReadField<float>(dbRow, kProbeSettingsFadeInHystOffset);
+                g_savedProbeSettings.origAltHyst = ReadField<float>(dbRow, kProbeSettingsAltHystOffset);
+                g_savedProbeSettings.origFadeOutHyst = ReadField<float>(dbRow, kProbeSettingsFadeOutHystOffset);
+                g_savedProbeSettings.origLowBound = ReadField<float>(dbRow, kProbeSettingsHystLowBoundOffset);
+                g_savedProbeSettings.hysteresisApplied = true;
+                REX::INFO("[Continuity] Applied ReflectionProbeSettingsDB hysteresis ({:.3f}/{:.3f}/{:.3f}/{:.3f} -> {:.3f})",
+                    g_savedProbeSettings.origFadeInHyst, g_savedProbeSettings.origAltHyst,
+                    g_savedProbeSettings.origFadeOutHyst, g_savedProbeSettings.origLowBound, kMountedProbeHysteresis);
+            }
+            auto applyHysteresis = [](std::byte* target) noexcept {
+                if (!target) {
+                    return;
+                }
+                WriteField(target, kProbeSettingsFadeInHystOffset, kMountedProbeHysteresis);
+                WriteField(target, kProbeSettingsAltHystOffset, kMountedProbeHysteresis);
+                WriteField(target, kProbeSettingsFadeOutHystOffset, kMountedProbeHysteresis);
+                WriteField(target, kProbeSettingsHystLowBoundOffset, kMountedProbeHysteresis);
+            };
+            applyHysteresis(dbRow);
+            applyHysteresis(stackSettings);
+
+            const auto now = ::GetTickCount64();
+            const bool wantFastMode = now < g_fastProbeUntilMs.load() || now < g_preserveProbesUntilMs.load();
+            if (wantFastMode) {
+                if (!g_savedProbeSettings.forcedFastMode) {
+                    g_savedProbeSettings.origFastMode = dbRow
+                        ? ReadField<std::uint8_t>(dbRow, kProbeSettingsFastModeOffset)
+                        : 0u;
+                    g_savedProbeSettings.forcedFastMode = true;
+                }
+                if (dbRow) {
+                    WriteField<std::uint8_t>(dbRow, kProbeSettingsFastModeOffset, 1u);
+                }
+                if (stackSettings) {
+                    WriteField<std::uint8_t>(stackSettings, kProbeSettingsFastModeOffset, 1u);
+                }
+            } else if (g_savedProbeSettings.forcedFastMode) {
+                if (dbRow) {
+                    WriteField(dbRow, kProbeSettingsFastModeOffset, g_savedProbeSettings.origFastMode);
+                }
+                if (stackSettings) {
+                    WriteField(stackSettings, kProbeSettingsFastModeOffset, g_savedProbeSettings.origFastMode);
+                }
+                g_savedProbeSettings.forcedFastMode = false;
+            }
+            return;
+        }
+
+        if (g_savedProbeSettings.forcedFastMode) {
+            if (dbRow) {
+                WriteField(dbRow, kProbeSettingsFastModeOffset, g_savedProbeSettings.origFastMode);
+            }
+            g_savedProbeSettings.forcedFastMode = false;
+        }
+        if (g_savedProbeSettings.hysteresisApplied) {
+            if (dbRow) {
+                WriteField(dbRow, kProbeSettingsFadeInHystOffset, g_savedProbeSettings.origFadeInHyst);
+                WriteField(dbRow, kProbeSettingsAltHystOffset, g_savedProbeSettings.origAltHyst);
+                WriteField(dbRow, kProbeSettingsFadeOutHystOffset, g_savedProbeSettings.origFadeOutHyst);
+                WriteField(dbRow, kProbeSettingsHystLowBoundOffset, g_savedProbeSettings.origLowBound);
+            }
+            g_savedProbeSettings.hysteresisApplied = false;
+        }
+    }
+
     // Preserve the airlock chamber's fixed-EV4 Hable+Space LUT IMGS and EnvData on Room -> Endpoint exits
     // so MovePlayerToInteriorCell overwrites neither [ImageSpaceManager+8] (+0x1F75) nor [+0x40] (+0x1F88)
     // with the destination cell's auto-exposure XCIM during the frames before the endpoint PostEffectVolume ticks.
@@ -446,9 +678,11 @@ namespace
                             const auto now = ::GetTickCount64();
                             g_preserveExitImgsUntilMs = now + kExitImgsPreserveWindowMs;
                             g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                            g_airlockSlotClaimed = false;
                             g_instantAdaptUntilMs = 0;
                             g_loggedExitCellImgs = false;
                             g_loggedProbePreserve = false;
+                            RefreshAirlockProbeHandles(g_fixtureIndex.load());
                             const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                             REX::INFO("[Continuity] Preserved chamber IMGS+EnvData on exit to {:08X} (from {:08X}) syncedPreExp={:.3f} (scenes={})",
                                 nextCellId, roomId, preExp, copied);
@@ -459,8 +693,10 @@ namespace
                     if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
                         const auto now = ::GetTickCount64();
                         g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                        g_airlockSlotClaimed = false;
                         g_instantAdaptUntilMs = 0;
                         g_loggedProbePreserve = false;
+                        RefreshAirlockProbeHandles(g_fixtureIndex.load());
                         const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                         REX::INFO("[Continuity] Synced PreExposure on entry to {:08X} (from {:08X}) preExp={:.3f} (scenes={})",
                             roomId, prevCellId, preExp, copied);
@@ -505,38 +741,6 @@ namespace
         inline static REL::THook Original{ REL::ID(kCellEnvDataId), kCellImageSpaceCallOffset, Modified };
     };
 
-    // Track the live scene handle from SceneSetupRenderPass_Prepare and prevent ProbeSettingsApply2's
-    // forceResetFrame (settings+0x18) from wiping already-warm reflection probe cubemaps across airlock
-    // handoffs (settings is a per-call stack copy at [rbp+0x120]; 0xFFFFFFFF is the engine's no-reset sentinel).
-    struct PrepareReflectionProbeHook
-    {
-        static void Modified(void* sub30, std::uint32_t camArg, std::byte* settings, const std::byte* view)
-        {
-            if (view) {
-                const auto sceneHandle = ReadField<std::uint32_t>(view, kViewSceneHandleOffset);
-                if (sceneHandle != kInvalidHandle) {
-                    g_lastActiveSceneHandle.store(sceneHandle, std::memory_order_relaxed);
-                }
-            }
-            if (settings) {
-                const auto untilMs = g_preserveProbesUntilMs.load();
-                if (untilMs != 0 && ::GetTickCount64() < untilMs) {
-                    const auto prevResetFrame = ReadField<std::uint32_t>(settings, kProbeSettingsResetFrameOffset);
-                    if (prevResetFrame != kNoProbeResetFrame) {
-                        WriteField(settings, kProbeSettingsResetFrameOffset, kNoProbeResetFrame);
-                        if (!g_loggedProbePreserve.exchange(true)) {
-                            REX::INFO("[Continuity] Suppressed reflection probe resetFrame={} across airlock handoff",
-                                prevResetFrame);
-                        }
-                    }
-                }
-            }
-            Original(sub30, camArg, settings, view);
-        }
-
-        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kPrepareReflectionProbeCallOffset, Modified };
-    };
-
     struct ProbeRuntimeTables
     {
         std::uint32_t capacity{};
@@ -578,6 +782,124 @@ namespace
             .slotTable = resolveTable(kProbeRuntimeVramSlotOffset),
         };
     }
+
+    // Track the converged VRAM cubemap/SH slot held by our active airlock probe outside handoff windows
+    // so AllocVramSlotHook can hand that exact slot (with converged EV4 SH) to the arriving airlock probe.
+    void RecordActiveAirlockVramSlot(const std::byte* sub30) noexcept
+    {
+        if (!sub30 || !g_airlockMounted.load() || ::GetTickCount64() < g_preserveProbesUntilMs.load()) {
+            return;
+        }
+        const auto tables = ResolveProbeRuntimeTables();
+        if (!tables.Valid()) {
+            return;
+        }
+        const auto* begin = ReadField<const std::uint32_t*>(sub30, kSub30HandlesBeginOffset);
+        const auto* end = ReadField<const std::uint32_t*>(sub30, kSub30HandlesEndOffset);
+        if (!begin || !end || end <= begin) {
+            return;
+        }
+
+        const auto count = std::min<std::size_t>(static_cast<std::size_t>(end - begin), 256u);
+        std::uint32_t soleLocalSlot = kInvalidSlot;
+        std::size_t localCount = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto handle = begin[i];
+            if (handle == kInvalidHandle) {
+                continue;
+            }
+            const auto idx = handle & kHandleIndexMask;
+            const auto gen = static_cast<std::uint8_t>(handle >> 24);
+            if (idx >= tables.capacity || gen == 0 || tables.generations[idx] != gen) {
+                continue;
+            }
+            const auto captureCount = ReadField<std::uint32_t>(tables.countTable, static_cast<std::ptrdiff_t>(idx) * 8);
+            const auto vramSlot = ReadField<std::uint32_t>(tables.slotTable, static_cast<std::ptrdiff_t>(idx) * 4);
+            if (captureCount == 0 || vramSlot == kInvalidSlot) {
+                continue;
+            }
+            if (IsAirlockProbeHandle(handle)) {
+                g_lastAirlockVramSlot.store(vramSlot, std::memory_order_relaxed);
+                return;
+            }
+            if (IsLocalProbeHandle(handle)) {
+                ++localCount;
+                soleLocalSlot = vramSlot;
+            }
+        }
+        if (localCount == 1 && soleLocalSlot != kInvalidSlot) {
+            g_lastAirlockVramSlot.store(soleLocalSlot, std::memory_order_relaxed);
+        }
+    }
+
+    // Track the live scene handle from SceneSetupRenderPass_Prepare, synchronize ReflectionProbeSettingsDB
+    // hysteresis/fast-capture settings, record the active airlock probe VRAM slot, and prevent
+    // forceResetFrame (settings+0x18) from wiping warm probe cubemaps across airlock handoffs.
+    struct PrepareReflectionProbeHook
+    {
+        static void Modified(void* sub30, std::uint32_t camArg, std::byte* settings, const std::byte* view)
+        {
+            if (view) {
+                const auto sceneHandle = ReadField<std::uint32_t>(view, kViewSceneHandleOffset);
+                if (sceneHandle != kInvalidHandle) {
+                    g_lastActiveSceneHandle.store(sceneHandle, std::memory_order_relaxed);
+                }
+            }
+            SyncReflectionProbeSettings(settings);
+            if (settings) {
+                const auto untilMs = g_preserveProbesUntilMs.load();
+                if (untilMs != 0 && ::GetTickCount64() < untilMs) {
+                    const auto prevResetFrame = ReadField<std::uint32_t>(settings, kProbeSettingsResetFrameOffset);
+                    if (prevResetFrame != kNoProbeResetFrame) {
+                        WriteField(settings, kProbeSettingsResetFrameOffset, kNoProbeResetFrame);
+                        if (!g_loggedProbePreserve.exchange(true)) {
+                            REX::INFO("[Continuity] Suppressed reflection probe resetFrame={} across airlock handoff",
+                                prevResetFrame);
+                        }
+                    }
+                }
+            }
+            RecordActiveAirlockVramSlot(reinterpret_cast<const std::byte*>(sub30));
+            Original(sub30, camArg, settings, view);
+        }
+
+        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kPrepareReflectionProbeCallOffset, Modified };
+    };
+
+    // ThinDeferredLighting unconditionally samples ReflectionProbeSHAtlas_Blended[vramSlot] during probe
+    // capture (even on Frame 0). Steering the LIFO free-list [sub30+0x2430..+0x2438] so the Global probe
+    // never steals the departing airlock probe's slot and the arriving airlock probe reuses it prevents
+    // stale host-station SH contamination and seeds converged EV4 multi-bounce SH on Frame 0.
+    struct AllocVramSlotHook
+    {
+        static void Modified(std::byte* sub30, const std::byte* probeEntry, std::uint8_t allocFlag)
+        {
+            if (allocFlag != 0 && sub30 && probeEntry && g_airlockMounted.load() && !g_airlockSlotClaimed.load()) {
+                const auto preserveUntil = g_preserveProbesUntilMs.load();
+                const auto targetSlot = g_lastAirlockVramSlot.load(std::memory_order_relaxed);
+                if (preserveUntil != 0 && targetSlot != kInvalidSlot && ::GetTickCount64() < preserveUntil) {
+                    auto* begin = ReadField<std::uint32_t*>(sub30, kSub30FreeSlotsBeginOffset);
+                    auto* end = ReadField<std::uint32_t*>(sub30, kSub30FreeSlotsEndOffset);
+                    if (begin && end > begin && static_cast<std::size_t>(end - begin) <= 64u) {
+                        const auto handle = ReadField<std::uint32_t>(probeEntry, 0);
+                        if (!IsLocalProbeHandle(handle)) {
+                            if (*(end - 1) == targetSlot && (end - begin) >= 2) {
+                                std::swap(*(end - 1), *(end - 2));
+                            }
+                        } else if (auto* it = std::find(begin, end, targetSlot); it != end) {
+                            std::swap(*it, *(end - 1));
+                            g_airlockSlotClaimed = true;
+                            REX::INFO("[Continuity] Reused converged airlock VRAM slot={} for handle={:08X} (exactMatch={})",
+                                targetSlot, handle, IsAirlockProbeHandle(handle) ? 1 : 0);
+                        }
+                    }
+                }
+            }
+            Original(sub30, probeEntry, allocFlag);
+        }
+
+        inline static REL::THook Original{ REL::ID(kPrepareReflectionProbeId), kAllocProbeVramSlotCallOffset, Modified };
+    };
 
     struct Frame0ProbeInfo
     {
@@ -790,10 +1112,10 @@ namespace
             return;
         }
         if (active) {
-            // Keep maxCaptures small (2) so the capture free-list (0x29B8790) cannot underflow in large cells.
-            // 6 faces renders an entire cubemap in one frame (0x29B8861 clamps to 6); 0.01 hysteresis matches
-            // fReflectionProbeFastUpdateHysteresis so the nearest airlock probe reaches 99% weight on Frame 1.
-            g_probeIni.maxCaptures = ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", 2);
+            // Raise maxCaptures to 4 (32 VRAM slots; AllocatePackedProbeBuffers scales dynamically by
+            // 6 * captureJobCount) so full-cell probe cycles settle in ~50-65 ms, and render all 6 faces
+            // per capture with 0.01 fade-in hysteresis mirrored into ReflectionProbeSettingsDB.
+            g_probeIni.maxCaptures = ApplyIniSetting<std::int32_t>("iReflectionProbesMaxCapturesPerFrame:Display", 4);
             g_probeIni.minFaces = ApplyIniSetting<std::uint32_t>("uMinReflectionProbeFacesToRenderPerFrame:Display", 6u);
             g_probeIni.captureReq = ApplyIniSetting<std::uint32_t>("uReflectionProbeCaptureCountRequirement:Display", 1u);
             g_probeIni.fadeInHysteresis = ApplyIniSetting<float>("fReflectionProbeFadeInHysteresis:Display", 0.01f);
@@ -817,24 +1139,6 @@ namespace
             return nullptr;
         }
         return ReadField<RE::NiAVObject*>(reinterpret_cast<const std::byte*>(extra), kExtraLightPtrOffset);
-    }
-
-    [[nodiscard]] RE::NiAVObject* GetRefReflectionProbe(RE::TESObjectREFR* ref) noexcept
-    {
-        if (!ref) {
-            return nullptr;
-        }
-        static const auto fn = reinterpret_cast<GetProbeNodeFn>(REL::ID(kGetReflectionProbeNodeId).address());
-        return fn ? fn(ref) : nullptr;
-    }
-
-    [[nodiscard]] RE::NiAVObject* GetRefDiffuseProbe(RE::TESObjectREFR* ref) noexcept
-    {
-        if (!ref) {
-            return nullptr;
-        }
-        static const auto fn = reinterpret_cast<GetProbeNodeFn>(REL::ID(kGetDiffuseProbeNodeId).address());
-        return fn ? fn(ref) : nullptr;
     }
 
     [[nodiscard]] bool MuteRefLight(RE::TESObjectREFR* ref, std::unordered_map<RE::TESFormID, SavedLight>& saved) noexcept
@@ -1180,9 +1484,15 @@ namespace
             g_airlockMounted = false;
             g_preserveExitImgsUntilMs = 0;
             g_preserveProbesUntilMs = 0;
+            g_fastProbeUntilMs = 0;
             g_instantAdaptUntilMs = 0;
             g_lastPlayerCell = 0;
             g_lastActiveSceneHandle = kInvalidHandle;
+            g_lastAirlockVramSlot = kInvalidSlot;
+            g_airlockSlotClaimed = false;
+            for (auto& handle : g_airlockProbeHandles) {
+                handle.store(kInvalidHandle, std::memory_order_relaxed);
+            }
             g_endpointCells[0] = 0;
             g_endpointCells[1] = 0;
             g_playerInEndpointVolume = false;
@@ -1207,6 +1517,7 @@ namespace
         const auto prevCellId = g_lastPlayerCell.exchange(playerCellId);
         UpdateEndpoint(0, fixtureIndex);
         UpdateEndpoint(1, fixtureIndex);
+        RefreshAirlockProbeHandles(fixtureIndex);
         const bool anyMounted = g_endpointCells[0].load() != 0 || g_endpointCells[1].load() != 0;
         g_airlockMounted = anyMounted;
         SetProbeConvergenceActive(anyMounted);
@@ -1226,10 +1537,12 @@ namespace
         }
         const auto roomId = g_roomId.load();
         if (inEndpointVolume && !g_playerInEndpointVolume && prevCellId != roomId) {
-            g_instantAdaptUntilMs = ::GetTickCount64() + kVolumeEntryAdaptWindowMs;
+            const auto now = ::GetTickCount64();
+            g_instantAdaptUntilMs = now + kVolumeEntryAdaptWindowMs;
+            g_fastProbeUntilMs = now + kVolumeEntryFastProbeWindowMs;
             SetInstantLightAdaptActive(true);
-            REX::INFO("[Continuity] Entered airlock volume in cell={:08X}; enabled bInstantLightAdapt ({}ms)",
-                playerCellId, kVolumeEntryAdaptWindowMs);
+            REX::INFO("[Continuity] Entered airlock volume in cell={:08X}; enabled bInstantLightAdapt ({}ms) + fastProbe ({}ms)",
+                playerCellId, kVolumeEntryAdaptWindowMs, kVolumeEntryFastProbeWindowMs);
         }
         g_playerInEndpointVolume = inEndpointVolume;
 
@@ -1277,15 +1590,16 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     SFSE::Init(sfse, { .trampoline = true });
     if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled() ||
         !CellImageSpace::Original.GetEnabled() || !PrepareReflectionProbeHook::Original.GetEnabled() ||
-        !AllocPackedProbesHook::Original.GetEnabled() || !ProbePackHook::Original.GetEnabled() ||
-        !SkyFallbackCubemapInterior::Original.GetEnabled() || !SkyFallbackCubemapExterior::Original.GetEnabled() ||
-        !SkyFallbackCubemapDefault::Original.GetEnabled()) {
+        !AllocVramSlotHook::Original.GetEnabled() || !AllocPackedProbesHook::Original.GetEnabled() ||
+        !ProbePackHook::Original.GetEnabled() || !SkyFallbackCubemapInterior::Original.GetEnabled() ||
+        !SkyFallbackCubemapExterior::Original.GetEnabled() || !SkyFallbackCubemapDefault::Original.GetEnabled()) {
         REX::ERROR("[Continuity] Required continuity hooks failed to install");
         return false;
     }
     if (!REL::ID(kGetReflectionProbeNodeId).address() || !REL::ID(kGetDiffuseProbeNodeId).address() ||
-        !REL::ID(kReflectionProbeDbId).address() || !REL::ID(kVolumeDbId).address() ||
-        !REL::ID(kSceneDbId).address() || !REL::ID(kInstantLightAdaptId).address()) {
+        !REL::ID(kReflectionProbeDbId).address() || !REL::ID(kReflectionProbeSettingsDbId).address() ||
+        !REL::ID(kVolumeDbId).address() || !REL::ID(kSceneDbId).address() ||
+        !REL::ID(kInstantLightAdaptId).address()) {
         REX::ERROR("[Continuity] Required engine addresses failed to resolve");
         return false;
     }
