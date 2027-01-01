@@ -51,6 +51,12 @@ namespace
     //   - ID 140411 + 0x2164 (0x2921BF4): call ProbePack(packCtx, probeHandle, idx) (ID 140433, 0x2924FD0);
     //     queues 6-face captures at 0x2925135..0x29252CA, checks captureCount > 0 at 0x29252F1, and reads
     //     fadeWeight at 0x29255A9.
+    //   - ID 140411 + 0x2C79 (0x2922709): call BuildIndirectHeader(outBuf, view, mode, flag) (0x2A60A40);
+    //     populates the 0xA0D0-byte GI block copied to SPerSceneConstants+0x1630. +0x8C (cb[363].w) is
+    //     bHasPrecomputedGI (from LightingDB+0xE8 byte 0) and +0x98 is active baked GI volume count.
+    //     In stations with precomputed GI (e.g. The Eye 0001285B), Indirect_s3_v0 multiplies local probe
+    //     contributions by the station's baked GI occlusion grid (which predates the dynamically mounted
+    //     airlock), whereas Chamber/Ship/Den have bHasPrecomputedGI == 0.
     //   - ID 142258 + 0x1668 (0x29BA558): call AllocOrFreeProbeVramSlot(sub30, entry, 1) (ID 142253, 0x29B8790)
     //     inside PrepareReflectionProbe; pops a VRAM cubemap/SH slot from the LIFO stack [sub30+0x2430..0x2438].
     //     ThinDeferredLighting samples ReflectionProbeSHAtlas_Blended[vramSlot] unconditionally during capture,
@@ -87,6 +93,9 @@ namespace
     constexpr std::ptrdiff_t kPrepareReflectionProbeCallOffset = 0x1F72;
     constexpr std::ptrdiff_t kAllocPackedProbesCallOffset = 0x1F9B;
     constexpr std::ptrdiff_t kProbePackCallOffset = 0x2164;
+    constexpr std::ptrdiff_t kBuildIndirectHeaderCallOffset = 0x2C79;
+    constexpr std::ptrdiff_t kIndirectHeaderHasGiOffset = 0x8C;
+    constexpr std::ptrdiff_t kIndirectHeaderGiCountOffset = 0x98;
     constexpr std::uint64_t kPrepareReflectionProbeId = 142258;
     constexpr std::ptrdiff_t kAllocProbeVramSlotCallOffset = 0x1668;
     constexpr std::uint64_t kRenderSceneSubGraphId = 834950;
@@ -179,6 +188,7 @@ namespace
 
     std::atomic<bool> g_taskPending{};
     std::atomic<bool> g_airlockMounted{};
+    std::atomic<bool> g_playerInAirlock{};
     std::atomic<bool> g_renderGraphReordered{};
     std::atomic<RE::TESFormID> g_fixtureIndex{};
     std::atomic<RE::TESFormID> g_roomId{};
@@ -194,6 +204,7 @@ namespace
     std::atomic<std::uint64_t> g_instantAdaptUntilMs{};
     std::atomic<bool> g_loggedExitCellImgs{};
     std::atomic<bool> g_loggedProbePreserve{};
+    std::atomic<bool> g_loggedGiSuppress{};
     std::atomic<std::uint32_t> g_frame0PackedCount{};
 
     struct SavedLight
@@ -679,6 +690,7 @@ namespace
                             const auto now = ::GetTickCount64();
                             g_preserveExitImgsUntilMs = now + kExitImgsPreserveWindowMs;
                             g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                            g_playerInAirlock = true;
                             g_airlockSlotClaimed = false;
                             g_instantAdaptUntilMs = 0;
                             g_loggedExitCellImgs = false;
@@ -694,6 +706,7 @@ namespace
                     if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
                         const auto now = ::GetTickCount64();
                         g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
+                        g_playerInAirlock = true;
                         g_airlockSlotClaimed = false;
                         g_instantAdaptUntilMs = 0;
                         g_loggedProbePreserve = false;
@@ -1041,6 +1054,33 @@ namespace
         }
 
         inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kProbePackCallOffset, Modified };
+    };
+
+    // Stations with baked precomputed GI grids (e.g. The Eye 0001285B, LightingDB+0xE8 byte 0 != 0)
+    // occlude our dynamically mounted airlock in Indirect_s3_v0 because the station's baked GI predates
+    // the passage geometry and lights. Clear bHasPrecomputedGI (+0x8C) and volume count (+0x98) ONLY
+    // while inside the mounted airlock / handoff so Indirect uses our live local reflection probe just
+    // like Chamber, leaving the rest of the host station's baked GI untouched.
+    struct BuildIndirectHeaderHook
+    {
+        static std::byte* Modified(std::byte* outBuf, const std::byte* view, std::uint8_t mode, std::uint8_t flag)
+        {
+            auto* result = Original(outBuf, view, mode, flag);
+            if (result && g_airlockMounted.load() &&
+                (g_playerInAirlock.load() || ::GetTickCount64() < g_preserveProbesUntilMs.load())) {
+                const auto hasGi = ReadField<std::uint32_t>(result, kIndirectHeaderHasGiOffset);
+                if (hasGi != 0) {
+                    WriteField<std::uint32_t>(result, kIndirectHeaderHasGiOffset, 0u);
+                    WriteField<std::uint32_t>(result, kIndirectHeaderGiCountOffset, 0u);
+                    if (!g_loggedGiSuppress.exchange(true)) {
+                        REX::INFO("[Continuity] Suppressed host baked GI grid (hasGi={}) inside mounted airlock", hasGi);
+                    }
+                }
+            }
+            return result;
+        }
+
+        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kBuildIndirectHeaderCallOffset, Modified };
     };
 
     // While the airlock is mounted, supply Cell_ShipInteriorCube.dds as the shared SceneNodeDB+0x138
@@ -1483,6 +1523,8 @@ namespace
             SetInstantLightAdaptActive(false);
             SetProbeConvergenceActive(false);
             g_airlockMounted = false;
+            g_playerInAirlock = false;
+            g_loggedGiSuppress = false;
             g_preserveExitImgsUntilMs = 0;
             g_preserveProbesUntilMs = 0;
             g_fastProbeUntilMs = 0;
@@ -1546,6 +1588,7 @@ namespace
                 playerCellId, kVolumeEntryAdaptWindowMs, kVolumeEntryFastProbeWindowMs);
         }
         g_playerInEndpointVolume = inEndpointVolume;
+        g_playerInAirlock = anyMounted && (inEndpointVolume || playerCellId == roomId);
 
         if (const auto adaptUntil = g_instantAdaptUntilMs.load(); adaptUntil != 0) {
             if (anyMounted && inEndpointVolume && ::GetTickCount64() < adaptUntil) {
@@ -1592,8 +1635,9 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled() ||
         !CellImageSpace::Original.GetEnabled() || !PrepareReflectionProbeHook::Original.GetEnabled() ||
         !AllocVramSlotHook::Original.GetEnabled() || !AllocPackedProbesHook::Original.GetEnabled() ||
-        !ProbePackHook::Original.GetEnabled() || !SkyFallbackCubemapInterior::Original.GetEnabled() ||
-        !SkyFallbackCubemapExterior::Original.GetEnabled() || !SkyFallbackCubemapDefault::Original.GetEnabled()) {
+        !ProbePackHook::Original.GetEnabled() || !BuildIndirectHeaderHook::Original.GetEnabled() ||
+        !SkyFallbackCubemapInterior::Original.GetEnabled() || !SkyFallbackCubemapExterior::Original.GetEnabled() ||
+        !SkyFallbackCubemapDefault::Original.GetEnabled()) {
         REX::ERROR("[Continuity] Required continuity hooks failed to install");
         return false;
     }
