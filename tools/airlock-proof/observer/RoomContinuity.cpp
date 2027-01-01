@@ -42,6 +42,12 @@ namespace
     //     VolumeDB handle at +0x188, fallback halfExtents at +0x194; verified at 0x2482EA0..0x2482F70).
     //   - ID 69262 (0xD65660): Sky_UpdateGIFallbackCubemap; +0x0A1 (interior), +0x2E3 (exterior/space),
     //     +0x5F2 (empty fallback) intern the Global IBL cubemap path into SceneNodeDB+0x138.
+    //   - ID 140411 + 0x1DB0 (0x2921840): call PackSceneLight(&lightHandle, packedList, viewCtx, arg4, arg5, arg6)
+    //     (0x2A7E880); appends each scene light from view->bindings->lightHandles into the GPU light list.
+    //     When exiting Chamber into a space-mounted station with exterior models retained (e.g. The Eye
+    //     0001285B / exterior 0001285A), Frame 0 transiently carries ~152 non-EV-clamped exterior space
+    //     lights (~4.57M lumens) before Frame 1 detaches them. Filtering those non-EV-clamped >500-lumen
+    //     lights during the handoff window prevents Frame-0 blowout and blown-out Frame-0 probe captures.
     //   - ID 140411 + 0x1F72 (0x2921A02): call PrepareReflectionProbe(sub30, cam, settings, view) inside
     //     SceneSetupRenderPass_Prepare; view+0x24 is view->scene, settings+0x14 is bFastCaptureMode
     //     (forces 6 faces and 0.0 blend hysteresis), settings+0x18 is forceResetFrame (0xFFFFFFFF disables
@@ -90,6 +96,7 @@ namespace
     constexpr std::ptrdiff_t kSkyCubemapExteriorCallOffset = 0x2E3;
     constexpr std::ptrdiff_t kSkyCubemapDefaultCallOffset = 0x5F2;
     constexpr std::uint64_t kSceneSetupPrepareId = 140411;
+    constexpr std::ptrdiff_t kPackSceneLightCallOffset = 0x1DB0;
     constexpr std::ptrdiff_t kPrepareReflectionProbeCallOffset = 0x1F72;
     constexpr std::ptrdiff_t kAllocPackedProbesCallOffset = 0x1F9B;
     constexpr std::ptrdiff_t kProbePackCallOffset = 0x2164;
@@ -103,6 +110,7 @@ namespace
     constexpr std::uint64_t kReflectionProbeDbId = 837387;
     constexpr std::uint64_t kReflectionProbeSettingsDbId = 837388;
     constexpr std::uint64_t kVolumeDbId = 837389;
+    constexpr std::uint64_t kLightDbId = 837397;
     constexpr std::uint64_t kSceneDbId = 837401;
     constexpr std::uint64_t kInstantLightAdaptId = 933208;
 
@@ -143,6 +151,11 @@ namespace
     constexpr std::ptrdiff_t kDbColIndexToSlotOffset = 0x40;
     constexpr std::ptrdiff_t kDbColRowsOffset = 0x3C8;
     constexpr std::size_t kPreExposureRowStride = 0x20;
+
+    constexpr std::ptrdiff_t kLightDbColorColOffset = 0x130;
+    constexpr std::ptrdiff_t kLightDbFlagsColOffset = 0x140;
+    constexpr std::size_t kLightDbRowStride = 0x18;
+    constexpr float kExteriorLightIntensityThreshold = 500.0f;
 
     constexpr std::ptrdiff_t kProbeDbFlagsColOffset = 0x138;
     constexpr std::size_t kProbeFlagsRowStride = 3;
@@ -205,6 +218,7 @@ namespace
     std::atomic<bool> g_loggedExitCellImgs{};
     std::atomic<bool> g_loggedProbePreserve{};
     std::atomic<bool> g_loggedGiSuppress{};
+    std::atomic<bool> g_loggedExtLightFilter{};
     std::atomic<std::uint32_t> g_frame0PackedCount{};
 
     struct SavedLight
@@ -695,6 +709,7 @@ namespace
                             g_instantAdaptUntilMs = 0;
                             g_loggedExitCellImgs = false;
                             g_loggedProbePreserve = false;
+                            g_loggedExtLightFilter = false;
                             RefreshAirlockProbeHandles(g_fixtureIndex.load());
                             const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                             REX::INFO("[Continuity] Preserved chamber IMGS+EnvData on exit to {:08X} (from {:08X}) syncedPreExp={:.3f} (scenes={})",
@@ -710,6 +725,7 @@ namespace
                         g_airlockSlotClaimed = false;
                         g_instantAdaptUntilMs = 0;
                         g_loggedProbePreserve = false;
+                        g_loggedExtLightFilter = false;
                         RefreshAirlockProbeHandles(g_fixtureIndex.load());
                         const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                         REX::INFO("[Continuity] Synced PreExposure on entry to {:08X} (from {:08X}) preExp={:.3f} (scenes={})",
@@ -845,6 +861,83 @@ namespace
             g_lastAirlockVramSlot.store(soleLocalSlot, std::memory_order_relaxed);
         }
     }
+
+    [[nodiscard]] bool IsStaleExteriorLight(std::uint32_t handle, std::uint8_t& outType, float& outIntensity) noexcept
+    {
+        if (handle == kInvalidHandle) {
+            return false;
+        }
+        const auto dbAddr = REL::ID(kLightDbId).address();
+        const auto* lightDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        if (!lightDb) {
+            return false;
+        }
+        const auto capacity = ReadField<std::uint32_t>(lightDb, kDbCapacityOffset);
+        const auto* generations = ReadField<const std::uint8_t*>(lightDb, kDbGenerationsOffset);
+        const auto idx = handle & kHandleIndexMask;
+        const auto gen = static_cast<std::uint8_t>(handle >> 24);
+        if (!generations || capacity == 0 || idx >= capacity || gen == 0 || generations[idx] != gen) {
+            return false;
+        }
+        auto readRow = [&](std::ptrdiff_t colOff) noexcept -> const std::byte* {
+            const auto* col = ReadField<const std::byte*>(lightDb, colOff);
+            if (!col) {
+                return nullptr;
+            }
+            const auto* indexToSlot = ReadField<const std::uint32_t*>(col, kDbColIndexToSlotOffset);
+            const auto* rows = ReadField<const std::byte*>(col, kDbColRowsOffset);
+            if (!indexToSlot || !rows) {
+                return nullptr;
+            }
+            const auto slot = indexToSlot[idx];
+            return slot < kMaxCowColumnSlot ? rows + static_cast<std::ptrdiff_t>(slot) * kLightDbRowStride : nullptr;
+        };
+        const auto* flagsRow = readRow(kLightDbFlagsColOffset);
+        const auto* colorRow = readRow(kLightDbColorColOffset);
+        if (!flagsRow || !colorRow) {
+            return false;
+        }
+        const auto evClamped = ReadField<std::uint8_t>(flagsRow, 0x11);
+        if (evClamped != 0) {
+            return false;
+        }
+        const auto fade = ReadField<float>(colorRow, 0x0C);
+        const auto baseInt = ReadField<float>(colorRow, 0x10);
+        const auto altInt = ReadField<float>(colorRow, 0x14);
+        const auto effInt = (altInt > 0.0f && altInt < baseInt) ? altInt : baseInt;
+        const auto scaled = fade * effInt;
+        if (scaled <= kExteriorLightIntensityThreshold) {
+            return false;
+        }
+        outType = ReadField<std::uint8_t>(flagsRow, 0x08);
+        outIntensity = scaled;
+        return true;
+    }
+
+    // Skip packing stale non-EV-clamped high-intensity exterior space lights that transiently remain in
+    // view->bindings->lightHandles on Frame 0 after exiting Chamber into a space-mounted station with
+    // exterior models retained (e.g. The Eye exterior 0001285A -> ~4.57M lumens on Frame 0).
+    struct PackSceneLightHook
+    {
+        static void Modified(const std::uint32_t* lightHandlePtr, void* packedList, void* viewCtx, void* arg4,
+            std::uint32_t arg5, std::uint8_t arg6)
+        {
+            if (lightHandlePtr && g_airlockMounted.load() && ::GetTickCount64() < g_preserveProbesUntilMs.load()) {
+                std::uint8_t lightType = 0;
+                float intensity = 0.0f;
+                if (IsStaleExteriorLight(*lightHandlePtr, lightType, intensity)) {
+                    if (!g_loggedExtLightFilter.exchange(true)) {
+                        REX::INFO("[Continuity] Filtered stale non-EV-clamped exterior light on handoff: handle={:08X} type={} intensity={:.1f}",
+                            *lightHandlePtr, lightType, intensity);
+                    }
+                    return;
+                }
+            }
+            Original(lightHandlePtr, packedList, viewCtx, arg4, arg5, arg6);
+        }
+
+        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kPackSceneLightCallOffset, Modified };
+    };
 
     // Track the live scene handle from SceneSetupRenderPass_Prepare, synchronize ReflectionProbeSettingsDB
     // hysteresis/fast-capture settings, record the active airlock probe VRAM slot, and prevent
@@ -1633,18 +1726,18 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     }
     SFSE::Init(sfse, { .trampoline = true });
     if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled() ||
-        !CellImageSpace::Original.GetEnabled() || !PrepareReflectionProbeHook::Original.GetEnabled() ||
-        !AllocVramSlotHook::Original.GetEnabled() || !AllocPackedProbesHook::Original.GetEnabled() ||
-        !ProbePackHook::Original.GetEnabled() || !BuildIndirectHeaderHook::Original.GetEnabled() ||
-        !SkyFallbackCubemapInterior::Original.GetEnabled() || !SkyFallbackCubemapExterior::Original.GetEnabled() ||
-        !SkyFallbackCubemapDefault::Original.GetEnabled()) {
+        !CellImageSpace::Original.GetEnabled() || !PackSceneLightHook::Original.GetEnabled() ||
+        !PrepareReflectionProbeHook::Original.GetEnabled() || !AllocVramSlotHook::Original.GetEnabled() ||
+        !AllocPackedProbesHook::Original.GetEnabled() || !ProbePackHook::Original.GetEnabled() ||
+        !BuildIndirectHeaderHook::Original.GetEnabled() || !SkyFallbackCubemapInterior::Original.GetEnabled() ||
+        !SkyFallbackCubemapExterior::Original.GetEnabled() || !SkyFallbackCubemapDefault::Original.GetEnabled()) {
         REX::ERROR("[Continuity] Required continuity hooks failed to install");
         return false;
     }
     if (!REL::ID(kGetReflectionProbeNodeId).address() || !REL::ID(kGetDiffuseProbeNodeId).address() ||
         !REL::ID(kReflectionProbeDbId).address() || !REL::ID(kReflectionProbeSettingsDbId).address() ||
-        !REL::ID(kVolumeDbId).address() || !REL::ID(kSceneDbId).address() ||
-        !REL::ID(kInstantLightAdaptId).address()) {
+        !REL::ID(kVolumeDbId).address() || !REL::ID(kLightDbId).address() ||
+        !REL::ID(kSceneDbId).address() || !REL::ID(kInstantLightAdaptId).address()) {
         REX::ERROR("[Continuity] Required engine addresses failed to resolve");
         return false;
     }
