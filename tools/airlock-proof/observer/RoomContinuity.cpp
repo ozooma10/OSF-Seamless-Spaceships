@@ -44,6 +44,8 @@ namespace
     //   - ID 140411 + 0x1F72 (0x2921A02): call PrepareReflectionProbe(sub30, cam, settings, view) inside
     //     SceneSetupRenderPass_Prepare; view+0x24 is view->scene and settings+0x18 is forceResetFrame
     //     (0xFFFFFFFF disables the 0x29BA1C1 captureCount=0 wipe on already-warm cubemaps).
+    //   - ID 140411 + 0x1F9B (0x2921A2B): call AllocatePackedProbeBuffers(allocator, sub30) (0x291EB90);
+    //     counts probes with captureCount > 0 in sub30+0x18..+0x20 and allocates [out+0x40..0x70].
     //   - ID 140411 + 0x2164 (0x2921BF4): call ProbePack(packCtx, probeHandle, idx) (ID 140433, 0x2924FD0);
     //     queues 6-face captures at 0x2925135..0x29252CA, checks captureCount > 0 at 0x29252F1, and reads
     //     fadeWeight at 0x29255A9.
@@ -74,6 +76,7 @@ namespace
     constexpr std::ptrdiff_t kSkyCubemapDefaultCallOffset = 0x5F2;
     constexpr std::uint64_t kSceneSetupPrepareId = 140411;
     constexpr std::ptrdiff_t kPrepareReflectionProbeCallOffset = 0x1F72;
+    constexpr std::ptrdiff_t kAllocPackedProbesCallOffset = 0x1F9B;
     constexpr std::ptrdiff_t kProbePackCallOffset = 0x2164;
     constexpr std::uint64_t kRenderSceneSubGraphId = 834950;
     constexpr std::uint64_t kReflectionProbePassId = 835180;
@@ -123,6 +126,8 @@ namespace
     constexpr std::ptrdiff_t kProbeRuntimeStateOffset = 0x38;
     constexpr std::ptrdiff_t kProbeRuntimeVramSlotOffset = 0x40;
     constexpr std::ptrdiff_t kProbeRuntimeArrayDataOffset = 0x08;
+    constexpr std::ptrdiff_t kSub30HandlesBeginOffset = 0x18;
+    constexpr std::ptrdiff_t kSub30HandlesEndOffset = 0x20;
 
     constexpr std::ptrdiff_t kViewSceneHandleOffset = 0x24;
     constexpr std::ptrdiff_t kProbeSettingsResetFrameOffset = 0x18;
@@ -141,7 +146,7 @@ namespace
 
     constexpr std::uint64_t kExitImgsPreserveWindowMs = 500u;
     constexpr std::uint64_t kProbeResetPreserveWindowMs = 500u;
-    constexpr std::uint64_t kVolumeEntryAdaptWindowMs = 1200u;
+    constexpr std::uint64_t kVolumeEntryAdaptWindowMs = 5000u;
 
     std::atomic<bool> g_taskPending{};
     std::atomic<bool> g_airlockMounted{};
@@ -532,75 +537,178 @@ namespace
         inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kPrepareReflectionProbeCallOffset, Modified };
     };
 
+    struct ProbeRuntimeTables
+    {
+        std::uint32_t capacity{};
+        const std::uint8_t* generations{};
+        std::byte* fadeTable{};
+        std::byte* countTable{};
+        const std::byte* jobTable{};
+        const std::byte* stateTable{};
+        const std::byte* slotTable{};
+
+        [[nodiscard]] bool Valid() const noexcept
+        {
+            return capacity != 0 && generations && fadeTable && countTable && jobTable && stateTable && slotTable;
+        }
+    };
+
+    [[nodiscard]] ProbeRuntimeTables ResolveProbeRuntimeTables() noexcept
+    {
+        const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
+        const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        if (!probeDb) {
+            return {};
+        }
+        const auto* runtime = ReadField<const std::byte*>(probeDb, kProbeDbRuntimeOffset);
+        if (!runtime) {
+            return {};
+        }
+        auto resolveTable = [&](std::ptrdiff_t fieldOffset) noexcept -> std::byte* {
+            const auto* holder = ReadField<const std::byte*>(runtime, fieldOffset);
+            return holder ? ReadField<std::byte*>(holder, kProbeRuntimeArrayDataOffset) : nullptr;
+        };
+        return {
+            .capacity = ReadField<std::uint32_t>(probeDb, kDbCapacityOffset),
+            .generations = ReadField<const std::uint8_t*>(probeDb, kDbGenerationsOffset),
+            .fadeTable = resolveTable(kProbeRuntimeFadeStateOffset),
+            .countTable = resolveTable(kProbeRuntimeCaptureCountOffset),
+            .jobTable = resolveTable(kProbeRuntimeCaptureJobOffset),
+            .stateTable = resolveTable(kProbeRuntimeStateOffset),
+            .slotTable = resolveTable(kProbeRuntimeVramSlotOffset),
+        };
+    }
+
+    struct Frame0ProbeInfo
+    {
+        std::uint32_t probeIdx{};
+        std::uint32_t vramSlot{};
+        std::uint32_t startFace{};
+        std::uint32_t endFace{};
+    };
+
+    [[nodiscard]] std::optional<Frame0ProbeInfo> MatchFrame0CaptureProbe(
+        const ProbeRuntimeTables& tables, std::uint32_t probeHandle) noexcept
+    {
+        if (probeHandle == kInvalidHandle) {
+            return std::nullopt;
+        }
+        const auto probeIdx = probeHandle & kHandleIndexMask;
+        const auto probeGen = static_cast<std::uint8_t>(probeHandle >> 24);
+        if (probeIdx >= tables.capacity || probeGen == 0 || tables.generations[probeIdx] != probeGen) {
+            return std::nullopt;
+        }
+        const auto countOff = static_cast<std::ptrdiff_t>(probeIdx) * 8;
+        const auto jobOff = static_cast<std::ptrdiff_t>(probeIdx) * 12;
+        const auto slotOff = static_cast<std::ptrdiff_t>(probeIdx) * 4;
+        const auto captureCount = ReadField<std::uint32_t>(tables.countTable, countOff);
+        const auto state = ReadField<std::uint8_t>(tables.stateTable, static_cast<std::ptrdiff_t>(probeIdx));
+        const auto jobFlags = ReadField<std::uint32_t>(tables.jobTable, jobOff);
+        const auto startFace = ReadField<std::uint32_t>(tables.jobTable, jobOff + 4);
+        const auto endFace = ReadField<std::uint32_t>(tables.jobTable, jobOff + 8);
+        const auto vramSlot = ReadField<std::uint32_t>(tables.slotTable, slotOff);
+        if (captureCount == 0 && state == 0 && (jobFlags & 1u) != 0 &&
+            startFace == 0 && endFace >= 5 && vramSlot != kInvalidSlot) {
+            return Frame0ProbeInfo{ probeIdx, vramSlot, startFace, endFace };
+        }
+        return std::nullopt;
+    }
+
+    struct ThreadFrame0Alloc
+    {
+        std::array<std::uint32_t, 64> indices{};
+        std::size_t count{};
+
+        void Clear() noexcept { count = 0; }
+
+        [[nodiscard]] bool Contains(std::uint32_t probeIdx) const noexcept
+        {
+            for (std::size_t i = 0; i < count; ++i) {
+                if (indices[i] == probeIdx) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
+
+    thread_local ThreadFrame0Alloc tl_frame0Alloc{};
+
+    // AllocatePackedProbeBuffers (0x291EB90) counts probes with captureCount > 0 before ProbePack runs
+    // to size the PackedProbeData GPU staging arrays ([out+0x40..0x70]). Temporarily mark qualifying
+    // Frame-0 6-face probes as captureCount = 1 here so the exact matching slots are allocated before
+    // ProbePack packs them, then restore captureCount = 0 immediately.
+    struct AllocPackedProbesHook
+    {
+        static void* Modified(void* allocator, const std::byte* sub30)
+        {
+            tl_frame0Alloc.Clear();
+            if (!g_airlockMounted.load() || !g_renderGraphReordered.load() || !sub30) {
+                return Original(allocator, sub30);
+            }
+            const auto tables = ResolveProbeRuntimeTables();
+            if (!tables.Valid()) {
+                return Original(allocator, sub30);
+            }
+            const auto* begin = ReadField<const std::uint32_t*>(sub30, kSub30HandlesBeginOffset);
+            const auto* end = ReadField<const std::uint32_t*>(sub30, kSub30HandlesEndOffset);
+            if (!begin || !end || end <= begin) {
+                return Original(allocator, sub30);
+            }
+
+            const auto count = std::min<std::size_t>(static_cast<std::size_t>(end - begin), 256u);
+            for (std::size_t i = 0; i < count && tl_frame0Alloc.count < tl_frame0Alloc.indices.size(); ++i) {
+                if (const auto match = MatchFrame0CaptureProbe(tables, begin[i])) {
+                    WriteField<std::uint32_t>(tables.countTable, static_cast<std::ptrdiff_t>(match->probeIdx) * 8, 1u);
+                    tl_frame0Alloc.indices[tl_frame0Alloc.count++] = match->probeIdx;
+                }
+            }
+            const REX::TScopeExit restore([&]() noexcept {
+                for (std::size_t i = 0; i < tl_frame0Alloc.count; ++i) {
+                    WriteField<std::uint32_t>(
+                        tables.countTable, static_cast<std::ptrdiff_t>(tl_frame0Alloc.indices[i]) * 8, 0u);
+                }
+            });
+            return Original(allocator, sub30);
+        }
+
+        inline static REL::THook Original{ REL::ID(kSceneSetupPrepareId), kAllocPackedProbesCallOffset, Modified };
+    };
+
     // When RenderSceneSubGraph has moved ReflectionProbe ahead of Probe/Indirect, a freshly allocated
     // probe whose full 6 faces [0..5] are queued for capture this frame will be rendered and 100%-snapped
     // into ReflectionCubemapArray_Blended + ReflectionProbeSHAtlas_Blended BEFORE Indirect runs on Frame 0.
-    // Temporarily satisfy ProbePack's captureCount > 0 check and fadeWeight = 1.0 so Frame 0 packs and
-    // samples the probe immediately (eliminating the 1-frame prb=0 dropout), then restore captureCount=0
-    // and fadeWeight=0.0 before returning so BlendAllReflectionProbes still treats it as a clean Frame-0 snap.
+    // Temporarily satisfy ProbePack's captureCount > 0 check and fadeWeight = 1.0 ONLY for probes whose
+    // buffer slot was reserved in AllocPackedProbesHook on this thread, then restore captureCount=0 and
+    // fadeWeight=0.0 before returning so BlendAllReflectionProbes still treats it as a clean Frame-0 snap.
     struct ProbePackHook
     {
         static void Modified(void* packCtx, std::uint32_t probeHandle, std::uint32_t idx)
         {
-            if (!g_airlockMounted.load() || !g_renderGraphReordered.load() || probeHandle == kInvalidHandle) {
+            if (tl_frame0Alloc.count == 0 || probeHandle == kInvalidHandle) {
                 Original(packCtx, probeHandle, idx);
                 return;
             }
-
-            const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
-            const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
-            if (!probeDb) {
-                Original(packCtx, probeHandle, idx);
-                return;
-            }
-
             const auto probeIdx = probeHandle & kHandleIndexMask;
-            const auto probeGen = static_cast<std::uint8_t>(probeHandle >> 24);
-            const auto capacity = ReadField<std::uint32_t>(probeDb, kDbCapacityOffset);
-            const auto* generations = ReadField<const std::uint8_t*>(probeDb, kDbGenerationsOffset);
-            const auto* runtime = ReadField<const std::byte*>(probeDb, kProbeDbRuntimeOffset);
-            if (!generations || !runtime || probeIdx >= capacity || probeGen == 0 || generations[probeIdx] != probeGen) {
+            if (!tl_frame0Alloc.Contains(probeIdx)) {
                 Original(packCtx, probeHandle, idx);
                 return;
             }
-
-            auto resolveTable = [&](std::ptrdiff_t fieldOffset) noexcept -> std::byte* {
-                const auto* holder = ReadField<const std::byte*>(runtime, fieldOffset);
-                return holder ? ReadField<std::byte*>(holder, kProbeRuntimeArrayDataOffset) : nullptr;
-            };
-            auto* fadeTable = resolveTable(kProbeRuntimeFadeStateOffset);
-            auto* countTable = resolveTable(kProbeRuntimeCaptureCountOffset);
-            const auto* jobTable = resolveTable(kProbeRuntimeCaptureJobOffset);
-            const auto* stateTable = resolveTable(kProbeRuntimeStateOffset);
-            const auto* slotTable = resolveTable(kProbeRuntimeVramSlotOffset);
-            if (!fadeTable || !countTable || !jobTable || !stateTable || !slotTable) {
-                Original(packCtx, probeHandle, idx);
-                return;
-            }
-
-            const auto countOff = static_cast<std::ptrdiff_t>(probeIdx) * 8;
-            const auto jobOff = static_cast<std::ptrdiff_t>(probeIdx) * 12;
-            const auto slotOff = static_cast<std::ptrdiff_t>(probeIdx) * 4;
-            const auto captureCount = ReadField<std::uint32_t>(countTable, countOff);
-            const auto state = ReadField<std::uint8_t>(stateTable, static_cast<std::ptrdiff_t>(probeIdx));
-            const auto jobFlags = ReadField<std::uint32_t>(jobTable, jobOff);
-            const auto startFace = ReadField<std::uint32_t>(jobTable, jobOff + 4);
-            const auto endFace = ReadField<std::uint32_t>(jobTable, jobOff + 8);
-            const auto vramSlot = ReadField<std::uint32_t>(slotTable, slotOff);
-
-            if (captureCount == 0 && state == 0 && (jobFlags & 1u) != 0 &&
-                startFace == 0 && endFace >= 5 && vramSlot != kInvalidSlot) {
-                const auto origFade = ReadField<float>(fadeTable, countOff + 4);
-                WriteField<std::uint32_t>(countTable, countOff, 1u);
-                WriteField<float>(fadeTable, countOff + 4, 1.0f);
+            const auto tables = ResolveProbeRuntimeTables();
+            const auto match = tables.Valid() ? MatchFrame0CaptureProbe(tables, probeHandle) : std::nullopt;
+            if (match) {
+                const auto countOff = static_cast<std::ptrdiff_t>(match->probeIdx) * 8;
+                const auto origFade = ReadField<float>(tables.fadeTable, countOff + 4);
+                WriteField<std::uint32_t>(tables.countTable, countOff, 1u);
+                WriteField<float>(tables.fadeTable, countOff + 4, 1.0f);
                 const REX::TScopeExit restore([&]() noexcept {
-                    WriteField<std::uint32_t>(countTable, countOff, captureCount);
-                    WriteField<float>(fadeTable, countOff + 4, origFade);
+                    WriteField<std::uint32_t>(tables.countTable, countOff, 0u);
+                    WriteField<float>(tables.fadeTable, countOff + 4, origFade);
                 });
                 const auto n = g_frame0PackedCount.fetch_add(1u) + 1u;
                 if (n <= 16u) {
                     REX::INFO("[Continuity] Frame-0 immediate probe pack #{}: handle={:08X} slot={} faces={}..{}",
-                        n, probeHandle, vramSlot, startFace, endFace);
+                        n, probeHandle, match->vramSlot, match->startFace, match->endFace);
                 }
                 Original(packCtx, probeHandle, idx);
                 return;
@@ -1126,7 +1234,7 @@ namespace
         g_playerInEndpointVolume = inEndpointVolume;
 
         if (const auto adaptUntil = g_instantAdaptUntilMs.load(); adaptUntil != 0) {
-            if (anyMounted && ::GetTickCount64() < adaptUntil) {
+            if (anyMounted && inEndpointVolume && ::GetTickCount64() < adaptUntil) {
                 SetInstantLightAdaptActive(true);
             } else {
                 g_instantAdaptUntilMs = 0;
@@ -1169,8 +1277,9 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     SFSE::Init(sfse, { .trampoline = true });
     if (!ExitCellImageSpace::Original.GetEnabled() || !ExitCellEnvData::Original.GetEnabled() ||
         !CellImageSpace::Original.GetEnabled() || !PrepareReflectionProbeHook::Original.GetEnabled() ||
-        !ProbePackHook::Original.GetEnabled() || !SkyFallbackCubemapInterior::Original.GetEnabled() ||
-        !SkyFallbackCubemapExterior::Original.GetEnabled() || !SkyFallbackCubemapDefault::Original.GetEnabled()) {
+        !AllocPackedProbesHook::Original.GetEnabled() || !ProbePackHook::Original.GetEnabled() ||
+        !SkyFallbackCubemapInterior::Original.GetEnabled() || !SkyFallbackCubemapExterior::Original.GetEnabled() ||
+        !SkyFallbackCubemapDefault::Original.GetEnabled()) {
         REX::ERROR("[Continuity] Required continuity hooks failed to install");
         return false;
     }
