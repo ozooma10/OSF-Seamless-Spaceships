@@ -13,7 +13,8 @@ function Enter-DockedShip {
     Start-Sleep -Seconds 5
     Send-ShipCommand 'startquest 002C0FD8'
     Start-Sleep -Seconds 1
-    Send-ShipCommand 'cqf 002C0FD8 SetHomeShip 00055FC1'
+    $shipBase = @{ SilentRunner='00055FC1'; Stronghold='00055FC2'; Marathon='00055FBF' }[$HomeShip]
+    Send-ShipCommand "cqf 002C0FD8 SetHomeShip $shipBase"
     Start-Sleep -Seconds 7
     $landed = Wait-Observed 'Landed ship' { Read-DockLine 'home=' } {
         param($row) $row -and $row.landed -eq 'true' -and $row.home3D -eq 'true'
@@ -24,7 +25,7 @@ function Enter-DockedShip {
         $null = Wait-Observed 'Dismiss new ship notice' { Get-GameState } { param($s) 'MessageBoxMenu' -notin $s.menus } 7
     }
     # The route selects a station reference. Discover the berth from the live ship.
-    $target = @{ TheEye='00012894'; TheDen='002AB7CF'; Trident='003120D5' }[$DockTarget]
+    $target = @{ TheEye='00012894'; TheDen='002AB7CF'; Trident='003120D5'; TheClinic='001DE8BE' }[$DockTarget]
     Send-ShipCommand ('cgf "Game.FastTravel" ' + $target)
     Start-Sleep -Seconds 5
     $null = Wait-Observed "Cell $($pad.cellFormId) (outside=True)" { Get-GameState } {
@@ -313,8 +314,10 @@ function Invoke-DockedRoom {
         }
         return
     }
-    Test-RoomWalk 'A' 'B' 1
-    Test-RoomWalk 'B' 'A' -1
+    for ($script:currentRound = 1; $script:currentRound -le $Rounds; $script:currentRound++) {
+        Test-RoomWalk 'A' 'B' 1
+        Test-RoomWalk 'B' 'A' -1
+    }
     # The game can break the link after PositionPlayer has returned.
     Start-Sleep -Seconds 5
     Save-RoomState 'settled-ship'

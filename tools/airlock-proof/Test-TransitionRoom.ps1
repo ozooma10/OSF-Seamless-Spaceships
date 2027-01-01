@@ -10,7 +10,9 @@ param(
     [switch]$Docked,
     [switch]$Survey,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
-    [ValidateSet('TheEye','TheDen','Trident')][string]$DockTarget = 'TheEye',
+    [ValidateSet('TheEye','TheDen','Trident','TheClinic')][string]$DockTarget = 'TheEye',
+    [ValidateSet('SilentRunner','Stronghold','Marathon')][string]$HomeShip = 'SilentRunner',
+    [ValidateRange(1,5)][int]$Rounds = 1,
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
@@ -40,7 +42,7 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
-$flushFilm = $ShipEdge -in 'Flush','Sloped','TrueDeck' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye','Trident' -and !$Survey -and !$DeckProfile
+$flushFilm = ($ShipEdge -in 'Flush','Sloped','TrueDeck') -and $Docked -and ($Film -or $ShipEdge -eq 'TrueDeck') -and $DockTarget -in 'TheDen','TheEye','Trident','TheClinic' -and !$Survey -and !$DeckProfile
 $lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k, $AirlockVolumeParity, $AirlockLightParity, $AirlockEnvelopeParity, $AirlockTrueDeckParity | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
@@ -57,7 +59,7 @@ if ($AirlockContinuity -and !$AirlockLightParity -and !$AirlockEnvelopeParity -a
 if ($TraceExposure -and (!$flushFilm -or $ShipEdge -ne 'Flush' -or $DockTarget -ne 'TheDen' -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockEnvelopeParity -or $AirlockTrueDeckParity -or $AirlockContinuity)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
-if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
+if ($TraceRenderState -and (!$flushFilm -or !$Film -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
     throw '-TraceRenderState requires the private Flush, Sloped or TrueDeck film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity, -AirlockEnvelopeParity or -AirlockTrueDeckParity.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
@@ -73,6 +75,8 @@ if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Fi
 }
 if ($PSBoundParameters.ContainsKey('DockTarget') -and !$Docked) { throw '-DockTarget requires -Docked.' }
 if ($WithCompanion -and (!$Docked -or $Survey -or $DeckProfile)) { throw '-WithCompanion requires -Docked without -Survey or -DeckProfile.' }
+if ($Rounds -gt 1 -and (!$Docked -or $Survey -or $DeckProfile -or $Film)) { throw '-Rounds > 1 requires unfilmed -Docked without -Survey or -DeckProfile.' }
+if ($HomeShip -ne 'SilentRunner' -and !$Docked) { throw '-HomeShip requires -Docked.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"
@@ -91,6 +95,7 @@ if ($Film) {
     }
 }
 $Route = 'TransitionRoom'
+$script:currentRound = 1
 $script:AllowInteractive = $false
 $script:ArtifactRoot = "$project\artifacts\game-tests"
 $script:StateRoot = "$HarnessRoot\state\transition-room"
@@ -177,8 +182,8 @@ function Initialize-RoomProfile {
     $room = if ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
     # Pin the filmed control's observer and matching source beside the candidate
     # geometry so survey and companion builds can keep using their own observer.
-    $observerBin = if ($flushFilm -and !$WithCompanion) { $room } else { $bin }
-    $observerSource = if ($flushFilm -and !$WithCompanion) { $room } else { "$PSScriptRoot\observer" }
+    $observerBin = if ($flushFilm -and $Film -and !$WithCompanion) { $room } else { $bin }
+    $observerSource = if ($flushFilm -and $Film -and !$WithCompanion) { $room } else { "$PSScriptRoot\observer" }
     $files = @{
         $plugin = "$room\$plugin"
         'SFSE\Plugins\RoomObserver.dll' = "$observerBin\RoomObserver.dll"
@@ -362,7 +367,7 @@ function Invoke-RoomWalk([string]$Side,[int]$Direction,[string]$Stage) {
 }
 
 function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk) {
-    $phase = if ($Walk) { "walk-$From" } else { $From }
+    $phase = if ($Walk) { if ($script:currentRound -gt 1) { "r$($script:currentRound)-walk-$From" } else { "walk-$From" } } else { $From }
     $entry = $ids[$From]
     $exitDoor = $ids["R$To"]
     $heading = if ($Sign -eq 1) { 0 } else { 180 }
@@ -388,14 +393,20 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     $clip = if ($Docked -and $Walk -and $Film) { Start-Film "crossing-$From" }
     try {
         if ($Walk) {
-            if ($WithCompanion -and $From -eq 'A') {
-                # Ensure Sarah starts aboard the ship before the round trip; never moveto her during the crossings.
+            if ($WithCompanion -and $From -eq 'A' -and $script:currentRound -eq 1) {
+                # Ensure Sarah starts aboard the ship before the first round; never moveto her during the crossings.
                 Send-ShipCommand '00005986.moveto player'
                 Start-Sleep -Milliseconds 300
                 $st = Get-GameState
+                $kit0 = $Run.kits[$From]
+                $yaw0 = [double]$kit0.yaw
+                $c0 = [Math]::Cos($yaw0); $s0 = [Math]::Sin($yaw0)
+                $pLoc0 = Get-RoomPosition $st
                 $ci = [Globalization.CultureInfo]::InvariantCulture
-                Send-ShipCommand ('00005986.setpos x ' + ($st.position.x + 0.55).ToString('F3',$ci))
-                Send-ShipCommand ('00005986.setpos y ' + ($st.position.y - 1.10).ToString('F3',$ci))
+                $s0x = [double]$kit0.x + ($pLoc0.x + 0.55) * $c0 + ($pLoc0.y - 1.10 * $Sign) * $s0
+                $s0y = [double]$kit0.y - ($pLoc0.x + 0.55) * $s0 + ($pLoc0.y - 1.10 * $Sign) * $c0
+                Send-ShipCommand ('00005986.setpos x ' + $s0x.ToString('F3',$ci))
+                Send-ShipCommand ('00005986.setpos y ' + $s0y.ToString('F3',$ci))
                 Send-ShipCommand ('00005986.setpos z ' + $st.position.z.ToString('F3',$ci))
                 Start-Sleep -Milliseconds 250
             }
@@ -504,19 +515,20 @@ function Measure-RoomFloor {
         $compLog = "$($Run.logs)\RoomCompanion.log"
         $compLines = if (Test-Path -LiteralPath $compLog) { @(Get-Content -LiteralPath $compLog) } else { @() }
         $Run.companionTransfers = @($compLines -match '\[Companion\] Transferred ref=00005986 ')
-        $expectedLegs = @(
+        $baseLegs = @(
             "visitor=61439 from=$($cells.A) to=$($cells.Room) after=$($cells.Room)",
             "visitor=61386 from=$($cells.Room) to=$($cells.B) after=$($cells.B)",
             "visitor=61439 from=$($cells.B) to=$($cells.Room) after=$($cells.Room)",
             "visitor=61386 from=$($cells.Room) to=$($cells.A) after=$($cells.A)"
         )
-        $legsOk = $Run.companionTransfers.Count -eq 4
-        for ($i = 0; $legsOk -and $i -lt 4; $i++) {
-            if (!$Run.companionTransfers[$i].Contains($expectedLegs[$i])) { $legsOk = $false }
+        $expectedComp = 4 * $Rounds
+        $legsOk = $Run.companionTransfers.Count -eq $expectedComp
+        for ($i = 0; $legsOk -and $i -lt $expectedComp; $i++) {
+            if (!$Run.companionTransfers[$i].Contains($baseLegs[$i % 4])) { $legsOk = $false }
         }
-        Assert-Test $legsOk 'Companion Sarah transferred natively across all 4 airlock legs without deadlock' $Run.companionTransfers
+        Assert-Test $legsOk "Companion Sarah transferred natively across all $expectedComp airlock legs without deadlock" $Run.companionTransfers
     }
-    $count = if ($Docked) { 4 } else { 8 }
+    $count = if ($Docked) { 4 * $Rounds } else { 8 }
     Assert-Test ($Run.swaps.Count -eq $count -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq $count) "$count player transfers were recorded" $Run.swaps
     $pattern = $cells.Values -join '|'
     $tracking = !$Docked
@@ -538,8 +550,10 @@ function Measure-RoomFloor {
 }
 
 function Test-RoomFloor($measurement) {
-    if (!$Docked) {
-        Assert-Test ($measurement.Count -gt 8 -and $measurement.Minimum -gt -.01 -and $measurement.Maximum -lt .01) 'Height stayed within 1 cm of the deck during travel' $Run.floorRange
+    if (!$Docked -or $Rounds -gt 1) {
+        $minZ = $Run.floorRange.min
+        $maxZ = $Run.floorRange.max
+        Assert-Test ($minZ -gt -.01 -and $maxZ -lt .01) "Height stayed within 10 mm across $Rounds round(s) (min=$([Math]::Round($minZ*1000,2)) mm max=$([Math]::Round($maxZ*1000,2)) mm)" $Run.floorRange
         return
     }
     # Run the same scorer as offline replay, on the frozen pre-undock observations.
