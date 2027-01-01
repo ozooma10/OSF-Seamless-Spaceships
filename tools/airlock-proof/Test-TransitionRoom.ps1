@@ -28,6 +28,7 @@ param(
     [switch]$AirlockEnvelopeParity,
     [switch]$AirlockTrueDeckParity,
     [switch]$AirlockContinuity,
+    [switch]$WithCompanion,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -71,6 +72,7 @@ if ($DeckProfile -and (!$Docked -or $DockTarget -ne 'TheDen' -or $Survey -or $Fi
     throw 'Use -DeckProfile only with -Docked -DockTarget TheDen, without -Survey or -Film.'
 }
 if ($PSBoundParameters.ContainsKey('DockTarget') -and !$Docked) { throw '-DockTarget requires -Docked.' }
+if ($WithCompanion -and (!$Docked -or $Survey -or $DeckProfile)) { throw '-WithCompanion requires -Docked without -Survey or -DeckProfile.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"
@@ -174,12 +176,16 @@ function Initialize-RoomProfile {
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
     $room = if ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
     # Pin the filmed control's observer and matching source beside the candidate
-    # geometry so survey builds can keep using their own observer.
-    $observerBin = if ($flushFilm) { $room } else { $bin }
-    $observerSource = if ($flushFilm) { $room } else { "$PSScriptRoot\observer" }
+    # geometry so survey and companion builds can keep using their own observer.
+    $observerBin = if ($flushFilm -and !$WithCompanion) { $room } else { $bin }
+    $observerSource = if ($flushFilm -and !$WithCompanion) { $room } else { "$PSScriptRoot\observer" }
     $files = @{
         $plugin = "$room\$plugin"
         'SFSE\Plugins\RoomObserver.dll' = "$observerBin\RoomObserver.dll"
+    }
+    if ($WithCompanion) {
+        $files['SFSE\Plugins\RoomCompanion.dll'] = "$bin\RoomCompanion.dll"
+        Copy-Item "$PSScriptRoot\observer\RoomCompanion.cpp" $Run.path
     }
     if ($override) {
         $files[$override] = "$room\$override"
@@ -382,7 +388,39 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     $clip = if ($Docked -and $Walk -and $Film) { Start-Film "crossing-$From" }
     try {
         if ($Walk) {
+            if ($WithCompanion -and $From -eq 'A') {
+                # Ensure Sarah starts aboard the ship before the round trip; never moveto her during the crossings.
+                Send-ShipCommand '00005986.moveto player'
+                Start-Sleep -Milliseconds 300
+                $st = Get-GameState
+                $ci = [Globalization.CultureInfo]::InvariantCulture
+                Send-ShipCommand ('00005986.setpos x ' + ($st.position.x + 0.55).ToString('F3',$ci))
+                Send-ShipCommand ('00005986.setpos y ' + ($st.position.y - 1.10).ToString('F3',$ci))
+                Send-ShipCommand ('00005986.setpos z ' + $st.position.z.ToString('F3',$ci))
+                Start-Sleep -Milliseconds 250
+            }
             Invoke-RoomWalk $From $Sign "$phase-in"
+            if ($WithCompanion) {
+                $pState = Get-GameState
+                $kit = $Run.kits[$From]
+                $yaw = [double]$kit.yaw
+                $c = [Math]::Cos($yaw)
+                $s = [Math]::Sin($yaw)
+                # Place Sarah strictly inside TransitionCellBound (|x|<=0.70, localY*Sign in [0.75,3.25])
+                # behind and beside the player (~0.70 m separation, no capsule push or camera occlusion),
+                # and hold her AI package across the doorway pause just like production BayAirlock.
+                $localX = 0.50
+                $localY = 0.90 * $Sign
+                $sx = [double]$kit.x + $localX * $c + $localY * $s
+                $sy = [double]$kit.y - $localX * $s + $localY * $c
+                $sz = $pState.position.z
+                $ci = [Globalization.CultureInfo]::InvariantCulture
+                Send-ShipCommand '00005986.setrestrained 1'
+                Send-ShipCommand ('00005986.setpos x ' + $sx.ToString('F3',$ci))
+                Send-ShipCommand ('00005986.setpos y ' + $sy.ToString('F3',$ci))
+                Send-ShipCommand ('00005986.setpos z ' + $sz.ToString('F3',$ci))
+                Start-Sleep -Milliseconds 300
+            }
         } else {
             Send-ShipCommand "player.setpos y $(1.45*$Sign)"
             Start-Sleep -Milliseconds 1200
@@ -416,6 +454,7 @@ function Invoke-RoomCrossing([string]$From,[string]$To,[int]$Sign,[switch]$Walk)
     Assert-Test ([Math]::Abs($arrival.y - ($localY - 2*$Sign)) -lt .35 -and [Math]::Abs($arrival.x - $expectedX) -lt .35) 'Exit preserved position relative to the far door' $arrival
     if ($Walk) {
         Invoke-RoomWalk $To $Sign "$phase-out"
+        if ($WithCompanion) { Send-ShipCommand '00005986.setrestrained 0' }
         Save-RoomState "$phase-clear"
         Assert-Test ((Read-Room)[$To].inside -eq 0) "Player cleared the chamber on foot in $To"
         if ($Docked -and $To -eq 'B') { Test-DockState $To }
@@ -461,6 +500,22 @@ function Measure-RoomFloor {
     $Run.swaps = @($observations -match 'PositionPlayer from=')
     $Run.prevented = @($observations -match 'Prevented ')
     Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention' $Run.prevented
+    if ($WithCompanion) {
+        $compLog = "$($Run.logs)\RoomCompanion.log"
+        $compLines = if (Test-Path -LiteralPath $compLog) { @(Get-Content -LiteralPath $compLog) } else { @() }
+        $Run.companionTransfers = @($compLines -match '\[Companion\] Transferred ref=00005986 ')
+        $expectedLegs = @(
+            "visitor=61439 from=$($cells.A) to=$($cells.Room) after=$($cells.Room)",
+            "visitor=61386 from=$($cells.Room) to=$($cells.B) after=$($cells.B)",
+            "visitor=61439 from=$($cells.B) to=$($cells.Room) after=$($cells.Room)",
+            "visitor=61386 from=$($cells.Room) to=$($cells.A) after=$($cells.A)"
+        )
+        $legsOk = $Run.companionTransfers.Count -eq 4
+        for ($i = 0; $legsOk -and $i -lt 4; $i++) {
+            if (!$Run.companionTransfers[$i].Contains($expectedLegs[$i])) { $legsOk = $false }
+        }
+        Assert-Test $legsOk 'Companion Sarah transferred natively across all 4 airlock legs without deadlock' $Run.companionTransfers
+    }
     $count = if ($Docked) { 4 } else { 8 }
     Assert-Test ($Run.swaps.Count -eq $count -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq $count) "$count player transfers were recorded" $Run.swaps
     $pattern = $cells.Values -join '|'
@@ -547,6 +602,18 @@ try {
             throw '[blocked] Unexpected RoomContinuity plugin.'
         }
     }
+    if ($WithCompanion) {
+        $compMod = @($game.Modules | Where-Object ModuleName -eq 'RoomCompanion.dll')
+        if ($compMod.Count -ne 1 -or (Get-FileHash -LiteralPath $compMod[0].FileName).Hash -ne $Run.hashes['RoomCompanion.dll']) {
+            throw '[blocked] Unexpected RoomCompanion plugin.'
+        }
+        $companionLog = "$($Run.logs)\RoomCompanion.log"
+        $null = Wait-Observed 'Fresh companion deferral hooks' {
+            if (Test-Path -LiteralPath $companionLog) {
+                @(Get-Content -LiteralPath $companionLog | Where-Object { $_.Contains('[Companion] Hooks ready') }).Count -gt 0
+            }
+        } { param($ok) $ok -eq $true } 8
+    }
     $Run.runtime = $game.MainModule.FileVersionInfo.FileVersion
     $walkEvent = [Threading.EventWaitHandle]::OpenExisting("Local\OSFTransitionWalk-$($game.Id)")
     if ($WalkDeck) {
@@ -555,9 +622,11 @@ try {
     $null = Wait-Observed 'Fresh room observer' {
         if ((Test-Path $observerLog) -and (Get-Item $observerLog).LastWriteTimeUtc -ge [datetime]::Parse($Run.startedAt).ToUniversalTime()) { Read-Room }
     } { param($s) [bool]$s } 8
-    # The pinned seed has Sarah. Dismiss her before starting either route.
-    Send-ShipCommand 'cqf 002A567C SetRoleInactive 00005986 0 0 0'
-    Start-Sleep -Seconds 2
+    if (!$WithCompanion) {
+        # The pinned seed has Sarah. Dismiss her before starting either solo route.
+        Send-ShipCommand 'cqf 002A567C SetRoleInactive 00005986 0 0 0'
+        Start-Sleep -Seconds 2
+    }
     if ($Docked) {
         Invoke-DockedRoom
     } else {

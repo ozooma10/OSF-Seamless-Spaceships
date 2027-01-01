@@ -328,11 +328,18 @@ namespace
             if (cell == room || Dock::IsEndpoint(cell, room)) {
                 const auto base = ref->GetBaseObject();
                 // 61381 selects even the fixed HopeTech tunnel mesh. Leave only
-                // our named lining in place. Other candidates still fail.
+                // our named lining in place. Other candidates still fail unless
+                // the companion deferral plugin owns actor transfers safely.
                 if (cell == room && Dock::g_mounted.load() && ref->GetFormID() == room + 0x21 &&
                     base && base->Is(RE::FormType::kSTAT) && base->GetFormID() == 0x1E0501) {
                     REX::INFO("[Room] Held chamber lining ref={:08X}", ref->GetFormID());
                     return false;
+                }
+                static const bool companionDeferral = ::GetModuleHandleW(L"RoomCompanion.dll") != nullptr;
+                if (companionDeferral && ref->Is(RE::FormType::kACHR)) {
+                    REX::INFO("[Room] Delegating actor transfer ref={:08X} base={:08X} cell={:08X} visitor={}",
+                        ref->GetFormID(), base ? base->GetFormID() : 0, cell, Visitor);
+                    return true;
                 }
                 REX::WARN("[Room] Prevented move candidate ref={:08X} base={:08X} cell={:08X} visitor={}",
                     ref->GetFormID(), base ? base->GetFormID() : 0, cell, Visitor);

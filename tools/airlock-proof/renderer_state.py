@@ -296,7 +296,7 @@ def validate_fixture(session, result):
     required = {"OSFDockedRoom.esm", "Floor.nif", "RoomObserver.dll", "RoomRenderState.dll"}
     extras = set(result["hashes"].keys()) - required
     has_continuity = "RoomContinuity.dll" in extras
-    esm_extras = extras - {"RoomContinuity.dll"}
+    esm_extras = extras - {"RoomContinuity.dll", "RoomCompanion.dll"}
     if (
         session["mode"] != "isolated"
         or result["runtime"] != "1.16.244.0"
