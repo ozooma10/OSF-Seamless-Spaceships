@@ -10,7 +10,7 @@ param(
     [switch]$Docked,
     [switch]$Survey,
     [string]$HarnessRoot = (Join-Path $PSScriptRoot '..\..\..\OSF Test Harness'),
-    [ValidateSet('TheEye','TheDen')][string]$DockTarget = 'TheEye',
+    [ValidateSet('TheEye','TheDen','Trident')][string]$DockTarget = 'TheEye',
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
@@ -38,13 +38,13 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
-$flushFilm = $ShipEdge -in 'Flush','Sloped' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye' -and !$Survey -and !$DeckProfile
+$flushFilm = $ShipEdge -in 'Flush','Sloped' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye','Trident' -and !$Survey -and !$DeckProfile
 $lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k, $AirlockVolumeParity, $AirlockLightParity, $AirlockEnvelopeParity | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
 if ($lighting.Count -and !$flushFilm) {
-    throw 'Chamber lighting controls require the private -Docked -Film -ShipEdge Flush or Sloped comparison (TheDen or TheEye).'
+    throw 'Chamber lighting controls require the private -Docked -Film -ShipEdge Flush or Sloped comparison (TheDen, TheEye or Trident).'
 }
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
@@ -59,7 +59,7 @@ if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCube
     throw '-TraceRenderState requires the private Flush or Sloped film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity or -AirlockEnvelopeParity.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
-    throw '-ShipEdge requires the private -ShipDeck survey or Flush/Sloped with -Docked -Film (TheDen or TheEye).'
+    throw '-ShipEdge requires the private -ShipDeck survey or Flush/Sloped with -Docked -Film (TheDen, TheEye or Trident).'
 }
 $denModes = @($ExtendDen, $ExtendDenCrest, $DenDescent | Where-Object { $_ })
 if ($denModes.Count -gt 1) { throw 'Choose only one Den survey mode.' }

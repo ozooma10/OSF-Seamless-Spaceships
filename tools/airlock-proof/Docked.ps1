@@ -24,7 +24,7 @@ function Enter-DockedShip {
         $null = Wait-Observed 'Dismiss new ship notice' { Get-GameState } { param($s) 'MessageBoxMenu' -notin $s.menus } 7
     }
     # The route selects a station reference. Discover the berth from the live ship.
-    $target = @{ TheEye='00012894'; TheDen='002AB7CF' }[$DockTarget]
+    $target = @{ TheEye='00012894'; TheDen='002AB7CF'; Trident='003120D5' }[$DockTarget]
     Send-ShipCommand ('cgf "Game.FastTravel" ' + $target)
     Start-Sleep -Seconds 5
     $null = Wait-Observed "Cell $($pad.cellFormId) (outside=True)" { Get-GameState } {
