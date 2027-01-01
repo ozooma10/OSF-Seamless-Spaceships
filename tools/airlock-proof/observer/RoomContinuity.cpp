@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -181,7 +182,7 @@ namespace
 
     constexpr std::array<RE::TESFormID, 3> kAirlockVolumeLocalIds{ 0x837u, 0x878u, 0x8B7u };
     constexpr float kMountedProbeHysteresis = 0.01f;
-    constexpr std::uint64_t kVolumeEntryFastProbeWindowMs = 2000u;
+    constexpr std::int64_t kVolumeEntryFastProbeWindowMs = 2000;
 
     constexpr std::uint64_t kNiLocalIdentityFlag = 1ULL << 45;
     constexpr float kIsolatedProbeScale = 0.001f;
@@ -195,9 +196,9 @@ namespace
     constexpr float kAirlockHalfZ = 1.90f;
     constexpr const char* kAirlockFallbackCubemap = "Data\\Textures\\Cubemaps\\Cell_ShipInteriorCube.dds";
 
-    constexpr std::uint64_t kExitImgsPreserveWindowMs = 500u;
-    constexpr std::uint64_t kProbeResetPreserveWindowMs = 500u;
-    constexpr std::uint64_t kVolumeEntryAdaptWindowMs = 5000u;
+    constexpr std::int64_t kExitImgsPreserveWindowMs = 500;
+    constexpr std::int64_t kProbeResetPreserveWindowMs = 500;
+    constexpr std::int64_t kVolumeEntryAdaptWindowMs = 5000;
 
     std::atomic<bool> g_taskPending{};
     std::atomic<bool> g_airlockMounted{};
@@ -206,20 +207,26 @@ namespace
     std::atomic<RE::TESFormID> g_fixtureIndex{};
     std::atomic<RE::TESFormID> g_roomId{};
     std::atomic<RE::TESFormID> g_lastPlayerCell{};
-    std::atomic<RE::TESFormID> g_endpointCells[2]{};
-    std::atomic<std::uint32_t> g_airlockProbeHandles[3]{ kInvalidHandle, kInvalidHandle, kInvalidHandle };
+    std::array<std::atomic<RE::TESFormID>, 2> g_endpointCells{};
+    std::array<std::atomic<std::uint32_t>, 3> g_airlockProbeHandles{ kInvalidHandle, kInvalidHandle, kInvalidHandle };
     std::atomic<std::uint32_t> g_lastAirlockVramSlot{ kInvalidSlot };
     std::atomic<bool> g_airlockSlotClaimed{};
     std::atomic<std::uint32_t> g_lastActiveSceneHandle{ kInvalidHandle };
-    std::atomic<std::uint64_t> g_preserveExitImgsUntilMs{};
-    std::atomic<std::uint64_t> g_preserveProbesUntilMs{};
-    std::atomic<std::uint64_t> g_fastProbeUntilMs{};
-    std::atomic<std::uint64_t> g_instantAdaptUntilMs{};
+    std::atomic<std::int64_t> g_preserveExitImgsUntilMs{};
+    std::atomic<std::int64_t> g_preserveProbesUntilMs{};
+    std::atomic<std::int64_t> g_fastProbeUntilMs{};
+    std::atomic<std::int64_t> g_instantAdaptUntilMs{};
     std::atomic<bool> g_loggedExitCellImgs{};
     std::atomic<bool> g_loggedProbePreserve{};
     std::atomic<bool> g_loggedGiSuppress{};
     std::atomic<bool> g_loggedExtLightFilter{};
     std::atomic<std::uint32_t> g_frame0PackedCount{};
+
+    [[nodiscard]] std::int64_t NowMs() noexcept
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
 
     struct SavedLight
     {
@@ -427,29 +434,76 @@ namespace
         }
     }
 
+    struct PreExposureSync
+    {
+        std::uint32_t scenes{};
+        float value{};
+    };
+
+    struct StaleExteriorLight
+    {
+        std::uint8_t type{};
+        float intensity{};
+    };
+
+    struct ProbeOverlapInfo
+    {
+        RE::NiPoint3 worldHalfExtents{};
+        bool fromVolumeDb{};
+    };
+
+    [[nodiscard]] std::byte* ResolveDbSingleton(std::uint64_t relId) noexcept
+    {
+        const auto addr = REL::ID(relId).address();
+        return addr ? *reinterpret_cast<std::byte* const*>(addr) : nullptr;
+    }
+
+    // Resolve a COW DB column row for a validated table index. Copy-on-write column slots are
+    // 22-bit row-pool indices (< kMaxCowColumnSlot), independent of the table's generation capacity.
+    [[nodiscard]] std::byte* ResolveCowRow(const std::byte* db, std::ptrdiff_t colOffset,
+        std::uint32_t idx, std::size_t rowStride) noexcept
+    {
+        const auto* col = db ? ReadField<const std::byte*>(db, colOffset) : nullptr;
+        if (!col) {
+            return nullptr;
+        }
+        const auto* indexToSlot = ReadField<const std::uint32_t*>(col, kDbColIndexToSlotOffset);
+        auto* rows = ReadField<std::byte*>(col, kDbColRowsOffset);
+        if (!indexToSlot || !rows) {
+            return nullptr;
+        }
+        const auto slot = indexToSlot[idx];
+        return slot < kMaxCowColumnSlot ? rows + static_cast<std::ptrdiff_t>(slot) * rowStride : nullptr;
+    }
+
+    [[nodiscard]] std::optional<std::uint32_t> ValidateDbHandle(const std::byte* db, std::uint32_t handle) noexcept
+    {
+        if (!db || handle == kInvalidHandle) {
+            return std::nullopt;
+        }
+        const auto capacity = ReadField<std::uint32_t>(db, kDbCapacityOffset);
+        const auto* generations = ReadField<const std::uint8_t*>(db, kDbGenerationsOffset);
+        const auto idx = handle & kHandleIndexMask;
+        const auto gen = static_cast<std::uint8_t>(handle >> 24);
+        if (!generations || capacity == 0 || idx >= capacity || gen == 0 || generations[idx] != gen) {
+            return std::nullopt;
+        }
+        return idx;
+    }
+
     // Copy the departing scene's live PreExposure (*pPreExposure in SceneDB+0xF8) atomically to
     // every other live scene slot so Frame 0 of the destination scene starts at the exact same
     // adapted PreExposure instead of a cold or stale value from an earlier visit.
-    [[nodiscard]] std::pair<std::uint32_t, float> SyncPreExposureAcrossScenes(std::uint32_t sourceHandle) noexcept
+    [[nodiscard]] PreExposureSync SyncPreExposureAcrossScenes(std::uint32_t sourceHandle) noexcept
     {
-        const auto dbAddr = REL::ID(kSceneDbId).address();
-        if (!dbAddr) {
-            return { 0u, 0.0f };
-        }
-        const auto* sceneDb = *reinterpret_cast<const std::byte* const*>(dbAddr);
+        const auto* sceneDb = ResolveDbSingleton(kSceneDbId);
         if (!sceneDb) {
-            return { 0u, 0.0f };
+            return {};
         }
         const auto capacity = ReadField<std::uint32_t>(sceneDb, kDbCapacityOffset);
         const auto* generations = ReadField<const std::uint8_t*>(sceneDb, kDbGenerationsOffset);
-        const auto* preExpCol = ReadField<const std::byte*>(sceneDb, kSceneDbPreExposureColOffset);
-        if (!generations || !preExpCol || capacity == 0) {
-            return { 0u, 0.0f };
-        }
-        const auto* indexToSlot = ReadField<const std::uint32_t*>(preExpCol, kDbColIndexToSlotOffset);
-        const auto* rows = ReadField<const std::byte*>(preExpCol, kDbColRowsOffset);
-        if (!indexToSlot || !rows) {
-            return { 0u, 0.0f };
+        if (!generations || capacity == 0) {
+            return {};
         }
 
         const auto limit = std::min<std::uint32_t>(capacity, 32u);
@@ -457,39 +511,28 @@ namespace
             if (idx >= limit || generations[idx] == 0) {
                 return nullptr;
             }
-            const auto slot = indexToSlot[idx];
-            if (slot >= kMaxCowColumnSlot) {
-                return nullptr;
-            }
-            return ReadField<LONG*>(rows, static_cast<std::ptrdiff_t>(slot) * kPreExposureRowStride);
+            const auto* row = ResolveCowRow(sceneDb, kSceneDbPreExposureColOffset, idx, kPreExposureRowStride);
+            return row ? ReadField<LONG*>(row, 0) : nullptr;
         };
 
-        float sourceVal = 0.0f;
-        std::uint32_t sourceIdx = kInvalidHandle;
-        if (sourceHandle != kInvalidHandle) {
-            const auto idx = sourceHandle & kHandleIndexMask;
-            const auto gen = static_cast<std::uint8_t>(sourceHandle >> 24);
-            if (idx < limit && gen != 0 && generations[idx] == gen) {
-                if (auto* ptr = resolvePtr(idx)) {
-                    const LONG bits = ::InterlockedCompareExchange(ptr, 0, 0);
-                    float value = 0.0f;
-                    std::memcpy(&value, &bits, sizeof(value));
-                    if (std::isfinite(value) && value > 0.1f && value < 500.0f) {
-                        sourceVal = value;
-                        sourceIdx = idx;
-                    }
-                }
-            }
+        const auto sourceIdx = ValidateDbHandle(sceneDb, sourceHandle);
+        if (!sourceIdx || *sourceIdx >= limit) {
+            return {};
         }
-        if (sourceIdx == kInvalidHandle) {
-            return { 0u, 0.0f };
+        auto* sourcePtr = resolvePtr(*sourceIdx);
+        if (!sourcePtr) {
+            return {};
+        }
+        const LONG sourceBits = ::InterlockedCompareExchange(sourcePtr, 0, 0);
+        float sourceVal = 0.0f;
+        std::memcpy(&sourceVal, &sourceBits, sizeof(sourceVal));
+        if (!std::isfinite(sourceVal) || sourceVal <= 0.1f || sourceVal >= 500.0f) {
+            return {};
         }
 
-        LONG sourceBits = 0;
-        std::memcpy(&sourceBits, &sourceVal, sizeof(sourceBits));
         std::uint32_t copied = 0;
         for (std::uint32_t i = 0; i < limit; ++i) {
-            if (i == sourceIdx) {
+            if (i == *sourceIdx) {
                 continue;
             }
             if (auto* dst = resolvePtr(i)) {
@@ -529,7 +572,7 @@ namespace
             const auto handle = probe
                 ? ReadField<std::uint32_t>(reinterpret_cast<const std::byte*>(probe), kReflectionProbeDbHandleOffset)
                 : kInvalidHandle;
-            g_airlockProbeHandles[i].store(handle, std::memory_order_relaxed);
+            g_airlockProbeHandles[i].store(handle);
         }
     }
 
@@ -539,7 +582,7 @@ namespace
             return false;
         }
         for (const auto& entry : g_airlockProbeHandles) {
-            if (entry.load(std::memory_order_relaxed) == handle) {
+            if (entry.load() == handle) {
                 return true;
             }
         }
@@ -548,64 +591,27 @@ namespace
 
     [[nodiscard]] bool IsLocalProbeHandle(std::uint32_t handle) noexcept
     {
-        if (handle == kInvalidHandle) {
-            return false;
-        }
-        const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
-        const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
-        if (!probeDb) {
-            return false;
-        }
-        const auto capacity = ReadField<std::uint32_t>(probeDb, kDbCapacityOffset);
-        const auto* generations = ReadField<const std::uint8_t*>(probeDb, kDbGenerationsOffset);
-        const auto* flagsCol = ReadField<const std::byte*>(probeDb, kProbeDbFlagsColOffset);
-        if (!generations || !flagsCol || capacity == 0) {
-            return false;
-        }
-        const auto idx = handle & kHandleIndexMask;
-        const auto gen = static_cast<std::uint8_t>(handle >> 24);
-        if (idx >= capacity || gen == 0 || generations[idx] != gen) {
-            return false;
-        }
-        const auto* indexToSlot = ReadField<const std::uint32_t*>(flagsCol, kDbColIndexToSlotOffset);
-        const auto* rows = ReadField<const std::byte*>(flagsCol, kDbColRowsOffset);
-        if (!indexToSlot || !rows) {
-            return false;
-        }
-        const auto slot = indexToSlot[idx];
-        if (slot >= kMaxCowColumnSlot) {
-            return false;
-        }
-        const auto* row = rows + static_cast<std::ptrdiff_t>(slot) * kProbeFlagsRowStride;
-        return static_cast<std::uint8_t>(row[0]) == 0 && static_cast<std::uint8_t>(row[1]) == 0;
+        const auto* probeDb = ResolveDbSingleton(kReflectionProbeDbId);
+        const auto idx = ValidateDbHandle(probeDb, handle);
+        const auto* row = idx ? ResolveCowRow(probeDb, kProbeDbFlagsColOffset, *idx, kProbeFlagsRowStride) : nullptr;
+        return row && static_cast<std::uint8_t>(row[0]) == 0 && static_cast<std::uint8_t>(row[1]) == 0;
     }
 
     [[nodiscard]] std::byte* ResolveProbeSettingsRow() noexcept
     {
-        const auto dbAddr = REL::ID(kReflectionProbeSettingsDbId).address();
-        const auto* settingsDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        const auto* settingsDb = ResolveDbSingleton(kReflectionProbeSettingsDbId);
         if (!settingsDb) {
             return nullptr;
         }
         const auto capacity = ReadField<std::uint32_t>(settingsDb, kDbCapacityOffset);
         const auto* generations = ReadField<const std::uint8_t*>(settingsDb, kDbGenerationsOffset);
-        const auto* col = ReadField<const std::byte*>(settingsDb, kProbeSettingsDbColOffset);
-        if (!generations || !col || capacity == 0) {
-            return nullptr;
-        }
-        const auto* indexToSlot = ReadField<const std::uint32_t*>(col, kDbColIndexToSlotOffset);
-        auto* rows = ReadField<std::byte*>(col, kDbColRowsOffset);
-        if (!indexToSlot || !rows) {
+        if (!generations || capacity == 0) {
             return nullptr;
         }
         const auto limit = std::min<std::uint32_t>(capacity, 32u);
         for (std::uint32_t i = 0; i < limit; ++i) {
             if (generations[i] != 0) {
-                const auto slot = indexToSlot[i];
-                if (slot < kMaxCowColumnSlot) {
-                    return rows + static_cast<std::ptrdiff_t>(slot) * kProbeSettingsRowStride;
-                }
-                return nullptr;
+                return ResolveCowRow(settingsDb, kProbeSettingsDbColOffset, i, kProbeSettingsRowStride);
             }
         }
         return nullptr;
@@ -642,7 +648,7 @@ namespace
             applyHysteresis(dbRow);
             applyHysteresis(stackSettings);
 
-            const auto now = ::GetTickCount64();
+            const auto now = NowMs();
             const bool wantFastMode = now < g_fastProbeUntilMs.load() || now < g_preserveProbesUntilMs.load();
             if (wantFastMode) {
                 if (!g_savedProbeSettings.forcedFastMode) {
@@ -701,7 +707,7 @@ namespace
                 if (prevCellId == roomId && IsMountedEndpoint(nextCellId)) {
                     if (auto* roomCell = RE::TESForm::LookupByID<RE::TESObjectCELL>(roomId)) {
                         if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
-                            const auto now = ::GetTickCount64();
+                            const auto now = NowMs();
                             g_preserveExitImgsUntilMs = now + kExitImgsPreserveWindowMs;
                             g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
                             g_playerInAirlock = true;
@@ -711,15 +717,15 @@ namespace
                             g_loggedProbePreserve = false;
                             g_loggedExtLightFilter = false;
                             RefreshAirlockProbeHandles(g_fixtureIndex.load());
-                            const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
+                            const auto sync = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                             REX::INFO("[Continuity] Preserved chamber IMGS+EnvData on exit to {:08X} (from {:08X}) syncedPreExp={:.3f} (scenes={})",
-                                nextCellId, roomId, preExp, copied);
+                                nextCellId, roomId, sync.value, sync.scenes);
                         }
                         return Original(roomCell);
                     }
                 } else if (nextCellId == roomId && IsMountedEndpoint(prevCellId)) {
                     if constexpr (CallOffset == kMovePlayerCellImageSpaceCallOffset) {
-                        const auto now = ::GetTickCount64();
+                        const auto now = NowMs();
                         g_preserveProbesUntilMs = now + kProbeResetPreserveWindowMs;
                         g_playerInAirlock = true;
                         g_airlockSlotClaimed = false;
@@ -727,9 +733,9 @@ namespace
                         g_loggedProbePreserve = false;
                         g_loggedExtLightFilter = false;
                         RefreshAirlockProbeHandles(g_fixtureIndex.load());
-                        const auto [copied, preExp] = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
+                        const auto sync = SyncPreExposureAcrossScenes(g_lastActiveSceneHandle.load());
                         REX::INFO("[Continuity] Synced PreExposure on entry to {:08X} (from {:08X}) preExp={:.3f} (scenes={})",
-                            roomId, prevCellId, preExp, copied);
+                            roomId, prevCellId, sync.value, sync.scenes);
                     }
                 }
             }
@@ -752,8 +758,7 @@ namespace
         {
             const auto untilMs = g_preserveExitImgsUntilMs.load();
             const auto roomId = g_roomId.load();
-            if (untilMs != 0 && roomId != 0 && cell && cell->GetFormID() != roomId &&
-                ::GetTickCount64() < untilMs) {
+            if (untilMs != 0 && roomId != 0 && cell && cell->GetFormID() != roomId && NowMs() < untilMs) {
                 const auto* main = RE::Main::GetSingleton();
                 if (main && !main->quitGame && !main->resetGame) {
                     if (auto* roomCell = RE::TESForm::LookupByID<RE::TESObjectCELL>(roomId)) {
@@ -789,8 +794,7 @@ namespace
 
     [[nodiscard]] ProbeRuntimeTables ResolveProbeRuntimeTables() noexcept
     {
-        const auto dbAddr = REL::ID(kReflectionProbeDbId).address();
-        const auto* probeDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        const auto* probeDb = ResolveDbSingleton(kReflectionProbeDbId);
         if (!probeDb) {
             return {};
         }
@@ -817,7 +821,7 @@ namespace
     // so AllocVramSlotHook can hand that exact slot (with converged EV4 SH) to the arriving airlock probe.
     void RecordActiveAirlockVramSlot(const std::byte* sub30) noexcept
     {
-        if (!sub30 || !g_airlockMounted.load() || ::GetTickCount64() < g_preserveProbesUntilMs.load()) {
+        if (!sub30 || !g_airlockMounted.load() || NowMs() < g_preserveProbesUntilMs.load()) {
             return;
         }
         const auto tables = ResolveProbeRuntimeTables();
@@ -849,7 +853,7 @@ namespace
                 continue;
             }
             if (IsAirlockProbeHandle(handle)) {
-                g_lastAirlockVramSlot.store(vramSlot, std::memory_order_relaxed);
+                g_lastAirlockVramSlot.store(vramSlot);
                 return;
             }
             if (IsLocalProbeHandle(handle)) {
@@ -858,48 +862,21 @@ namespace
             }
         }
         if (localCount == 1 && soleLocalSlot != kInvalidSlot) {
-            g_lastAirlockVramSlot.store(soleLocalSlot, std::memory_order_relaxed);
+            g_lastAirlockVramSlot.store(soleLocalSlot);
         }
     }
 
-    [[nodiscard]] bool IsStaleExteriorLight(std::uint32_t handle, std::uint8_t& outType, float& outIntensity) noexcept
+    [[nodiscard]] std::optional<StaleExteriorLight> MatchStaleExteriorLight(std::uint32_t handle) noexcept
     {
-        if (handle == kInvalidHandle) {
-            return false;
+        const auto* lightDb = ResolveDbSingleton(kLightDbId);
+        const auto idx = ValidateDbHandle(lightDb, handle);
+        if (!idx) {
+            return std::nullopt;
         }
-        const auto dbAddr = REL::ID(kLightDbId).address();
-        const auto* lightDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
-        if (!lightDb) {
-            return false;
-        }
-        const auto capacity = ReadField<std::uint32_t>(lightDb, kDbCapacityOffset);
-        const auto* generations = ReadField<const std::uint8_t*>(lightDb, kDbGenerationsOffset);
-        const auto idx = handle & kHandleIndexMask;
-        const auto gen = static_cast<std::uint8_t>(handle >> 24);
-        if (!generations || capacity == 0 || idx >= capacity || gen == 0 || generations[idx] != gen) {
-            return false;
-        }
-        auto readRow = [&](std::ptrdiff_t colOff) noexcept -> const std::byte* {
-            const auto* col = ReadField<const std::byte*>(lightDb, colOff);
-            if (!col) {
-                return nullptr;
-            }
-            const auto* indexToSlot = ReadField<const std::uint32_t*>(col, kDbColIndexToSlotOffset);
-            const auto* rows = ReadField<const std::byte*>(col, kDbColRowsOffset);
-            if (!indexToSlot || !rows) {
-                return nullptr;
-            }
-            const auto slot = indexToSlot[idx];
-            return slot < kMaxCowColumnSlot ? rows + static_cast<std::ptrdiff_t>(slot) * kLightDbRowStride : nullptr;
-        };
-        const auto* flagsRow = readRow(kLightDbFlagsColOffset);
-        const auto* colorRow = readRow(kLightDbColorColOffset);
-        if (!flagsRow || !colorRow) {
-            return false;
-        }
-        const auto evClamped = ReadField<std::uint8_t>(flagsRow, 0x11);
-        if (evClamped != 0) {
-            return false;
+        const auto* flagsRow = ResolveCowRow(lightDb, kLightDbFlagsColOffset, *idx, kLightDbRowStride);
+        const auto* colorRow = ResolveCowRow(lightDb, kLightDbColorColOffset, *idx, kLightDbRowStride);
+        if (!flagsRow || !colorRow || ReadField<std::uint8_t>(flagsRow, 0x11) != 0) {
+            return std::nullopt;
         }
         const auto fade = ReadField<float>(colorRow, 0x0C);
         const auto baseInt = ReadField<float>(colorRow, 0x10);
@@ -907,11 +884,9 @@ namespace
         const auto effInt = (altInt > 0.0f && altInt < baseInt) ? altInt : baseInt;
         const auto scaled = fade * effInt;
         if (scaled <= kExteriorLightIntensityThreshold) {
-            return false;
+            return std::nullopt;
         }
-        outType = ReadField<std::uint8_t>(flagsRow, 0x08);
-        outIntensity = scaled;
-        return true;
+        return StaleExteriorLight{ ReadField<std::uint8_t>(flagsRow, 0x08), scaled };
     }
 
     // Skip packing stale non-EV-clamped high-intensity exterior space lights that transiently remain in
@@ -922,13 +897,11 @@ namespace
         static void Modified(const std::uint32_t* lightHandlePtr, void* packedList, void* viewCtx, void* arg4,
             std::uint32_t arg5, std::uint8_t arg6)
         {
-            if (lightHandlePtr && g_airlockMounted.load() && ::GetTickCount64() < g_preserveProbesUntilMs.load()) {
-                std::uint8_t lightType = 0;
-                float intensity = 0.0f;
-                if (IsStaleExteriorLight(*lightHandlePtr, lightType, intensity)) {
+            if (lightHandlePtr && g_airlockMounted.load() && NowMs() < g_preserveProbesUntilMs.load()) {
+                if (const auto match = MatchStaleExteriorLight(*lightHandlePtr)) {
                     if (!g_loggedExtLightFilter.exchange(true)) {
                         REX::INFO("[Continuity] Filtered stale non-EV-clamped exterior light on handoff: handle={:08X} type={} intensity={:.1f}",
-                            *lightHandlePtr, lightType, intensity);
+                            *lightHandlePtr, match->type, match->intensity);
                     }
                     return;
                 }
@@ -949,13 +922,13 @@ namespace
             if (view) {
                 const auto sceneHandle = ReadField<std::uint32_t>(view, kViewSceneHandleOffset);
                 if (sceneHandle != kInvalidHandle) {
-                    g_lastActiveSceneHandle.store(sceneHandle, std::memory_order_relaxed);
+                    g_lastActiveSceneHandle.store(sceneHandle);
                 }
             }
             SyncReflectionProbeSettings(settings);
             if (settings) {
                 const auto untilMs = g_preserveProbesUntilMs.load();
-                if (untilMs != 0 && ::GetTickCount64() < untilMs) {
+                if (untilMs != 0 && NowMs() < untilMs) {
                     const auto prevResetFrame = ReadField<std::uint32_t>(settings, kProbeSettingsResetFrameOffset);
                     if (prevResetFrame != kNoProbeResetFrame) {
                         WriteField(settings, kProbeSettingsResetFrameOffset, kNoProbeResetFrame);
@@ -983,8 +956,8 @@ namespace
         {
             if (allocFlag != 0 && sub30 && probeEntry && g_airlockMounted.load() && !g_airlockSlotClaimed.load()) {
                 const auto preserveUntil = g_preserveProbesUntilMs.load();
-                const auto targetSlot = g_lastAirlockVramSlot.load(std::memory_order_relaxed);
-                if (preserveUntil != 0 && targetSlot != kInvalidSlot && ::GetTickCount64() < preserveUntil) {
+                const auto targetSlot = g_lastAirlockVramSlot.load();
+                if (preserveUntil != 0 && targetSlot != kInvalidSlot && NowMs() < preserveUntil) {
                     auto* begin = ReadField<std::uint32_t*>(sub30, kSub30FreeSlotsBeginOffset);
                     auto* end = ReadField<std::uint32_t*>(sub30, kSub30FreeSlotsEndOffset);
                     if (begin && end > begin && static_cast<std::size_t>(end - begin) <= 64u) {
@@ -1061,7 +1034,7 @@ namespace
         }
     };
 
-    thread_local ThreadFrame0Alloc tl_frame0Alloc{};
+    thread_local ThreadFrame0Alloc g_frame0Alloc{};
 
     // AllocatePackedProbeBuffers (0x291EB90) counts probes with captureCount > 0 before ProbePack runs
     // to size the PackedProbeData GPU staging arrays ([out+0x40..0x70]). Temporarily mark qualifying
@@ -1071,7 +1044,7 @@ namespace
     {
         static void* Modified(void* allocator, const std::byte* sub30)
         {
-            tl_frame0Alloc.Clear();
+            g_frame0Alloc.Clear();
             if (!g_airlockMounted.load() || !g_renderGraphReordered.load() || !sub30) {
                 return Original(allocator, sub30);
             }
@@ -1086,16 +1059,16 @@ namespace
             }
 
             const auto count = std::min<std::size_t>(static_cast<std::size_t>(end - begin), 256u);
-            for (std::size_t i = 0; i < count && tl_frame0Alloc.count < tl_frame0Alloc.indices.size(); ++i) {
+            for (std::size_t i = 0; i < count && g_frame0Alloc.count < g_frame0Alloc.indices.size(); ++i) {
                 if (const auto match = MatchFrame0CaptureProbe(tables, begin[i])) {
                     WriteField<std::uint32_t>(tables.countTable, static_cast<std::ptrdiff_t>(match->probeIdx) * 8, 1u);
-                    tl_frame0Alloc.indices[tl_frame0Alloc.count++] = match->probeIdx;
+                    g_frame0Alloc.indices[g_frame0Alloc.count++] = match->probeIdx;
                 }
             }
             const REX::TScopeExit restore([&]() noexcept {
-                for (std::size_t i = 0; i < tl_frame0Alloc.count; ++i) {
+                for (std::size_t i = 0; i < g_frame0Alloc.count; ++i) {
                     WriteField<std::uint32_t>(
-                        tables.countTable, static_cast<std::ptrdiff_t>(tl_frame0Alloc.indices[i]) * 8, 0u);
+                        tables.countTable, static_cast<std::ptrdiff_t>(g_frame0Alloc.indices[i]) * 8, 0u);
                 }
             });
             return Original(allocator, sub30);
@@ -1114,12 +1087,12 @@ namespace
     {
         static void Modified(void* packCtx, std::uint32_t probeHandle, std::uint32_t idx)
         {
-            if (tl_frame0Alloc.count == 0 || probeHandle == kInvalidHandle) {
+            if (g_frame0Alloc.count == 0 || probeHandle == kInvalidHandle) {
                 Original(packCtx, probeHandle, idx);
                 return;
             }
             const auto probeIdx = probeHandle & kHandleIndexMask;
-            if (!tl_frame0Alloc.Contains(probeIdx)) {
+            if (!g_frame0Alloc.Contains(probeIdx)) {
                 Original(packCtx, probeHandle, idx);
                 return;
             }
@@ -1160,7 +1133,7 @@ namespace
         {
             auto* result = Original(outBuf, view, mode, flag);
             if (result && g_airlockMounted.load() &&
-                (g_playerInAirlock.load() || ::GetTickCount64() < g_preserveProbesUntilMs.load())) {
+                (g_playerInAirlock.load() || NowMs() < g_preserveProbesUntilMs.load())) {
                 const auto hasGi = ReadField<std::uint32_t>(result, kIndirectHeaderHasGiOffset);
                 if (hasGi != 0) {
                     WriteField<std::uint32_t>(result, kIndirectHeaderHasGiOffset, 0u);
@@ -1392,8 +1365,7 @@ namespace
         if (handle == kInvalidHandle) {
             return obb;
         }
-        const auto dbAddr = REL::ID(kVolumeDbId).address();
-        const auto* volDb = dbAddr ? *reinterpret_cast<const std::byte* const*>(dbAddr) : nullptr;
+        const auto* volDb = ResolveDbSingleton(kVolumeDbId);
         if (!volDb) {
             return obb;
         }
@@ -1421,16 +1393,14 @@ namespace
     }
 
     // Test whether a BSReflectionProbe or BSDiffuseProbe's VolumeDB OBB overlaps the mounted airlock box.
-    [[nodiscard]] bool ProbeOverlapsAirlock(const RE::NiAVObject* probe, const ProbeKindSpec& spec, std::size_t side,
-        const EndpointFrame& frame, RE::NiPoint3& outWorldHalfExtents, bool& outFromVolDb) noexcept
+    [[nodiscard]] std::optional<ProbeOverlapInfo> CheckProbeAirlockOverlap(
+        const RE::NiAVObject* probe, const ProbeKindSpec& spec, std::size_t side, const EndpointFrame& frame) noexcept
     {
         const float scale = std::abs(probe->world.scale);
         const auto obb = ReadProbeLocalObb(probe, spec);
-        outFromVolDb = obb.fromVolumeDb;
         if (scale <= 1e-4f || obb.halfExtents.x <= 0.0f || obb.halfExtents.y <= 0.0f || obb.halfExtents.z <= 0.0f) {
-            return false;
+            return std::nullopt;
         }
-        outWorldHalfExtents = { obb.halfExtents.x * scale, obb.halfExtents.y * scale, obb.halfExtents.z * scale };
         const float invScale = 1.0f / scale;
         const auto invRot = probe->world.rotate.Transpose();
         const auto& p = probe->world.translate;
@@ -1463,9 +1433,15 @@ namespace
             }
         }
         const float localMargin = kProbeOverlapMargin * invScale;
-        return maxX >= -(obb.halfExtents.x + localMargin) && minX <= (obb.halfExtents.x + localMargin) &&
-               maxY >= -(obb.halfExtents.y + localMargin) && minY <= (obb.halfExtents.y + localMargin) &&
-               maxZ >= -(obb.halfExtents.z + localMargin) && minZ <= (obb.halfExtents.z + localMargin);
+        if (maxX < -(obb.halfExtents.x + localMargin) || minX > (obb.halfExtents.x + localMargin) ||
+            maxY < -(obb.halfExtents.y + localMargin) || minY > (obb.halfExtents.y + localMargin) ||
+            maxZ < -(obb.halfExtents.z + localMargin) || minZ > (obb.halfExtents.z + localMargin)) {
+            return std::nullopt;
+        }
+        return ProbeOverlapInfo{
+            .worldHalfExtents = { obb.halfExtents.x * scale, obb.halfExtents.y * scale, obb.halfExtents.z * scale },
+            .fromVolumeDb = obb.fromVolumeDb,
+        };
     }
 
     void IsolateProbeKind(std::size_t side, EndpointState& state, const ProbeKindSpec& spec,
@@ -1484,9 +1460,8 @@ namespace
                 }
                 continue;
             }
-            RE::NiPoint3 halfExtents{};
-            bool fromVolDb = false;
-            if (!ProbeOverlapsAirlock(probe, spec, side, state.frame, halfExtents, fromVolDb)) {
+            const auto overlap = CheckProbeAirlockOverlap(probe, spec, side, state.frame);
+            if (!overlap) {
                 continue;
             }
             const float dist = Distance(probe->world.translate, airlockCenter);
@@ -1494,8 +1469,9 @@ namespace
             saved.emplace(id, orig);
             ApplyProbeIsolation(probe, orig);
             REX::INFO("[Continuity] Isolated foreign {} side={} cell={:08X} ref={:08X} dist={:.2f} half=({:.2f},{:.2f},{:.2f}) volDb={} origScale={:.3f}",
-                spec.name, side, state.cellId, id, dist, halfExtents.x, halfExtents.y, halfExtents.z,
-                fromVolDb ? 1 : 0, orig.local.scale);
+                spec.name, side, state.cellId, id, dist,
+                overlap->worldHalfExtents.x, overlap->worldHalfExtents.y, overlap->worldHalfExtents.z,
+                overlap->fromVolumeDb ? 1 : 0, orig.local.scale);
         }
     }
 
@@ -1622,12 +1598,14 @@ namespace
             g_preserveProbesUntilMs = 0;
             g_fastProbeUntilMs = 0;
             g_instantAdaptUntilMs = 0;
+            g_fixtureIndex = 0;
+            g_roomId = 0;
             g_lastPlayerCell = 0;
             g_lastActiveSceneHandle = kInvalidHandle;
             g_lastAirlockVramSlot = kInvalidSlot;
             g_airlockSlotClaimed = false;
             for (auto& handle : g_airlockProbeHandles) {
-                handle.store(kInvalidHandle, std::memory_order_relaxed);
+                handle.store(kInvalidHandle);
             }
             g_endpointCells[0] = 0;
             g_endpointCells[1] = 0;
@@ -1673,7 +1651,7 @@ namespace
         }
         const auto roomId = g_roomId.load();
         if (inEndpointVolume && !g_playerInEndpointVolume && prevCellId != roomId) {
-            const auto now = ::GetTickCount64();
+            const auto now = NowMs();
             g_instantAdaptUntilMs = now + kVolumeEntryAdaptWindowMs;
             g_fastProbeUntilMs = now + kVolumeEntryFastProbeWindowMs;
             SetInstantLightAdaptActive(true);
@@ -1684,7 +1662,7 @@ namespace
         g_playerInAirlock = anyMounted && (inEndpointVolume || playerCellId == roomId);
 
         if (const auto adaptUntil = g_instantAdaptUntilMs.load(); adaptUntil != 0) {
-            if (anyMounted && inEndpointVolume && ::GetTickCount64() < adaptUntil) {
+            if (anyMounted && inEndpointVolume && NowMs() < adaptUntil) {
                 SetInstantLightAdaptActive(true);
             } else {
                 g_instantAdaptUntilMs = 0;
@@ -1713,8 +1691,9 @@ namespace
                 }
                 g_taskPending = false;
             });
-        } catch (const std::bad_alloc&) {
+        } catch (const std::exception& error) {
             g_taskPending = false;
+            REX::ERROR("[Continuity] Failed to queue main-thread tick: {}", error.what());
         }
     }
 }
@@ -1741,9 +1720,12 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
         REX::ERROR("[Continuity] Required engine addresses failed to resolve");
         return false;
     }
-    g_renderGraphReordered = ReorderReflectionProbeSubGraph();
     const auto* messages = SFSE::GetMessagingInterface();
-    return messages && messages->RegisterListener([](SFSE::MessagingInterface::Message* message) {
+    if (!messages) {
+        return false;
+    }
+    g_renderGraphReordered = ReorderReflectionProbeSubGraph();
+    return messages->RegisterListener([](SFSE::MessagingInterface::Message* message) {
         if (message && message->type == SFSE::MessagingInterface::kPostPostDataLoad) {
             if (const auto* tasks = SFSE::GetTaskInterface()) {
                 tasks->AddPermanentTask(Pump);
