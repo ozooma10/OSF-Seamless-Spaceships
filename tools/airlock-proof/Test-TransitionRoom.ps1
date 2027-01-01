@@ -38,13 +38,13 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
-$flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -eq 'TheDen' -and !$Survey -and !$DeckProfile
+$flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye' -and !$Survey -and !$DeckProfile
 $lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k, $AirlockVolumeParity, $AirlockLightParity, $AirlockEnvelopeParity | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
 if ($lighting.Count -and !$flushFilm) {
-    throw 'Chamber lighting controls require the private -Docked -Film -DockTarget TheDen -ShipEdge Flush comparison.'
+    throw 'Chamber lighting controls require the private -Docked -Film -ShipEdge Flush comparison (TheDen or TheEye).'
 }
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
@@ -52,14 +52,14 @@ if ($TraceExposure -and $TraceRenderState) {
 if ($AirlockContinuity -and !$AirlockLightParity -and !$AirlockEnvelopeParity) {
     throw '-AirlockContinuity requires -AirlockLightParity or -AirlockEnvelopeParity.'
 }
-if ($TraceExposure -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockEnvelopeParity -or $AirlockContinuity)) {
+if ($TraceExposure -and (!$flushFilm -or $DockTarget -ne 'TheDen' -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockEnvelopeParity -or $AirlockContinuity)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
-    throw '-TraceRenderState requires the private Flush Den film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity or -AirlockEnvelopeParity.'
+    throw '-TraceRenderState requires the private Flush film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity or -AirlockEnvelopeParity.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
-    throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film -DockTarget TheDen.'
+    throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film (TheDen or TheEye).'
 }
 $denModes = @($ExtendDen, $ExtendDenCrest, $DenDescent | Where-Object { $_ })
 if ($denModes.Count -gt 1) { throw 'Choose only one Den survey mode.' }
