@@ -657,6 +657,23 @@ namespace
         const auto pos = Dock::Local(state.cell, player->GetPosition());
         if (Dock::g_enabled) {
             SampleDeckWalk(state, *player, now);
+            static bool preparedInVolume{};
+            const bool onShip = Dock::g_mounted.load() && state.cell == Dock::g_ends[0].cell;
+            const bool onStation = Dock::g_mounted.load() && state.cell == Dock::g_ends[1].cell;
+            const bool inOpenVolume = (onShip || onStation) && !state.loading && !state.fader &&
+                                      player->parentCell->IsAttached() &&
+                                      state.doors[onShip ? 0 : 1].state == DoorOpenState::kOpen &&
+                                      state.doors[onShip ? 0 : 1].inside == 1;
+            if (!inOpenVolume) {
+                preparedInVolume = false;
+            } else if (!preparedInVolume) {
+                preparedInVolume = true;
+                const auto destId = Dock::g_ends[onShip ? 1 : 0].cell;
+                if (const auto* dest = RE::TESForm::LookupByID<RE::TESObjectCELL>(destId);
+                    dest && !Engine::CellHasMountedSubScene(dest)) {
+                    (void)Dock::PrepareDestination(onShip);
+                }
+            }
         }
         g_walk.Update(state, *index, pos.y, now);
         static State previous{};

@@ -70,6 +70,16 @@ function Test-DockState([string]$Side, [long]$After = 0) {
 
 function Set-DockApproach {
     $port = $Run.berth.ship
+    if ($Vertical) {
+        Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
+        Start-Sleep -Seconds 2
+        Set-ShipPosition ([double]$port.x) ([double]$port.y - 1.20) ([double]$port.z + .20)
+        Start-Sleep -Seconds 2
+        Send-ShipCommand 'player.setangle z 0'
+        Send-ShipCommand 'player.setangle x 0'
+        Start-Sleep -Milliseconds 500
+        return
+    }
     $angle = [double]$port.yaw + [Math]::PI / 2
     Send-ShipCommand 'cgf "Game.ForceThirdPerson"'
     Start-Sleep -Seconds 1
@@ -312,6 +322,91 @@ function Invoke-DockedRoom {
                 ) "Settled $phase positions bracket the filmed Den arrival within 20 mm" $nearby
             }
         }
+        return
+    }
+    if ($Vertical) {
+        # Vertical-to-horizontal L-chamber feasibility proof (Marathon 00009CF4 -> Room -> The Eye 00245B8E -> Room -> Marathon).
+        $port = $Run.berth.ship
+        $shaftZ = [double]$Run.kits.A.z + 5.00
+        $ci = [Globalization.CultureInfo]::InvariantCulture
+        # 1. Open vertical ceiling hatch 0x810 in Marathon; verify HandleOpen skips load screen and player stays in Marathon.
+        $doorA = (Read-Room).A
+        Assert-Test ($doorA.id -eq $ids.A -and $doorA.link -eq $ids.B -and $doorA.transition -eq $cells.Room) 'Vertical ceiling hatch A has native transition data' $doorA
+        Assert-Test ($doorA.inside -eq 0) 'Standing on ship floor below ceiling hatch is outside elevated TransitionCellBound' $doorA
+        Send-ShipCommand "$($ids.A).activate player"
+        Wait-RoomDoor 'A' 1
+        Save-RoomState 'vert-A-open'
+        Assert-Test (('{0:X8}' -f (Get-GameState).cellFormId) -eq $cells.A) 'Opening vertical ceiling hatch left player in ship'
+        # 2. Ascend vertically onto the elevated upper chamber deck (+5.00 m, setting Z first so player never drops into the lower ladder hole).
+        Send-ShipCommand ('player.setpos z ' + ($shaftZ + 0.20).ToString('F3', $ci))
+        Start-Sleep -Milliseconds 700
+        Send-ShipCommand ('player.setpos y ' + ([double]$port.y).ToString('F3', $ci))
+        Start-Sleep -Seconds 2
+        Save-RoomState 'vert-A-threshold'
+        $stA = Get-GameState
+        Assert-Test ((Read-Room).A.inside -eq 1) 'Native TransitionCellBound includes player in elevated vertical shaft' $stA
+        # 3. Close vertical hatch 0x810 -> native PositionPlayer into Chamber (z=0.0) and dual-exit link setup (VERT_HATCH + 00245B8E).
+        Send-ShipCommand "$($ids.A).activate player"
+        Wait-RoomCell $cells.Room 'Native vertical entry from A'
+        Save-RoomState 'vert-A-room'
+        Test-DockState 'Room'
+        $rm = Read-Room
+        Assert-Test ($rm.RA.link -eq $ids.A -and $rm.RB.link -eq $ids.B -and
+            $rm.RA.transition -eq $cells.Room -and $rm.RB.transition -eq $cells.Room) 'Engine linked both vertical hatch RA and horizontal door RB' $rm
+        # 4. Exit horizontally through RB (00245B8E) onto The Eye (z=2.0).
+        Send-ShipCommand "$($ids.RB).activate player"
+        Wait-RoomCell $cells.B 'Native horizontal exit to B'
+        Wait-RoomDoor 'B' 1
+        Save-RoomState 'vert-A-arrival'
+        $eyeOutHeading = (([double]$Run.kits.B.yaw * 180 / [Math]::PI) % 360 + 360) % 360
+        Send-ShipCommand ('player.setangle z ' + $eyeOutHeading.ToString('0.###############', $ci))
+        Send-ShipCommand 'player.setangle x 0'
+        Start-Sleep -Milliseconds 300
+        Invoke-RoomWalk 'B' 1 'vert-A-out'
+        Save-RoomState 'vert-A-clear'
+        Test-DockState 'B'
+        # 5. Return horizontally from The Eye through B -> Chamber -> vertical hatch RA (VERT_HATCH) -> Marathon upper shaft (+5.00 m).
+        $eyeInHeading = ((180 + [double]$Run.kits.B.yaw * 180 / [Math]::PI) % 360 + 360) % 360
+        Send-ShipCommand ('player.setangle z ' + $eyeInHeading.ToString('0.###############', $ci))
+        Send-ShipCommand 'player.setangle x 0'
+        Start-Sleep -Milliseconds 500
+        if ((Read-Room).B.open -eq 1) {
+            Send-ShipCommand "$($ids.B).activate player"
+            Wait-RoomDoor 'B' 3
+        }
+        Send-ShipCommand "$($ids.B).activate player"
+        Wait-RoomDoor 'B' 1
+        Invoke-RoomWalk 'B' -1 'vert-B-in'
+        Save-RoomState 'vert-B-threshold'
+        Assert-Test ((Read-Room).B.inside -eq 1) 'Native TransitionCellBound includes player returning from B'
+        Send-ShipCommand "$($ids.B).activate player"
+        Wait-RoomCell $cells.Room 'Native return entry from B'
+        Save-RoomState 'vert-B-room'
+        Test-DockState 'Room'
+        Send-ShipCommand "$($ids.RA).activate player"
+        Wait-RoomCell $cells.A 'Native vertical exit back to A'
+        Wait-RoomDoor 'A' 1
+        Save-RoomState 'vert-B-arrival'
+        $ret = Get-GameState
+        Assert-Test ([Math]::Abs($ret.position.z - $shaftZ) -lt 0.25) 'Vertical return placed player cleanly on elevated shaft deck in ship' $ret.position
+        Set-ShipPosition ([double]$port.x) ([double]$port.y - 1.20) ([double]$port.z + 0.20)
+        Start-Sleep -Seconds 5
+        Save-RoomState 'settled-ship'
+        $observations = Get-Content -LiteralPath $observerLog
+        $Run.swaps = @($observations -match 'PositionPlayer from=')
+        $Run.prevented = @($observations -match 'Prevented ')
+        Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention' $Run.prevented
+        Assert-Test ($Run.swaps.Count -eq 4 -and @($Run.swaps -match 'returned=true to=\w+ z=').Count -eq 4) '4 vertical/horizontal player transfers were recorded' $Run.swaps
+        Test-DockState 'A' -After (Read-DockLine 'home=').tick
+        $Run.undockAfter = [long]$Run.dockStates[-1].tick
+        Send-ShipCommand "$($Run.berth.home).InstantUndock"
+        $Run.undocked = Wait-Observed 'Deliberate undock after vertical airlock return' { Read-DockLine 'home=' } {
+            param($r)
+            $r -and [long]$r.tick -gt $Run.undockAfter -and $r.home -eq $Run.berth.home -and
+                $r.cell -eq $cells.A -and $r.owner -eq $Run.berth.home -and $r.inSpace -eq 'true' -and
+                $r.docked -eq 'false' -and $r.partner -eq '00000000' -and
+                $r.linkA -eq '00000000' -and $r.linkB -eq '00000000'
+        } 15
         return
     }
     for ($script:currentRound = 1; $script:currentRound -le $Rounds; $script:currentRound++) {

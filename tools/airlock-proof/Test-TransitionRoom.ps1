@@ -31,6 +31,7 @@ param(
     [switch]$AirlockTrueDeckParity,
     [switch]$AirlockContinuity,
     [switch]$WithCompanion,
+    [switch]$Vertical,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -77,6 +78,7 @@ if ($PSBoundParameters.ContainsKey('DockTarget') -and !$Docked) { throw '-DockTa
 if ($WithCompanion -and (!$Docked -or $Survey -or $DeckProfile)) { throw '-WithCompanion requires -Docked without -Survey or -DeckProfile.' }
 if ($Rounds -gt 1 -and (!$Docked -or $Survey -or $DeckProfile -or $Film)) { throw '-Rounds > 1 requires unfilmed -Docked without -Survey or -DeckProfile.' }
 if ($HomeShip -ne 'SilentRunner' -and !$Docked) { throw '-HomeShip requires -Docked.' }
+if ($Vertical -and (!$Docked -or $Film -or $Survey -or $DeckProfile -or $ShipEdge)) { throw '-Vertical requires unfilmed -Docked without -Survey, -DeckProfile or -ShipEdge.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"
@@ -179,7 +181,7 @@ function Initialize-RoomProfile {
     $null = New-Item -ItemType Directory -Path $plugins,$loader
     Copy-Item "$HarnessRoot\build\bin\OSFTestHarness.dll" $plugins
     Copy-Item "$ModRoot\OSF Testing - Auto Load\SFSE\Plugins\AutoStartSFSE.dll" $loader
-    $room = if ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
+    $room = if ($Vertical) { "$bin\vertical" } elseif ($ShipEdge) { "$bin\ship-edge\$ShipEdge" } else { $bin }
     # Pin the filmed control's observer and matching source beside the candidate
     # geometry so survey and companion builds can keep using their own observer.
     $observerBin = if ($flushFilm -and $Film -and !$WithCompanion) { $room } else { $bin }
