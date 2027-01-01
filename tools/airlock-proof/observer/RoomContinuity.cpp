@@ -101,6 +101,7 @@ namespace
     constexpr std::uint32_t kHandleIndexMask = 0x00FFFFFFu;
     constexpr std::uint32_t kInvalidHandle = 0x00FFFFFFu;
     constexpr std::uint32_t kInvalidSlot = 0xFFFFFFFFu;
+    constexpr std::uint32_t kMaxCowColumnSlot = 0x00400000u;  // 22-bit COW row-pool slot index (0x00810290).
     constexpr std::uint32_t kNoProbeResetFrame = 0xFFFFFFFFu;
 
     constexpr std::size_t kRenderScenePassStride = 0x88;
@@ -432,7 +433,7 @@ namespace
                 return nullptr;
             }
             const auto slot = indexToSlot[idx];
-            if (slot >= capacity) {
+            if (slot >= kMaxCowColumnSlot) {
                 return nullptr;
             }
             return ReadField<LONG*>(rows, static_cast<std::ptrdiff_t>(slot) * kPreExposureRowStride);
@@ -547,7 +548,7 @@ namespace
             return false;
         }
         const auto slot = indexToSlot[idx];
-        if (slot >= capacity) {
+        if (slot >= kMaxCowColumnSlot) {
             return false;
         }
         const auto* row = rows + static_cast<std::ptrdiff_t>(slot) * kProbeFlagsRowStride;
@@ -576,7 +577,7 @@ namespace
         for (std::uint32_t i = 0; i < limit; ++i) {
             if (generations[i] != 0) {
                 const auto slot = indexToSlot[i];
-                if (slot < capacity) {
+                if (slot < kMaxCowColumnSlot) {
                     return rows + static_cast<std::ptrdiff_t>(slot) * kProbeSettingsRowStride;
                 }
                 return nullptr;
