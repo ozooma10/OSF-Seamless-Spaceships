@@ -528,6 +528,29 @@ Repeat the silent-runner `-ShipDeck` survey (`-Docked -DockTarget TheDen -DeckPr
 - **True-deck mounting control `20270101-172327-176-DockedTransitionRoom` (`stock-ship` landed on Silent Runner's true deck `−0.932173 m`):**
   - **`floorCheck` `passed: true` (`level`, `rawMm = [0.0, 0.0]`, `maxObservedErrorMm = 0 mm`)**, `walk-B` **`3.20`** (`r = 0.9932`), `Exit A` **`4.96`**, `Entry B` **`4.86`**, `renderer_state.py` exit `0` (`90.00 / 90.42 ms`), `entry_exposure.py` exit `0` (`Entry B` regional held deltas `−0.33` to `−1.41`, `Entry A mean −0.94`), `54/54` docked (`Narion → Cheyenne` corrected), `4/4` temp dirs removed. Only ship-side visual checks shifted (`walk-A = 11.38`, `Entry A = 10.36`, `Exit B = 14.83`, `−3 px` shift) because mounting `Kit A` at `−0.932173 m` exposed the `5.4 mm` vertical offset between Silent Runner's stock `0x1E0501` hull (`+1.1663 m` above `−0.932173`) and `OSFDockedRoom.esm`'s `+1.1609 m` chamber lining — directly confirming the `+1.1663 m` lining height needed for future production integration.
 
+### Zero-step true-deck alignment without custom collision (`-ShipEdge TrueDeck -AirlockTrueDeckParity`)
+
+Eliminating the `Set-DockApproach` `+5.273 mm` hover (`port.z + 0.30` deterministic drop onto Silent Runner's true physical floor `−0.932173 m`), mounting **100% unmodified stock `BKit_Floor04x04_01.nif`** (`ship_edge.py --edge TrueDeck`, SHA-256 `76E1D3986F976F34F0AC4C3B14A51C8AA6EF197266FC4B2EAC9A8FD449CB003F`, `OSFDockedRoom.esm` `397761C3...` unchanged), and setting the `0x1E0501` lining references (`000874` Kit B, `000823` Chamber) to Silent Runner's exact true-deck offset `+1.166318 m` (`chamber_lights.py --true-deck-parity`, `OSFAirlockTrueDeckParity.esm` SHA-256 `083594CD937163282C536200CD8D11F2496051890656D19F63E79BDB8241DFB7`) eliminates the `5.273 mm` step, removes the custom two-body ramp mesh, and passes all unmodified scorers raw at `0.0 mm` error on both The Eye and Trident Staryard:
+
+- **Ship-side repeatability survey `20270101-182254-332-ShipDeckProfile` (`-ShipDeck -ShipEdge TrueDeck`):** `0/5` mounted walks rose (`208/208` samples across mounted walks 6–10 at exact `0.000 mm` min/max); `16/16` settled positions matched within `0.0 mm` XY with `0.000–0.002 mm` vertical delta across the entire seam on stock `BKit_Floor04x04_01.nif`; `4/4` temporary directories removed.
+- **Full raw filmed passes with identical pinned `RoomObserver.dll` (`3B2E5233...`), `RoomContinuity.dll` (`562afa0`), `RoomRenderState.dll`, and unmodified `score_transition_room.py` / `entry_exposure.py` / `renderer_state.py`:**
+
+| Metric (unmodified scorers) | The Eye `TrueDeck` (`20270101-183049-610`) | Trident `TrueDeck` (`20270101-183436-433`) | Limit |
+| --- | ---: | ---: | --- |
+| `SCORE / EXPOSURE / RENDER` exits | **`0 / 0 / 0`** | **`0 / 0 / 0`** | `0 / 0 / 0` |
+| `floorCheck` (`level`, `rawMm`, `maxError`) | **`[0.0, 0.0]`, `0 mm`** | **`[0.0, 0.0]`, `0 mm`** | `< 10 mm` |
+| All 4 `PositionPlayer` heights | **`0.0, 0.0, 0.0, 0.0 mm`** | **`0.0, 0.0, 0.0, 0.0 mm`** | `0.0 mm` |
+| `walk-A` 1080p raw MAE / `r` | **`4.58`** / **`0.9919`** | **`5.02`** / **`0.9899`** | `< 10` / `> 0.90` |
+| `walk-B` 1080p raw MAE / `r` | **`3.51`** / **`0.9945`** | **`3.19`** / **`0.9931`** | `< 10` / `> 0.90` |
+| 360p handoffs (`EnA / ExA / EnB / ExB`) | **`5.10 / 4.47 / 5.08 / 6.43`** | **`4.82 / 4.67 / 4.65 / 6.41`** | `< 10` |
+| `Entry A` held MAE / `heldVsRoom` / mean | **`3.32`** / **`3.72`** / `−1.63` | **`3.46`** / **`3.53`** / `−0.31` | — |
+| `Entry B` held MAE / `heldVsRoom` / mean | **`2.59`** / **`4.16`** / `−1.49` | **`2.86`** / **`3.52`** / `−1.64` | — |
+| Renderer samples / gaps (`A / B`) / invariant | `10,400` / **`95.36 / 47.26 ms`** / `11/12` | `10,415` / **`88.93 / 89.85 ms`** / **`12/12`** | `< 100 ms` |
+| Film frames / blanks / `covered` | `958` (`467+491`) / `0` / `true` | `920` (`447+473`) / `0` / `true` | `0` blanks |
+| Dock samples / system correction / cleanup | `54/54` / `Narion → Alpha Centauri` / `4/4` | `53/53` / `Narion → Cheyenne` / `4/4` | All pass |
+
+  (Excluded incomplete Eye attempt `20270101-182727-872` hit the intermittent WGC recorder exit failure closing `crossing-A`, cleaned `4/4` temporary directories, and independently reproduced `walk-A = 4.67`, `r = 0.9919`, `0.001 mm` floor height.)
+
 ## Reading the evidence
 
 Read `[Dock] systemCapture` and `[Dock] systemCall` in `RoomObserver.log` alongside `dock.system` in `visibility.json`.

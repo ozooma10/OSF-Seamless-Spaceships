@@ -22,6 +22,7 @@ EDGES = {
     "Matched": 0.200,
     "Flush": 0.0,
     "Sloped": 0.0,
+    "TrueDeck": 0.0,
 }
 # All 11 stock drops in 20261231-052713-123, relative to the approach (metres).
 STOCK_TOP = -0.932172656059265 - (-0.9269000291824341)
@@ -259,9 +260,9 @@ if __name__ == "__main__":
     parser.add_argument("--data", required=True, type=Path, help="Starfield Data folder")
     parser.add_argument("--edge", choices=EDGES, required=True)
     args = parser.parse_args()
-    # Both height-matched surveys and the sloped variant share the floor static.
+    # Both height-matched surveys, the sloped variant and true-deck share the floor static.
     match_stock = args.edge in ("Matched", "Flush")
-    both = match_stock or args.edge in ("BothInset", "Sloped")
+    both = match_stock or args.edge in ("BothInset", "Sloped", "TrueDeck")
     edge = EDGES[args.edge]
     stock = read_floor(args.data / "Starfield - MeshesPatch.ba2")
     model = shape_sloped_floor(stock) if args.edge == "Sloped" else shape_floor(stock, edge, match_stock=match_stock)

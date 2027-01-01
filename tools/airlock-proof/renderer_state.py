@@ -302,7 +302,7 @@ def validate_fixture(session, result):
         or result["runtime"] != "1.16.244.0"
         or not required.issubset(result["hashes"].keys())
         or len(esm_extras) > 1
-        or (has_continuity and not esm_extras.issubset({"OSFAirlockLightParity.esm", "OSFAirlockEnvelopeParity.esm"}) or (has_continuity and not esm_extras))
+        or (has_continuity and not esm_extras.issubset({"OSFAirlockLightParity.esm", "OSFAirlockEnvelopeParity.esm", "OSFAirlockTrueDeckParity.esm"}) or (has_continuity and not esm_extras))
         or not esm_extras.issubset({
             "OSFChamberTonemap.esm",
             "OSFChamberSpaceCube.esm",
@@ -312,6 +312,7 @@ def validate_fixture(session, result):
             "OSFAirlockVolumeParity.esm",
             "OSFAirlockLightParity.esm",
             "OSFAirlockEnvelopeParity.esm",
+            "OSFAirlockTrueDeckParity.esm",
         })
     ):
         raise ValueError(

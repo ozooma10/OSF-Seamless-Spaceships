@@ -22,6 +22,13 @@ COMBINED_5K_PATCH = "OSFChamberCombined5k.esm"
 VOLUME_PARITY_PATCH = "OSFAirlockVolumeParity.esm"
 LIGHT_PARITY_PATCH = "OSFAirlockLightParity.esm"
 ENVELOPE_PARITY_PATCH = "OSFAirlockEnvelopeParity.esm"
+TRUE_DECK_PARITY_PATCH = "OSFAirlockTrueDeckParity.esm"
+# Silent Runner's SMOD_Hab_Hope_Spine_A_INT (001E0501) sits at +0.2341447 m world
+# above its true Havok deck at -0.9321731 m (+1.166318 m), whereas OSFDockedRoom.esm
+# placed 000874 (Kit B) and 000823 (Chamber) at +1.1609 m calibrated to the -0.9269 m hover.
+TRUE_DECK_LINING_Z = 1.166318
+LINING_B = LOCAL | 0x874
+LINING_ROOM = LOCAL | 0x823
 # Expanded airlock PostEffectVolume envelope (half-extents & Z center) so 100% of
 # the passage walls (±1.13 m) and foil ceiling (z ≈ 2.66..3.25 m) stay inside the
 # local Priority-3 ReflectionProbe box instead of bleeding into host station probes.
@@ -135,9 +142,18 @@ def _patch_volume_envelope(vol: dict[bytes, bytes]) -> None:
     vol[b"DATA"] = struct.pack("<6f", x, y, ENVELOPE_CENTER_Z, rx, ry, rz)
 
 
+def _patch_lining_z(ref: dict[bytes, bytes], z: float) -> None:
+    pose = ref[b"DATA"]
+    if len(pose) != 24:
+        raise ValueError("unexpected DATA length on airlock lining")
+    x, y, _, rx, ry, rz = struct.unpack("<6f", pose)
+    ref[b"DATA"] = struct.pack("<6f", x, y, z, rx, ry, rz)
+
+
 def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_ev2=False,
                    tonemap_refl=None, reflection_probe=False, combined_refl=None, combined_5k_refl=None,
-                   volume_parity_refl=None, light_parity_refl=None, envelope_parity_refl=None):
+                   volume_parity_refl=None, light_parity_refl=None, envelope_parity_refl=None,
+                   true_deck_parity_refl=None):
     # Starfield and the full-sized fixture are masters 00 and 01, so the
     # chamber and overridden references retain their serialized form IDs.
     if hashlib.sha256(source).hexdigest().upper() != FLUSH:
@@ -146,12 +162,13 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         ship_cubemap, space_cubemap, exposure_ev2, tonemap_refl is not None,
         reflection_probe, combined_refl is not None, combined_5k_refl is not None,
         volume_parity_refl is not None, light_parity_refl is not None,
-        envelope_parity_refl is not None,
+        envelope_parity_refl is not None, true_deck_parity_refl is not None,
     )) > 1:
         raise ValueError("choose only one lighting control")
     rows = {form: items for _, form, items in records(source) if form is not None}
     room = LOCAL | ROOM
     refs = {}
+    room_persistent = {}
     persistent_cells = []
     extra_groups = b""
     next_object_id = 0x800
@@ -209,20 +226,25 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         volume[b"XVL2"] = _patch_volume_xvl2(volume[b"XVL2"], imgs_id=tonemap_id, reflection_probe=True)
         refs[VOLUME] = volume
         next_object_id = (TONEMAP_FORM & 0xFFFFFF) + 1
-    elif volume_parity_refl is not None or light_parity_refl is not None or envelope_parity_refl is not None:
+    elif (volume_parity_refl is not None or light_parity_refl is not None
+          or envelope_parity_refl is not None or true_deck_parity_refl is not None):
         # Extend Combined5k to all three airlock PostEffectVolumes (Kit A 000837,
         # Kit B 000878, Room 0008B7) with identical Hable+Space LUT EV4 IMGS,
         # ATM_Fog_None (00046F59, weight 1.0) and local ReflectionProbe bit 0.
-        # In light_parity / envelope_parity mode, also match Kit A and Kit B's 3
-        # passage lights to the chamber's 5k cool base (002997EA); in envelope_parity
-        # mode, expand all three PostEffectVolume envelopes to cover walls and ceiling.
+        # In light_parity / envelope_parity / true_deck_parity mode, also match
+        # Kit A and Kit B's 3 passage lights to the chamber's 5k cool base (002997EA);
+        # in envelope_parity / true_deck_parity mode, expand all three PostEffectVolume
+        # envelopes to cover walls and ceiling; in true_deck_parity mode, also align
+        # the 0x1E0501 lining (000874 and 000823) to +1.166318 m above the true deck.
         refl_bytes = (
+            true_deck_parity_refl if true_deck_parity_refl is not None else
             envelope_parity_refl if envelope_parity_refl is not None else
             light_parity_refl if light_parity_refl is not None else
             volume_parity_refl
         )
-        match_lights = light_parity_refl is not None or envelope_parity_refl is not None
-        expand_envelope = envelope_parity_refl is not None
+        match_lights = light_parity_refl is not None or envelope_parity_refl is not None or true_deck_parity_refl is not None
+        expand_envelope = envelope_parity_refl is not None or true_deck_parity_refl is not None
+        align_true_deck = true_deck_parity_refl is not None
         imgs = pack_record(b"IMGS", TONEMAP_FORM, VERSION, [
             (b"EDID", b"OSFChamberTonemapEV4\0"),
             (b"REFL", refl_bytes),
@@ -235,6 +257,10 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         endpoint_light_map = dict(ENDPOINT_LIGHTS)
         for cell_local, vol_form in ENDPOINT_VOLUMES:
             cell_refs = {}
+            if align_true_deck and cell_local == 0x801:
+                lining_b = dict(rows[LINING_B])
+                _patch_lining_z(lining_b, TRUE_DECK_LINING_Z)
+                cell_refs[LINING_B] = lining_b
             if match_lights:
                 for light_form in endpoint_light_map[cell_local]:
                     litems = rows[light_form]
@@ -248,6 +274,10 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
                 _patch_volume_envelope(vol)
             cell_refs[vol_form] = vol
             persistent_cells.append((cell_local, cell_refs))
+        if align_true_deck:
+            lining_room = dict(rows[LINING_ROOM])
+            _patch_lining_z(lining_room, TRUE_DECK_LINING_Z)
+            room_persistent[LINING_ROOM] = lining_room
         volume = rows[VOLUME]
         volume[b"XVL2"] = _patch_volume_xvl2(
             volume[b"XVL2"], imgs_id=tonemap_id, fog_none=True, reflection_probe=True,
@@ -273,11 +303,19 @@ def build_override(source, *, ship_cubemap=False, space_cubemap=False, exposure_
         cell_rec = pack_record(b"CELL", cid, VERSION, list(rows[cid].items()))
         cell_blocks.append(group(cell_local % 10, 2, group(cell_local // 10 % 10, 3, cell_rec + cell_children)))
         onam_ids.extend(cell_refs.keys())
-    children = b""
+    room_subgroups = b""
+    if room_persistent:
+        pbody = b"".join(
+            pack_record(b"REFR", form, VERSION, list(items.items()), flags=0x400)
+            for form, items in room_persistent.items()
+        )
+        room_subgroups += group(room, 8, pbody)
+        onam_ids.extend(room_persistent.keys())
     if refs:
         body = b"".join(pack_record(b"REFR", form, VERSION, list(items.items())) for form, items in refs.items())
-        children = group(room, 6, group(room, 9, body))
+        room_subgroups += group(room, 9, body)
         onam_ids.extend(refs.keys())
+    children = group(room, 6, room_subgroups) if room_subgroups else b""
     overrides = [(b"ONAM", struct.pack(f"<{len(onam_ids)}I", *onam_ids))] if onam_ids else []
     cell = pack_record(b"CELL", room, VERSION, list(rows[room].items()))
     cell_blocks.append(group(ROOM % 10, 2, group(ROOM // 10 % 10, 3, cell + children)))
@@ -315,16 +353,20 @@ if __name__ == "__main__":
                          help="Extend --volume-parity by matching Kit A and Kit B's 3 passage lights to the chamber's 5k cool base (002997EA).")
     control.add_argument("--envelope-parity", action="store_true",
                          help="Extend --light-parity by expanding all three airlock PostEffectVolume boxes to enclose the walls and foil ceiling.")
+    control.add_argument("--true-deck-parity", action="store_true",
+                         help="Extend --envelope-parity by aligning 0x1E0501 lining (000874, 000823) to +1.166318 m above Silent Runner's true Havok deck.")
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("STARFIELD_DATA", "")),
-                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k/--volume-parity/--light-parity/--envelope-parity).")
+                        help="Path to Starfield Data folder containing Starfield.esm (required for --tonemap/--combined/--combined-5k/--volume-parity/--light-parity/--envelope-parity/--true-deck-parity).")
     args = parser.parse_args()
     tonemap_bytes = None
-    if args.tonemap or args.combined or args.combined_5k or args.volume_parity or args.light_parity or args.envelope_parity:
+    if (args.tonemap or args.combined or args.combined_5k or args.volume_parity
+            or args.light_parity or args.envelope_parity or args.true_deck_parity):
         master_esm = args.data / "Starfield.esm"
         if not master_esm.is_file():
-            parser.error("--tonemap/--combined/--combined-5k/--volume-parity/--light-parity/--envelope-parity requires --data or STARFIELD_DATA pointing to Starfield.esm")
+            parser.error("--tonemap/--combined/--combined-5k/--volume-parity/--light-parity/--envelope-parity/--true-deck-parity requires --data or STARFIELD_DATA pointing to Starfield.esm")
         tonemap_bytes = build_tonemap_refl(master_esm)
     target_name = (
+        TRUE_DECK_PARITY_PATCH if args.true_deck_parity else
         ENVELOPE_PARITY_PATCH if args.envelope_parity else
         LIGHT_PARITY_PATCH if args.light_parity else
         VOLUME_PARITY_PATCH if args.volume_parity else
@@ -337,7 +379,9 @@ if __name__ == "__main__":
         CUBEMAP_PATCH if args.ship_cubemap else
         PATCH
     )
-    target = FOLDER / target_name
+    target_folder = OUTPUT.parent / "ship-edge" / "TrueDeck" if args.true_deck_parity else FOLDER
+    target_folder.mkdir(parents=True, exist_ok=True)
+    target = target_folder / target_name
     target.write_bytes(build_override(
         (FOLDER / MASTER).read_bytes(),
         ship_cubemap=args.ship_cubemap,
@@ -350,5 +394,6 @@ if __name__ == "__main__":
         volume_parity_refl=tonemap_bytes if args.volume_parity else None,
         light_parity_refl=tonemap_bytes if args.light_parity else None,
         envelope_parity_refl=tonemap_bytes if args.envelope_parity else None,
+        true_deck_parity_refl=tonemap_bytes if args.true_deck_parity else None,
     ))
     print(f"Built {target} ({hashlib.sha256(target.read_bytes()).hexdigest().upper()})")

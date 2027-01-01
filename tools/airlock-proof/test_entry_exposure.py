@@ -12,7 +12,10 @@ from chamber_lights import (
     ENVELOPE_CENTER_Z,
     ENVELOPE_HALF_EXTENTS,
     FOG_NONE,
+    LINING_B,
+    LINING_ROOM,
     TONEMAP_FORM,
+    TRUE_DECK_LINING_Z,
     XVL2_FOGV_OFFSET,
     XVL2_FOG_WEIGHT_OFFSET,
     XVL2_PROBE_FLAGS_OFFSET,
@@ -31,6 +34,7 @@ class LightOverrideTest(unittest.TestCase):
             {}, {"ship_cubemap": True}, {"space_cubemap": True}, {"exposure_ev2": True},
             {"tonemap_refl": b"x"}, {"reflection_probe": True}, {"combined_refl": b"x"}, {"combined_5k_refl": b"x"},
             {"volume_parity_refl": b"x"}, {"light_parity_refl": b"x"}, {"envelope_parity_refl": b"x"},
+            {"true_deck_parity_refl": b"x"},
         ):
             with self.assertRaises(ValueError):
                 build_override(build(docked=True), **options)
@@ -282,6 +286,22 @@ class LightOverrideTest(unittest.TestCase):
             pose = struct.unpack("<6f", by_form[vol_form][b"DATA"])
             orig = struct.unpack("<6f", base[vol_form][b"DATA"])
             self.assertAlmostEqual(pose[2], ENVELOPE_CENTER_Z, places=6)
+            self.assertEqual((pose[0], pose[1], pose[3], pose[4], pose[5]), (orig[0], orig[1], orig[3], orig[4], orig[5]))
+
+    @unittest.skipUnless(os.getenv("STARFIELD_DATA"), "requires local Starfield Data")
+    def test_true_deck_parity_aligns_lining_to_true_deck_height(self):
+        master = Path(os.environ["STARFIELD_DATA"]) / "Starfield.esm"
+        patched = build_tonemap_refl(master)
+        source = build(docked=True, ship_floor=floor_fields(master), inset_chamber=True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            build_override(source, envelope_parity_refl=patched, true_deck_parity_refl=patched)
+        base = {form: items for _, form, items in records(source) if form is not None}
+        patch = build_override(source, true_deck_parity_refl=patched)
+        by_form = {f: items for _, f, items in records(patch) if f is not None}
+        for lining_form in (LINING_B, LINING_ROOM):
+            pose = struct.unpack("<6f", by_form[lining_form][b"DATA"])
+            orig = struct.unpack("<6f", base[lining_form][b"DATA"])
+            self.assertAlmostEqual(pose[2], TRUE_DECK_LINING_Z, places=6)
             self.assertEqual((pose[0], pose[1], pose[3], pose[4], pose[5]), (orig[0], orig[1], orig[3], orig[4], orig[5]))
 
 

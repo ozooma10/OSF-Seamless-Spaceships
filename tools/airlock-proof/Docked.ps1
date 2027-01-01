@@ -74,7 +74,8 @@ function Set-DockApproach {
     Start-Sleep -Seconds 1
     Send-ShipCommand "player.setangle z $($angle * 180 / [Math]::PI)"
     Send-ShipCommand 'player.setangle x 0'
-    Set-ShipPosition ([double]$port.x - 6.3*[Math]::Sin($angle)) ([double]$port.y - 6.3*[Math]::Cos($angle)) ([double]$port.z + .1)
+    $approachDrop = if ($ShipEdge -eq 'TrueDeck') { .30 } else { .1 }
+    Set-ShipPosition ([double]$port.x - 6.3*[Math]::Sin($angle)) ([double]$port.y - 6.3*[Math]::Cos($angle)) ([double]$port.z + $approachDrop)
     Start-Sleep -Seconds 2
     Send-ShipCommand 'cgf "Game.ForceFirstPerson"'
     Start-Sleep -Seconds 2
@@ -159,7 +160,7 @@ function Measure-DockedDeck([string]$Phase) {
     }
     foreach ($y in $points) {
         $walkPoint = $WalkDeck -and (!$ShipDeck -or $y -lt $origin.y - 1)
-        $drop = if ($ShipDeck -and $walkPoint) { [double]$port.z + .1 } else { $z + .20 }
+        $drop = if ($ShipDeck -and $walkPoint) { if ($ShipEdge -eq 'TrueDeck') { [double]$port.z + .30 } else { [double]$port.z + .1 } } else { $z + .20 }
         if ($DenDescent) {
             # Set-ShipPosition rounds to millimetres. Keep the same X, Y, Z
             # order and drop height, preserving the filmed submillimetre Y.
