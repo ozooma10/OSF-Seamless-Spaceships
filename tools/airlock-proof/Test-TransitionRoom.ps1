@@ -14,7 +14,7 @@ param(
     [switch]$DeckProfile,
     [switch]$WalkDeck,
     [switch]$ShipDeck,
-    [ValidateSet('Inset','Extended','BothInset','Matched','Flush')][string]$ShipEdge,
+    [ValidateSet('Inset','Extended','BothInset','Matched','Flush','Sloped')][string]$ShipEdge,
     [switch]$MatchChamberLights,
     [switch]$ChamberCubemap,
     [switch]$ChamberSpaceCube,
@@ -38,13 +38,13 @@ $ErrorActionPreference = 'Stop'
 if ($Survey -and !$Docked) { throw '-Survey requires -Docked.' }
 if ($WalkDeck -and !$DeckProfile) { throw '-WalkDeck requires -DeckProfile.' }
 if ($ShipDeck -and !$WalkDeck) { throw '-ShipDeck requires -DeckProfile -WalkDeck.' }
-$flushFilm = $ShipEdge -eq 'Flush' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye' -and !$Survey -and !$DeckProfile
+$flushFilm = $ShipEdge -in 'Flush','Sloped' -and $Docked -and $Film -and $DockTarget -in 'TheDen','TheEye' -and !$Survey -and !$DeckProfile
 $lighting = @($MatchChamberLights, $ChamberCubemap, $ChamberSpaceCube, $ChamberEV2, $ChamberTonemap, $ChamberReflectionProbe, $ChamberCombined, $ChamberCombined5k, $AirlockVolumeParity, $AirlockLightParity, $AirlockEnvelopeParity | Where-Object { $_ })
 if ($lighting.Count -gt 1) {
     throw 'Choose only one chamber lighting control.'
 }
 if ($lighting.Count -and !$flushFilm) {
-    throw 'Chamber lighting controls require the private -Docked -Film -ShipEdge Flush comparison (TheDen or TheEye).'
+    throw 'Chamber lighting controls require the private -Docked -Film -ShipEdge Flush or Sloped comparison (TheDen or TheEye).'
 }
 if ($TraceExposure -and $TraceRenderState) {
     throw 'Choose either -TraceExposure or -TraceRenderState.'
@@ -52,14 +52,14 @@ if ($TraceExposure -and $TraceRenderState) {
 if ($AirlockContinuity -and !$AirlockLightParity -and !$AirlockEnvelopeParity) {
     throw '-AirlockContinuity requires -AirlockLightParity or -AirlockEnvelopeParity.'
 }
-if ($TraceExposure -and (!$flushFilm -or $DockTarget -ne 'TheDen' -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockEnvelopeParity -or $AirlockContinuity)) {
+if ($TraceExposure -and (!$flushFilm -or $ShipEdge -ne 'Flush' -or $DockTarget -ne 'TheDen' -or $MatchChamberLights -or $ChamberCubemap -or $ChamberSpaceCube -or $ChamberTonemap -or $ChamberReflectionProbe -or $ChamberCombined -or $ChamberCombined5k -or $AirlockVolumeParity -or $AirlockLightParity -or $AirlockEnvelopeParity -or $AirlockContinuity)) {
     throw '-TraceExposure requires the private Flush Den film with original EV4 or -ChamberEV2.'
 }
 if ($TraceRenderState -and (!$flushFilm -or $MatchChamberLights -or $ChamberCubemap -or $ChamberEV2)) {
-    throw '-TraceRenderState requires the private Flush film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity or -AirlockEnvelopeParity.'
+    throw '-TraceRenderState requires the private Flush or Sloped film with original EV4, -ChamberTonemap, -ChamberSpaceCube, -ChamberReflectionProbe, -ChamberCombined, -ChamberCombined5k, -AirlockVolumeParity, -AirlockLightParity or -AirlockEnvelopeParity.'
 }
 if ($ShipEdge -and !$ShipDeck -and !$flushFilm) {
-    throw '-ShipEdge requires the private -ShipDeck survey or Flush with -Docked -Film (TheDen or TheEye).'
+    throw '-ShipEdge requires the private -ShipDeck survey or Flush/Sloped with -Docked -Film (TheDen or TheEye).'
 }
 $denModes = @($ExtendDen, $ExtendDenCrest, $DenDescent | Where-Object { $_ })
 if ($denModes.Count -gt 1) { throw 'Choose only one Den survey mode.' }
@@ -202,10 +202,12 @@ function Initialize-RoomProfile {
         $Run.shipEdgeInsetMm = switch ($ShipEdge) {
             'Extended' { -250 }
             'Flush' { 0 }
+            'Sloped' { 0 }
             default { 200 }
         }
         $Run.chamberEdgeInsetMm = if ($ShipEdge -in 'BothInset','Matched') { 200 } else { 0 }
         if ($ShipEdge -in 'Matched','Flush') { $Run.sharedFloorTopMm = -5.273 }
+        if ($ShipEdge -eq 'Sloped') { $Run.sharedFloorProfile = 'ramp-0-810mm-plateau-0mm' }
     }
     $Run.hashes = @{}
     foreach ($file in $files.GetEnumerator()) {
@@ -215,9 +217,14 @@ function Initialize-RoomProfile {
         $Run.hashes[$name] = (Get-FileHash -LiteralPath $target).Hash
         if ($Run.hashes[$name] -ne (Get-FileHash -LiteralPath $file.Value).Hash) { throw "Wrong staged $name" }
     }
+    $expectedFloorHash = if ($ShipEdge -eq 'Sloped') {
+        'B7BA0506A2258E16613AF442B5B55401ED613B3F22906F207F8C69B96515CD3B'
+    } else {
+        'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7'
+    }
     if (($override -or $TraceExposure -or $TraceRenderState) -and (
         $Run.hashes[$plugin] -ne '397761C3BE427357B4B0A12BA45199EDF584E37C36E104DE4514FB33AA01C746' -or
-        $Run.hashes['Floor.nif'] -ne 'CA04D81C773912CF4CB723308F802CEC95C026F2F0CB4E2C5432CA11679631F7')) {
+        $Run.hashes['Floor.nif'] -ne $expectedFloorHash)) {
         throw '[blocked] Unexpected lighting comparison master or floor.'
     }
     if ($override) {
