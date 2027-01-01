@@ -32,6 +32,7 @@ param(
     [switch]$AirlockContinuity,
     [switch]$WithCompanion,
     [switch]$Vertical,
+    [switch]$SaveLoad,
     [switch]$TraceExposure,
     [switch]$TraceRenderState,
     [switch]$ExtendDen,
@@ -79,6 +80,7 @@ if ($WithCompanion -and (!$Docked -or $Survey -or $DeckProfile)) { throw '-WithC
 if ($Rounds -gt 1 -and (!$Docked -or $Survey -or $DeckProfile -or $Film)) { throw '-Rounds > 1 requires unfilmed -Docked without -Survey or -DeckProfile.' }
 if ($HomeShip -ne 'SilentRunner' -and !$Docked) { throw '-HomeShip requires -Docked.' }
 if ($Vertical -and (!$Docked -or $Film -or $Survey -or $DeckProfile -or $ShipEdge)) { throw '-Vertical requires unfilmed -Docked without -Survey, -DeckProfile or -ShipEdge.' }
+if ($SaveLoad -and (!$Docked -or $Film -or $Survey -or $DeckProfile -or $Vertical)) { throw '-SaveLoad requires unfilmed -Docked without -Survey, -DeckProfile or -Vertical.' }
 if (!$env:OSF_GAME_RUN_ID) { throw 'Use Submit-GameRun.ps1 for this live test.' }
 $project = [IO.Path]::GetFullPath('..\..',$PSScriptRoot)
 $bin = "$project\build\airlock-proof"

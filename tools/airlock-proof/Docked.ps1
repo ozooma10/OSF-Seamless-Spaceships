@@ -270,6 +270,25 @@ function Measure-StockDock([switch]$Mounted) {
     }
 }
 
+function Invoke-RoomSave([string]$Tag) {
+    $before = @((Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File -ErrorAction Ignore).BaseName)
+    Send-ShipCommand 'cgf "Game.RequestSave"'
+    $stem = Wait-Observed "Save file for $Tag" {
+        Get-ChildItem -LiteralPath $SaveRoot -Filter '*.sfs' -File -ErrorAction Ignore |
+            Where-Object { $_.BaseName -notin $before -and $_.Length -gt 0 } |
+            Select-Object -First 1 -ExpandProperty BaseName
+    } { param($s) [bool]$s } 15
+    Start-Sleep -Seconds 2
+    $stem
+}
+
+function Invoke-RoomLoad([string]$Stem, [string]$Tag) {
+    Send-ShipCommand "load $Stem"
+    $null = Wait-Observed "Load start for $Tag" { Get-GameState } { param($s) !$s.loaded -or $s.snapshotStale } 20
+    $null = Wait-Observed "World ready after $Tag" { Get-GameState } { param($s) $s.loaded -and !$s.snapshotStale } 90
+    Start-Sleep -Seconds 4
+}
+
 function Invoke-DockedRoom {
     Enter-DockedShip
     $before = Read-Room
@@ -401,6 +420,120 @@ function Invoke-DockedRoom {
         $Run.undockAfter = [long]$Run.dockStates[-1].tick
         Send-ShipCommand "$($Run.berth.home).InstantUndock"
         $Run.undocked = Wait-Observed 'Deliberate undock after vertical airlock return' { Read-DockLine 'home=' } {
+            param($r)
+            $r -and [long]$r.tick -gt $Run.undockAfter -and $r.home -eq $Run.berth.home -and
+                $r.cell -eq $cells.A -and $r.owner -eq $Run.berth.home -and $r.inSpace -eq 'true' -and
+                $r.docked -eq 'false' -and $r.partner -eq '00000000' -and
+                $r.linkA -eq '00000000' -and $r.linkB -eq '00000000'
+        } 15
+        return
+    }
+    if ($SaveLoad) {
+        $Run.saveLoad = [ordered]@{}
+        # 1. Cross outbound Silent Runner -> Chamber -> The Eye with mounted airlock, continuity and companion.
+        Test-RoomWalk 'A' 'B' 1
+        # 2. Save while docked in The Eye with airlock mounted (Game.RequestSave, isolated SaveRoot), then reload.
+        $endpointSave = Invoke-RoomSave 'endpoint'
+        $Run.saveLoad.endpointSave = $endpointSave
+        Write-Host "Saved endpoint: $endpointSave"
+        $beforeLoadTick = [long](Read-DockLine 'home=').tick
+        Invoke-RoomLoad $endpointSave 'endpoint'
+        Save-RoomState 'save-endpoint-reloaded'
+        Assert-Test (('{0:X8}' -f (Get-GameState).cellFormId) -eq $cells.B) 'Endpoint save reloaded into station B'
+        $epReload = Wait-Observed 'Dock sample after endpoint reload' { Read-DockLine 'home=' } {
+            param($r) $r -and $r.cell -eq $cells.B -and [long]$r.tick -gt $beforeLoadTick
+        } 8
+        $Run.saveLoad.endpointReloadDock = $epReload
+        Assert-Test ($epReload.owner -eq $Run.berth.partner -and $epReload.home -eq $Run.berth.home -and
+            $epReload.partner -eq $Run.berth.partner -and $epReload.docked -eq 'true' -and $epReload.inSpace -eq 'true' -and
+            $epReload.landed -eq 'false' -and $epReload.galaxy -eq $Run.berth.orbit -and
+            $epReload.attached -eq 'true' -and $epReload.space -eq 'true' -and
+            $epReload.parent -eq $Run.control.B.parent -and $epReload.stationParent -eq $Run.control.B.stationParent -and
+            $epReload.linkA -eq $Run.berth.station.ref -and $epReload.linkB -eq $Run.berth.ship.ref
+        ) 'Endpoint reload preserved dock, orbit, parents and stock links in B' $epReload
+        Write-Host "Endpoint reload 3D: home3D=$($epReload.home3D) station3D=$($epReload.station3D)"
+        # 3. Walk into Chamber from B after endpoint reload, then test saving & reloading inside unowned Chamber.
+        $ci = [Globalization.CultureInfo]::InvariantCulture
+        $headingB = ((180 + [double]$Run.kits.B.yaw * 180 / [Math]::PI) % 360 + 360) % 360
+        Send-ShipCommand ('player.setangle z ' + $headingB.ToString('0.###############', $ci))
+        Send-ShipCommand 'player.setangle x 0'
+        Start-Sleep -Milliseconds 500
+        if ((Read-Room).B.open -eq 1) {
+            Send-ShipCommand "$($ids.B).activate player"
+            Wait-RoomDoor 'B' 3
+        }
+        Send-ShipCommand "$($ids.B).activate player"
+        Wait-RoomDoor 'B' 1
+        Invoke-RoomWalk 'B' -1 'save-chamber-in'
+        Send-ShipCommand "$($ids.B).activate player"
+        Wait-RoomCell $cells.Room 'Native entry into chamber after endpoint reload'
+        Save-RoomState 'save-in-chamber-before'
+        $Run.saveLoad.chamberBefore = @{
+            dock = (Read-DockLine 'home=')
+            room = (Read-Room)
+        }
+        $chamberSave = $null
+        try {
+            $chamberSave = Invoke-RoomSave 'chamber'
+            $Run.saveLoad.chamberSave = $chamberSave
+            Write-Host "Saved inside chamber: $chamberSave"
+        } catch {
+            $Run.saveLoad.chamberSaveBlocked = $_.Exception.Message
+            Write-Host "Chamber save blocked: $($_.Exception.Message)"
+        }
+        if ($chamberSave) {
+            $beforeChamberLoadTick = [long](Read-DockLine 'home=').tick
+            Invoke-RoomLoad $chamberSave 'chamber'
+            Save-RoomState 'save-in-chamber-after'
+            $reloadedDock = Wait-Observed 'Dock sample after chamber reload' { Read-DockLine 'home=' } {
+                param($r) $r -and [long]$r.tick -gt $beforeChamberLoadTick
+            } 8
+            $Run.saveLoad.chamberReloaded = @{
+                cell = ('{0:X8}' -f (Get-GameState).cellFormId)
+                dock = $reloadedDock
+                room = (Read-Room)
+            }
+            Write-Host ("Chamber reloaded: " + ($Run.saveLoad.chamberReloaded | ConvertTo-Json -Depth 6 -Compress))
+            # Probe exiting RA back to Silent Runner after in-chamber reload (diagnostic, non-fatal).
+            try {
+                Send-ShipCommand "$($ids.RA).activate player"
+                Start-Sleep -Seconds 4
+                Save-RoomState 'save-chamber-exit'
+                $exitTick = [long](Read-DockLine 'home=').tick
+                Start-Sleep -Seconds 2
+                $Run.saveLoad.chamberAfterExit = @{
+                    cell = ('{0:X8}' -f (Get-GameState).cellFormId)
+                    dock = (Read-DockLine 'home=')
+                    room = (Read-Room)
+                    tick = $exitTick
+                }
+                Write-Host ("Chamber post-reload exit: " + ($Run.saveLoad.chamberAfterExit | ConvertTo-Json -Depth 6 -Compress))
+            } catch {
+                $Run.saveLoad.chamberAfterExitError = $_.Exception.Message
+                Write-Host "Chamber post-reload exit error: $($_.Exception.Message)"
+            }
+        }
+        # 4. Reload clean endpoint save and complete a full native return walk B -> Room -> A + deliberate undock.
+        $beforeReturnLoadTick = [long](Read-DockLine 'home=').tick
+        Invoke-RoomLoad $endpointSave 'endpoint-return'
+        $epReload2 = Wait-Observed 'Dock sample after second endpoint reload' { Read-DockLine 'home=' } {
+            param($r) $r -and $r.cell -eq $cells.B -and [long]$r.tick -gt $beforeReturnLoadTick
+        } 8
+        Assert-Test ($epReload2.docked -eq 'true' -and $epReload2.inSpace -eq 'true' -and $epReload2.attached -eq 'true' -and
+            $epReload2.linkA -eq $Run.berth.station.ref -and $epReload2.linkB -eq $Run.berth.ship.ref
+        ) 'Second endpoint reload preserved dock and links in B' $epReload2
+        $script:currentRound = 2
+        Test-RoomWalk 'B' 'A' -1
+        Start-Sleep -Seconds 5
+        Save-RoomState 'settled-ship'
+        $observations = Get-Content -LiteralPath $observerLog
+        $Run.swaps = @($observations -match 'PositionPlayer from=')
+        $Run.prevented = @($observations -match 'Prevented ')
+        Assert-Test ($Run.prevented.Count -eq 0) 'No moves or nested transfers needed intervention across save/load' $Run.prevented
+        Test-DockState 'A' -After (Read-DockLine 'home=').tick
+        $Run.undockAfter = [long]$Run.dockStates[-1].tick
+        Send-ShipCommand "$($Run.berth.home).InstantUndock"
+        $Run.undocked = Wait-Observed 'Deliberate undock after save/load round trip' { Read-DockLine 'home=' } {
             param($r)
             $r -and [long]$r.tick -gt $Run.undockAfter -and $r.home -eq $Run.berth.home -and
                 $r.cell -eq $cells.A -and $r.owner -eq $Run.berth.home -and $r.inSpace -eq 'true' -and
