@@ -87,6 +87,8 @@ namespace OSF::Seamless
                 cfg.ship.landedEnabled = ParseBool(val, cfg.ship.landedEnabled);
             } else if (key == "bdockedshiptransitions") {
                 cfg.ship.dockedEnabled = ParseBool(val, cfg.ship.dockedEnabled);
+            } else if (key == "bdockedairlock") {
+                cfg.ship.dockedAirlock = ParseBool(val, cfg.ship.dockedAirlock);
             } else if (key == "bhorizontalbaywalkthrough") {
                 cfg.ship.horizontalBayWalkThrough = ParseBool(val, cfg.ship.horizontalBayWalkThrough);
             } else if (key == "bbayairlock") {
@@ -122,9 +124,9 @@ namespace OSF::Seamless
         RuntimeConfig config{};
         ParseConfigStream(in, config);
         Set(config);
-        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} walkThrough={} bayAirlock={} ladderClimb={} autoClimb={} jumpPrompt={} performanceMode={})",
+        REX::INFO("[Config] Loaded '{}' (enabled={} landed={} docked={} dockedAirlock={} walkThrough={} bayAirlock={} ladderClimb={} autoClimb={} jumpPrompt={} performanceMode={})",
             iniPath.string(), config.enabled, config.ship.landedEnabled, config.ship.dockedEnabled,
-            config.ship.horizontalBayWalkThrough, config.ship.bayAirlock, config.ship.ladderHatchClimb,
+            config.ship.dockedAirlock, config.ship.horizontalBayWalkThrough, config.ship.bayAirlock, config.ship.ladderHatchClimb,
             config.ship.ladderHatchAutoClimb, config.ship.ladderHatchJumpPrompt, config.ship.performanceMode);
     }
 #endif

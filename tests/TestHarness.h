@@ -35,6 +35,7 @@ void TestPerformanceMode();
 void TestDelayedBoarding();
 void TestAutosaveNpcAndVisualSnapPolicies();
 void TestLightingBlend();
+void TestDockedAirlockPolicyAndRefDeferral();
 
 void TestDoorwayFrameAndSampling();
 void TestCrossingAtSeam();

@@ -64,6 +64,7 @@ namespace OSF::Seamless
     {
         bool landedEnabled{ true };
         bool dockedEnabled{ true };
+        bool dockedAirlock{ false };
         bool horizontalBayWalkThrough{ true };
         bool bayAirlock{ true };
         bool ladderHatchClimb{ true };
@@ -73,6 +74,11 @@ namespace OSF::Seamless
 
         bool operator==(const ShipTransitionConfig&) const = default;
     };
+
+    [[nodiscard]] constexpr bool IsDockedAirlockEnabled(bool pluginEnabled, const ShipTransitionConfig& cfg) noexcept
+    {
+        return pluginEnabled && cfg.dockedEnabled && cfg.dockedAirlock;
+    }
 
     // The physical memory that has to be free before a ship interior is loaded ahead.
     inline constexpr std::uint64_t kPreMountMinFreeMB = 1024u;

@@ -2,9 +2,11 @@
 #include "LandedApproach.h"
 #include "ShipPolicy.h"
 #include "TestHarness.h"
+#include "TransitionCellRefDeferral.h"
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -906,4 +908,141 @@ void TestLightingBlend()
     // Without any color grading there is nothing to mix
     const ColorGrade none{ {}, { table(5), table(5), table(5), table(5) } };
     CHECK(MixColorGrades(none, none, 0.5f).tables == none.tables);
+}
+
+void TestDockedAirlockPolicyAndRefDeferral()
+{
+    // Opt-in gate requires plugin enabled, docked transitions enabled, and dockedAirlock enabled.
+    ShipTransitionConfig cfg{};
+    CHECK(!cfg.dockedAirlock);
+    CHECK(!IsDockedAirlockEnabled(true, cfg));
+
+    cfg.dockedAirlock = true;
+    CHECK(IsDockedAirlockEnabled(true, cfg));
+    CHECK(!IsDockedAirlockEnabled(false, cfg));
+
+    cfg.dockedEnabled = false;
+    CHECK(!IsDockedAirlockEnabled(true, cfg));
+
+    using TransitionCellRefDeferral::DeferralQueue;
+    using TransitionCellRefDeferral::EnqueueResult;
+
+    struct Item
+    {
+        std::uint32_t id{ 0u };
+        int           seq{ 0 };
+    };
+    const auto keyOf = [](const Item& item) noexcept { return item.id; };
+
+    DeferralQueue<Item> queue;
+    CHECK(!queue.IsActive());
+    CHECK(queue.TryEnqueue({ 0x5986u, 1 }, keyOf) == EnqueueResult::kNotActive);
+
+    // Inactive scope leaves queue disarmed so callers run inline.
+    std::vector<int> drained;
+    queue.RunScoped(
+        false,
+        [&]() {
+            CHECK(!queue.IsActive());
+            CHECK(queue.TryEnqueue({ 0x5986u, 1 }, keyOf) == EnqueueResult::kNotActive);
+        },
+        [&](const Item& item) {
+            drained.push_back(item.seq);
+            return true;
+        });
+    CHECK(drained.empty());
+
+    // Active scope defers unique items, deduplicates repeats, and drains FIFO only after scan finishes.
+    bool scanFinished = false;
+    queue.RunScoped(
+        true,
+        [&]() {
+            CHECK(queue.IsActive());
+            CHECK(queue.TryEnqueue({ 0x5986u, 1 }, keyOf) == EnqueueResult::kEnqueued);
+            CHECK(queue.TryEnqueue({ 0x5986u, 2 }, keyOf) == EnqueueResult::kDuplicate);
+            CHECK(queue.TryEnqueue({ 0x9999u, 3 }, keyOf) == EnqueueResult::kEnqueued);
+            // Nested scan inside an active read lock must not drain prematurely.
+            queue.RunScoped(
+                true,
+                [&]() {
+                    CHECK(queue.IsActive());
+                    CHECK(queue.TryEnqueue({ 0xAAAAu, 4 }, keyOf) == EnqueueResult::kEnqueued);
+                },
+                [&](const Item& item) {
+                    drained.push_back(-item.seq);
+                    return true;
+                });
+            CHECK(drained.empty());
+            scanFinished = true;
+        },
+        [&](const Item& item) {
+            CHECK(scanFinished);
+            CHECK(!queue.IsActive());
+            drained.push_back(item.seq);
+            return true;
+        });
+    CHECK(!queue.IsActive());
+    CHECK((drained == std::vector<int>{ 1, 3, 4 }));
+
+    // Draining stops immediately if callback returns false (e.g. world teardown).
+    drained.clear();
+    queue.RunScoped(
+        true,
+        [&]() {
+            CHECK(queue.TryEnqueue({ 1u, 10 }, keyOf) == EnqueueResult::kEnqueued);
+            CHECK(queue.TryEnqueue({ 2u, 20 }, keyOf) == EnqueueResult::kEnqueued);
+            CHECK(queue.TryEnqueue({ 3u, 30 }, keyOf) == EnqueueResult::kEnqueued);
+        },
+        [&](const Item& item) {
+            drained.push_back(item.seq);
+            return item.seq < 20;
+        });
+    CHECK((drained == std::vector<int>{ 10, 20 }));
+
+    // A nested RunScoped invoked during drain gets its own independent batch.
+    drained.clear();
+    queue.RunScoped(
+        true,
+        [&]() { CHECK(queue.TryEnqueue({ 1u, 100 }, keyOf) == EnqueueResult::kEnqueued); },
+        [&](const Item& item) {
+            drained.push_back(item.seq);
+            queue.RunScoped(
+                true,
+                [&]() { CHECK(queue.TryEnqueue({ 2u, 200 }, keyOf) == EnqueueResult::kEnqueued); },
+                [&](const Item& inner) {
+                    drained.push_back(inner.seq);
+                    return true;
+                });
+            return true;
+        });
+    CHECK((drained == std::vector<int>{ 100, 200 }));
+
+    // Exception during scan resets queue state cleanly without draining partial moves.
+    drained.clear();
+    bool       caught = false;
+    const auto failOnTwo = [](int value) {
+        if (value == 2) {
+            throw std::runtime_error("scan failure");
+        }
+    };
+    try {
+        int seen = 0;
+        queue.RunScoped(
+            true,
+            [&]() {
+                CHECK(queue.TryEnqueue({ 1u, 99 }, keyOf) == EnqueueResult::kEnqueued);
+                seen += 2;
+                failOnTwo(seen);
+            },
+            [&](const Item& item) {
+                drained.push_back(item.seq);
+                return true;
+            });
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    CHECK(caught);
+    CHECK(!queue.IsActive());
+    CHECK(drained.empty());
+    CHECK(queue.TryEnqueue({ 1u, 99 }, keyOf) == EnqueueResult::kNotActive);
 }

@@ -16,6 +16,7 @@ int main()
     TestDelayedBoarding();
     TestAutosaveNpcAndVisualSnapPolicies();
     TestLightingBlend();
+    TestDockedAirlockPolicyAndRefDeferral();
 
     TestDoorwayFrameAndSampling();
     TestCrossingAtSeam();

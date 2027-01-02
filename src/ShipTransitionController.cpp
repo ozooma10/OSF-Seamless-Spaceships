@@ -14,6 +14,7 @@
 #include "OpenedDoors.h"
 #include "SettingsMenu.h"
 #include "ShipSubSceneManager.h"
+#include "TransitionCellRefDeferral.h"
 #include "VisualSnap.h"
 #ifdef OSF_SHIP_PROFILE
 #include "Trace.h"
@@ -333,7 +334,8 @@ namespace OSF::Seamless
         if (!AreHooksInstalled() || !ShipSubSceneManager::AreHooksInstalled() || !LightingBlend::AreHooksInstalled() ||
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
             !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
-            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled() || !NavObstacles::AreHooksInstalled()) {
+            !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled() || !NavObstacles::AreHooksInstalled() ||
+            !TransitionCellRefDeferral::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;

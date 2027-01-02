@@ -159,6 +159,16 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t RefMoveToCallerConsole = 99963;              // RVA 0x018BD410
         inline constexpr std::uint64_t RefMoveToCallerTask1 = 100255;               // RVA 0x018CD370
         inline constexpr std::uint64_t RefMoveToCallerTask2 = 100342;               // RVA 0x018CEDA0
+
+        // Native transitionCell airlocks & docked orbit/system preservation
+        inline constexpr std::uint64_t TransitionCell_PrepareExit = 61385;          // RVA 0xA8B000
+        inline constexpr std::uint64_t DoorHandleClose = 61402;                     // RVA 0xA8F410
+        inline constexpr std::uint64_t TransitionCell_ExitVisitor = 61386;          // RVA 0xA8B970
+        inline constexpr std::uint64_t TransitionCell_EntryVisitor = 61439;         // RVA 0xA93D40
+        inline constexpr std::uint64_t MovePlayerToSpaceSystem = 102641;            // RVA 0x1A24550
+        inline constexpr std::uint64_t RefMoveToInternal = 66149;                   // RVA 0xC37E00
+        inline constexpr std::uint64_t SpaceSceneSelector = 897433;                 // RVA 0x5ED6276
+        inline constexpr std::uint64_t GalaxyCellPtr = 888029;                      // RVA 0x5E87008
     }
 
     namespace Offsets
@@ -228,6 +238,20 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kRefMoveToCallConsole = 0x022B;             // ID 99963 + 0x022B -> ID 66148 (RefMoveTo)
         inline constexpr std::ptrdiff_t kRefMoveToCallTask1 = 0x0021;               // ID 100255 + 0x0021 -> ID 66148 (RefMoveTo)
         inline constexpr std::ptrdiff_t kRefMoveToCallTask2 = 0x0026;               // ID 100342 + 0x0026 -> ID 66148 (RefMoveTo)
+
+        // Native transitionCell airlocks & docked orbit/system preservation
+        inline constexpr std::ptrdiff_t kTransitionExitForEachCall = 0x076A;        // ID 61385 + 0x076A -> ID 63054 (Cell_ForEachReference)
+        inline constexpr std::ptrdiff_t kTransitionEntryForEachCall = 0x0547;       // ID 61402 + 0x0547 -> ID 63054 (Cell_ForEachReference)
+        inline constexpr std::ptrdiff_t kTransitionExitMoveRefCall = 0x004E;        // ID 61386 + 0x004E -> ID 61382 (MoveRefAcrossTransition)
+        inline constexpr std::ptrdiff_t kTransitionEntryMoveRefCall = 0x0050;       // ID 61439 + 0x0050 -> ID 61382 (MoveRefAcrossTransition)
+        inline constexpr std::ptrdiff_t kTransitionExitFilterCall = 0x0034;         // ID 61386 + 0x0034 -> ID 61381 (TransitionCell_IsRefTransferable)
+        inline constexpr std::ptrdiff_t kTransitionEntryBoundCall = 0x0033;         // ID 61439 + 0x0033 -> ID 61389 (TransitionCell_IsRefInBound)
+        inline constexpr std::ptrdiff_t kDoorHandleCloseBoundCall = 0x00F0;         // ID 61402 + 0x00F0 -> ID 61389 (TransitionCell_IsRefInBound)
+        inline constexpr std::ptrdiff_t kDoorHandleCloseSwapReqCall = 0x04E6;       // ID 61402 + 0x04E6 -> ID 102937 (SwapTeleportRequest)
+        inline constexpr std::ptrdiff_t kDoorActivateTransitionSwapCall = 0x1746;   // ID 61390 + 0x1746 -> ID 102937 (SwapTeleportRequest)
+        inline constexpr std::ptrdiff_t kMoveIntDockPlacementCall = 0x0D14;         // ID 102642 + 0x0D14 -> ID 57666 (Spaceship_ComputeDockPlacement)
+        inline constexpr std::ptrdiff_t kMoveIntLeaveOrbitCall = 0x1234;            // ID 102642 + 0x1234 -> ID 46099 (TES_LeaveOrbit)
+        inline constexpr std::ptrdiff_t kMoveSpaceChangeSystemCall = 0x035E;        // ID 102641 + 0x035E -> ID 97891 (SpaceSystem_ChangeSystem)
     }
 
     // Verified layout of TESObjectDOOR::Activate parameter block (ID 61390)

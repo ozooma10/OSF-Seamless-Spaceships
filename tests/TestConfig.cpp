@@ -15,6 +15,7 @@ void TestConfigParsing()
         "[Ship]\n"
         "bLandedShipTransitions = false\n"
         "bDockedShipTransitions = 0\n"
+        "bDockedAirlock = 1\n"
         "bHorizontalBayWalkThrough = 0\n"
         "bBayAirlock = 0\n"
         "bLadderHatchClimb = 0\n"
@@ -29,6 +30,7 @@ void TestConfigParsing()
     CHECK(!cfg.enabled);
     CHECK(!cfg.ship.landedEnabled);
     CHECK(!cfg.ship.dockedEnabled);
+    CHECK(cfg.ship.dockedAirlock);
     CHECK(!cfg.ship.horizontalBayWalkThrough);
     CHECK(!cfg.ship.bayAirlock);
     CHECK(!cfg.ship.ladderHatchClimb);
@@ -38,10 +40,11 @@ void TestConfigParsing()
 
     // Anything that is not a yes or no leaves the default
     {
-        std::istringstream bad{ "bEnabled = maybe\nbLadderHatchClimb = 2\nbLadderHatchAutoClimb = maybe\n" };
+        std::istringstream bad{ "bEnabled = maybe\nbDockedAirlock = maybe\nbLadderHatchClimb = 2\nbLadderHatchAutoClimb = maybe\n" };
         RuntimeConfig      badCfg{};
         ParseConfigStream(bad, badCfg);
         CHECK(badCfg.enabled);
+        CHECK(!badCfg.ship.dockedAirlock);
         CHECK(badCfg.ship.ladderHatchClimb);
         CHECK(!badCfg.ship.ladderHatchAutoClimb);
     }
@@ -62,6 +65,8 @@ void TestShippedIniDefaultParity()
     CHECK(fromIni.enabled == defaults.enabled);
     CHECK(fromIni.ship.landedEnabled == defaults.ship.landedEnabled);
     CHECK(fromIni.ship.dockedEnabled == defaults.ship.dockedEnabled);
+    CHECK(fromIni.ship.dockedAirlock == defaults.ship.dockedAirlock);
+    CHECK(!fromIni.ship.dockedAirlock);
     CHECK(fromIni.ship.horizontalBayWalkThrough == defaults.ship.horizontalBayWalkThrough);
     CHECK(fromIni.ship.bayAirlock == defaults.ship.bayAirlock);
     CHECK(fromIni.ship.bayAirlock);
