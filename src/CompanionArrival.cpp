@@ -155,7 +155,7 @@ namespace OSF::Seamless::CompanionArrival
         }
 
         // Without a camera only the time counts.
-        const auto view = Engine::GetPlayerView(*player);
+        const auto view = Engine::GetCameraView(*player);
         if (g_entrance.Advance(elapsedMs, ToVec3(player->GetPosition()), view.camera, view.dir)) {
             BringIn(*player);
         }

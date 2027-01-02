@@ -169,7 +169,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t MovePlayerToSpaceSystem = 102641;            // RVA 0x1A24550
         inline constexpr std::uint64_t RefMoveTo = 66148;                           // RVA 0xC37260
         inline constexpr std::uint64_t RefMoveToInternal = 66149;                   // RVA 0xC37E00
-        inline constexpr std::uint64_t SpaceSceneSelector = 897433;                 // RVA 0x5ED6276
         inline constexpr std::uint64_t GalaxyCellPtr = 888029;                      // RVA 0x5E87008
         inline constexpr std::uint64_t TES_LeaveOrbit = 46099;                      // RVA 0x585580
         inline constexpr std::uint64_t SpaceModulePtr = 938414;                     // RVA 0x61E2288 (+0x58 view, its +0x50 star system)
@@ -262,7 +261,6 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kTransitionEntryForEachCall = 0x0547;       // ID 61402 + 0x0547 -> ID 63054 (Cell_ForEachReference)
         inline constexpr std::ptrdiff_t kTransitionExitMoveRefCall = 0x004E;        // ID 61386 + 0x004E -> ID 61382 (MoveRefAcrossTransition)
         inline constexpr std::ptrdiff_t kTransitionEntryMoveRefCall = 0x0050;       // ID 61439 + 0x0050 -> ID 61382 (MoveRefAcrossTransition)
-        inline constexpr std::ptrdiff_t kTransitionExitFilterCall = 0x0034;         // ID 61386 + 0x0034 -> ID 61381 (TransitionCell_IsRefTransferable)
         inline constexpr std::ptrdiff_t kTransitionEntryBoundCall = 0x0033;         // ID 61439 + 0x0033 -> ID 61389 (TransitionCell_IsRefInBound)
         inline constexpr std::ptrdiff_t kDoorHandleCloseBoundCall = 0x00F0;         // ID 61402 + 0x00F0 -> ID 61389 (TransitionCell_IsRefInBound)
         inline constexpr std::ptrdiff_t kDoorHandleCloseSwapReqCall = 0x04E6;       // ID 61402 + 0x04E6 -> ID 102937 (SwapTeleportRequest)
@@ -682,12 +680,12 @@ namespace OSF::Seamless::Engine
     void                               SetPlayerAutoMove(bool isOn) noexcept;
 
     // Where the player looks from, and where to
-    struct PlayerView
+    struct CameraView
     {
         Vec3 camera{};
         Vec3 dir{};  // stays 0 without a camera
     };
-    [[nodiscard]] PlayerView           GetPlayerView(RE::PlayerCharacter& player) noexcept;
+    [[nodiscard]] CameraView           GetCameraView(RE::PlayerCharacter& player) noexcept;
 
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
     [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
@@ -715,7 +713,7 @@ namespace OSF::Seamless::Engine
     // The star system that the game shows, or 0
     [[nodiscard]] std::uint32_t              GetActiveSystemId() noexcept;
     // Unloads what is around the vessels. Nothing happens when that has gone already.
-    void                                     LeaveOrbit() noexcept;
+    void                                     UnloadOrbit() noexcept;
     // Moves a ref into a cell, which need not be loaded. Only on the thread that runs the task queue, where its 3D goes at once,
     // and never during a visit to a cell's refs. False when it has not arrived.
     [[nodiscard]] bool                       MoveRefInto(RE::TESObjectREFR& ref, const Vec3& pos, float yaw, RE::TESObjectCELL& cell);

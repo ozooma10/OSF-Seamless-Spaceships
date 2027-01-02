@@ -271,7 +271,7 @@ namespace OSF::Seamless::DockedCrossing
             }
         }
         // The game would have done this on the way into the chamber.
-        Engine::LeaveOrbit();
+        Engine::UnloadOrbit();
         REX::DEBUG("[DockedAirlock] The player has left the chamber for somewhere else");
     }
 

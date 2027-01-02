@@ -76,8 +76,6 @@ void TestAirlockPlacement()
             const Vec3 farEnd = frame.ToWorld({ 0.0f, along * kAirlockLengthMeters, 0.0f });
             CHECK(Near(door.Measure(farEnd), { 0.6f, 0.0f, 0.084f }));
             CHECK(Near(frame.ToLocal(farEnd), { 0.0f, along * kAirlockLengthMeters, 0.0f }));
-            CHECK(Tests::Near(frame.ShareThrough(frame.outerDoor), 0.0f));
-            CHECK(Tests::Near(frame.ShareThrough(farEnd), 1.0f));
             CHECK(std::fabs(frame.yaw) <= std::numbers::pi_v<float> + 1e-5f);
 
             CHECK(frame.Holds(door.At(2.6f, 0.0f, 0.1f)));

@@ -63,7 +63,7 @@ namespace OSF::Seamless::Engine
         return view ? view->starSystemId : 0u;
     }
 
-    void LeaveOrbit() noexcept
+    void UnloadOrbit() noexcept
     {
         using leaveOrbit_t = void (*)(RE::TES*, std::uint32_t);
         static REL::Relocation<leaveOrbit_t> leaveOrbit{ REL::ID(IDs::TES_LeaveOrbit) };

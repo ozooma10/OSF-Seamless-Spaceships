@@ -138,8 +138,6 @@ namespace OSF::Seamless
 
         [[nodiscard]] Vec3  ToWorld(const Vec3& local) const noexcept;
         [[nodiscard]] Vec3  ToLocal(const Vec3& world) const noexcept;
-        // 0 at the outer door and 1 at the far end
-        [[nodiscard]] float ShareThrough(const Vec3& world) const noexcept;
         // Inside the room, or so close to its outer door that the leaf would touch them.
         [[nodiscard]] bool  Holds(const Vec3& world, float marginMeters = 0.0f) const noexcept;
     };

@@ -1,10 +1,5 @@
 #pragma once
 
-namespace OSF::Seamless::Engine
-{
-    struct TeleportRequestView;
-}
-
 // The two moves of the docked airlock: from one vessel into the chamber, and out of it into the other. The game makes both by
 // itself and without a loading screen, for doors with a transitionCell. It only does so between ordinary places, though. Around
 // docked vessels it forgets where the vessels are and which star system they are in, and this keeps both.

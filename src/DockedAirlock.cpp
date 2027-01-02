@@ -331,7 +331,7 @@ namespace OSF::Seamless::DockedAirlock
             if (isIn(player)) {
                 return true;
             }
-            const auto view = Engine::GetPlayerView(player);
+            const auto view = Engine::GetCameraView(player);
             const auto isSeen = [&](const Vessel& vessel) {
                 return player.parentCell->GetFormID() == vessel.cellId && IsLookingAtRoom(vessel.room, view.camera, view.dir);
             };

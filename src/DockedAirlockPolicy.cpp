@@ -45,11 +45,6 @@ namespace OSF::Seamless
         return RotateVelocityXY({ world.x - outerDoor.x, world.y - outerDoor.y, world.z - outerDoor.z }, -yaw);
     }
 
-    float AirlockFrame::ShareThrough(const Vec3& world) const noexcept
-    {
-        return (side == AirlockSide::kShip ? 1.0f : -1.0f) * ToLocal(world).y / kAirlockLengthMeters;
-    }
-
     bool AirlockFrame::Holds(const Vec3& world, float marginMeters) const noexcept
     {
         constexpr float kRoomHalfWidthMeters = 1.10f;

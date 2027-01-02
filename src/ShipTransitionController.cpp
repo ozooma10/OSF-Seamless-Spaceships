@@ -728,11 +728,12 @@ namespace OSF::Seamless
             return;
         }
 
+        if (DockedAirlock::IsInUse()) {
+            return;  // until the player is out of the chamber
+        }
+
         // What is open now would not take the player through any more, and there is no floor behind an open bay door. So it
         // shuts first, as it does for a save.
-        if (DockedAirlock::IsInUse()) {
-            return;
-        }
         if (chosen.enabled != current.enabled || chosen.ship.horizontalBayWalkThrough != current.ship.horizontalBayWalkThrough ||
             chosen.ship.bayAirlock != current.ship.bayAirlock || chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
             bool isCrossing = false;

@@ -109,7 +109,7 @@ namespace OSF::Seamless::Engine
         }
     }
 
-    PlayerView GetPlayerView(RE::PlayerCharacter& player) noexcept
+    CameraView GetCameraView(RE::PlayerCharacter& player) noexcept
     {
         const auto        body = player.Get3D(false);
         const auto* const camera = RE::PlayerCamera::GetSingleton();
