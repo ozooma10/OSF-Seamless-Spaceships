@@ -244,8 +244,8 @@ namespace OSF::Seamless
         return facts.isWanted && canAppear ? AirlockStep::kMount : AirlockStep::kNone;
     }
 
-    // The player sees a room appear when they are close to its place and look there. viewDir has the length 1, or 0 without a
-    // camera.
+    // The player sees a room appear when they are close to its place and any of it is in view. viewDir has the length 1, or 0
+    // without a camera.
     [[nodiscard]] bool IsLookingAtRoom(const AirlockFrame& frame, const Vec3& viewPos, const Vec3& viewDir) noexcept;
 
     // What becomes of a press on one of the airlock's doors.

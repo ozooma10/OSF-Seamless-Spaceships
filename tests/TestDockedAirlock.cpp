@@ -238,6 +238,18 @@ void TestAirlockView()
 
         const Vec3 farEye = room.ToWorld({ 0.0f, -20.0f * along, 1.5f });
         CHECK(!IsLookingAtRoom(room, farEye, towards(room.ToWorld({ 0.0f, 2.0f * along, 1.5f }))));
+
+        // Right in front of the outer door, 65 degrees to the side of the middle: the edge of the door is still in view.
+        const Vec3 closeEye = room.ToWorld({ 0.0f, -1.6f * along, 1.5f });
+        const auto lookTo = [&](float degrees) {
+            const float radians = degrees * std::numbers::pi_v<float> / 180.0f;
+            const Vec3  to = room.ToWorld({ std::sin(radians), -1.6f * along + std::cos(radians) * along, 1.5f });
+            return Vec3{ to.x - closeEye.x, to.y - closeEye.y, to.z - closeEye.z };
+        };
+        CHECK(IsLookingAtRoom(room, closeEye, lookTo(0.0f)));
+        CHECK(IsLookingAtRoom(room, closeEye, lookTo(65.0f)));
+        CHECK(IsLookingAtRoom(room, closeEye, lookTo(-65.0f)));
+        CHECK(!IsLookingAtRoom(room, closeEye, lookTo(180.0f)));
     }
 }
 

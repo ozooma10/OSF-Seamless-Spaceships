@@ -11,6 +11,8 @@ namespace OSF::Seamless
         constexpr float kHalfWidthMeters = 0.60f;  // of what has to be free, which is less than the liner is wide
         constexpr float kEndMarginMeters = 0.10f;  // the room's far end is a closed door
         constexpr float kLandingMeters = 0.80f;    // in front of the outer door
+        constexpr float kRoomHalfWidthMeters = 1.10f;
+        constexpr float kRoomHeightMeters = 2.70f;
 
         // Floors and doors. The docking door itself is animated, and so are some floors.
         [[nodiscard]] constexpr bool IsFloorLayer(std::uint8_t layer) noexcept
@@ -47,13 +49,11 @@ namespace OSF::Seamless
 
     bool AirlockFrame::Holds(const Vec3& world, float marginMeters) const noexcept
     {
-        constexpr float kRoomHalfWidthMeters = 1.10f;
         constexpr float kLeafMeters = 0.60f;  // the door folds to this side
-        constexpr float kHeightMeters = 2.70f;
         const Vec3      local = ToLocal(world);
         const float     along = side == AirlockSide::kShip ? local.y : -local.y;
         return std::fabs(local.x) <= kRoomHalfWidthMeters + marginMeters && along >= -kLeafMeters - marginMeters &&
-               along <= kAirlockLengthMeters + marginMeters && local.z >= -0.5f - marginMeters && local.z <= kHeightMeters + marginMeters;
+               along <= kAirlockLengthMeters + marginMeters && local.z >= -0.5f - marginMeters && local.z <= kRoomHeightMeters + marginMeters;
     }
 
     AirlockFrame PlaceAirlock(AirlockSide side, const DockingDoorPlace& door, float deckZ) noexcept
@@ -214,11 +214,25 @@ namespace OSF::Seamless
     {
         constexpr float kFarMeters = 12.0f;
         constexpr float kHalfViewCosine = 0.5f;  // 60 degrees
-        constexpr float kEyeMeters = 1.5f;
-        const Vec3      middle = frame.ToWorld({ 0.0f, (frame.side == AirlockSide::kShip ? 0.5f : -0.5f) * kAirlockLengthMeters, kEyeMeters });
-        const Vec3      to{ middle.x - viewPos.x, middle.y - viewPos.y, middle.z - viewPos.z };
-        const float     distance = std::hypot(to.x, to.y, to.z);
-        return distance < kFarMeters && to.x * viewDir.x + to.y * viewDir.y + to.z * viewDir.z > kHalfViewCosine * distance;
+        const auto      isInView = [&](const Vec3& local) {
+            const Vec3  point = frame.ToWorld(local);
+            const Vec3  to{ point.x - viewPos.x, point.y - viewPos.y, point.z - viewPos.z };
+            const float distance = std::hypot(to.x, to.y, to.z);
+            return distance < kFarMeters && to.x * viewDir.x + to.y * viewDir.y + to.z * viewDir.z > kHalfViewCosine * distance;
+        };
+        // From close by, an end of the room can be in view while its middle is not.
+        const float farEnd = frame.side == AirlockSide::kShip ? kAirlockLengthMeters : -kAirlockLengthMeters;
+        if (isInView({ 0.0f, farEnd / 2.0f, kRoomHeightMeters / 2.0f })) {
+            return true;
+        }
+        for (const float x : { -kRoomHalfWidthMeters, kRoomHalfWidthMeters }) {
+            for (const float y : { 0.0f, farEnd }) {
+                if (isInView({ x, y, 0.0f }) || isInView({ x, y, kRoomHeightMeters })) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     std::optional<BerthSurvey::Result> BerthSurvey::Add(const Result& result) noexcept
