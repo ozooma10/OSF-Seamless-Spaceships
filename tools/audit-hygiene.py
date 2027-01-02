@@ -7,7 +7,8 @@ Checks the source and the release files of OSF Seamless Spaceships:
   4. The settings file and src/Config.cpp know the same keys, with the same defaults. So do the page in OSF Settings and
      src/SettingsMenu.cpp.
   5. Every language in assets/translations has the whole page and every text that src/HatchPrompt.cpp shows.
-  6. Everything a release needs is there, with the models that the source loads.
+  6. Everything a release needs is there, with the models that the source and the optional plugin load.
+  7. The optional plugin is what its builder makes from Starfield.esm.
 It also lists every place that patches code or a table of the game.
 """
 
@@ -25,6 +26,7 @@ from pathlib import Path
 
 
 VLIB_NAME = "versionlib-1-16-244-0.bin"
+PLUGIN_NAME = "OSF Seamless Spaceships.esm"
 
 
 GAME_ROOT = Path(os.environ.get("XSE_SF_GAME_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Starfield"))
@@ -441,21 +443,23 @@ def audit_translations(repo: Path) -> list[str]:
 
 
 def audit_packaging(repo: Path) -> list[str]:
-    needed = ("assets/OSF Seamless Spaceships.ini", "assets/settings/seamlessspaceships.json", "README.md", "LICENSE", "EXCEPTIONS")
+    needed = ("assets/OSF Seamless Spaceships.ini", f"assets/{PLUGIN_NAME}", "assets/settings/seamlessspaceships.json", "README.md", "LICENSE", "EXCEPTIONS")
     missing = [rel for rel in needed if not (repo / rel).is_file()]
     print(f"[Package] Release files: {len(needed) - len(missing)}/{len(needed)}")
     return [f"Required release file missing: {rel}" for rel in missing]
 
 
 def audit_models(repo: Path) -> list[str]:
-    """Every model the source loads is there with its geometry, and nothing is there that no model uses."""
+    """Every model the source or the plugin loads is there with its geometry, and nothing is there that neither uses."""
     sources = "".join(path.read_text(encoding="utf-8") for path in sorted((repo / "src").glob("*.[ch]*")))
     wanted = set(re.findall(r'"(meshes/osfseamlessspaceships/[^"]+\.nif)"', sources))
+    plugin = (repo / "assets" / PLUGIN_NAME).read_bytes()
+    wanted |= {f"meshes/{name.decode().lower()}".replace("\\", "/") for name in re.findall(rb"OSFSeamlessSpaceships\\[\w]+\.nif", plugin)}
     models = {path.relative_to(repo / "assets").as_posix().lower(): path for path in (repo / "assets" / "Meshes").rglob("*.nif")}
     geometry = {f"{path.parent.name}/{path.stem}" for path in (repo / "assets" / "Geometries").rglob("*.mesh")}
 
     errors = [f"Model is not in assets: {name}" for name in sorted(wanted - models.keys())]
-    errors += [f"No source loads this model: {name}" for name in sorted(models.keys() - wanted)]
+    errors += [f"Nothing loads this model: {name}" for name in sorted(models.keys() - wanted)]
     used: set[str] = set()
     for name, path in sorted(models.items()):
         refs = {b"/".join(ref).decode() for ref in re.findall(rb"([0-9a-f]{20})\\([0-9a-f]{20})", path.read_bytes())}
@@ -463,7 +467,22 @@ def audit_models(repo: Path) -> list[str]:
         if not refs & geometry:  # it can use some of the game's own as well
             errors.append(f"Model has no geometry in assets: {name}")
     errors += [f"No model uses this geometry: {name}" for name in sorted(geometry - used)]
-    print(f"[Models]  Loaded by the source: {len(wanted)} | in assets: {len(models)} with {len(geometry)} geometry files")
+    print(f"[Models]  Loaded by the source or the plugin: {len(wanted)} | in assets: {len(models)} with {len(geometry)} geometry files")
+    return errors
+
+
+def audit_plugin(repo: Path, esm_path: Path) -> list[str]:
+    """The optional plugin is what its builder makes, and the game's own forms it uses are what the builder takes them for."""
+    sys.path.insert(0, str(repo / "tools" / "authoring"))
+    import build_airlock_plugin as builder
+
+    data = (repo / "assets" / PLUGIN_NAME).read_bytes()
+    errors = [] if data == builder.build(esm_path) else [f"{PLUGIN_NAME} is not what tools/authoring/build_airlock_plugin.py makes"]
+    bases = {struct.unpack("<I", values[b"NAME"])[0] for kind, _, _, values in builder.walk(data) if kind == b"REFR"}
+    stock = {base for base in bases if base < builder.OWN}
+    missing = stock - read_editor_ids(esm_path, stock).keys()
+    errors += [f"{PLUGIN_NAME} places 0x{base:08X}, which {esm_path.name} does not have" for base in sorted(missing)]
+    print(f"[Plugin]  {PLUGIN_NAME}: {len(data)} bytes, {len(stock)} of the game's own forms placed")
     return errors
 
 
@@ -497,6 +516,7 @@ def main() -> int:
     all_errors.extend(audit_translations(repo))
     all_errors.extend(audit_packaging(repo))
     all_errors.extend(audit_models(repo))
+    all_errors.extend(audit_plugin(repo, args.esm))
 
     if all_errors:
         print("\nAUDIT FAILED:")
