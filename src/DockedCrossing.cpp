@@ -7,6 +7,7 @@
 #include <cmath>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace OSF::Seamless::DockedCrossing
 {
@@ -71,15 +72,21 @@ namespace OSF::Seamless::DockedCrossing
             };
         }
 
-        // As after any other move without a loading screen.
+        // Every request that OnAsked has seen ends here, unless one of the mod's ship moves takes over, which lowers the flags itself.
+        // If the first one stayed up, no later move and no save would load behind a loading screen.
         void ResetLoadingFlags()
         {
-            if (Engine::ReadGlobalLoadingScreenActive() != 0u) {
-                return;
-            }
             Engine::WriteGlobalSkipLoadingScreen(0u);
-            Engine::WriteGlobalLoadingMenuSpinnerOnly(0u);
-            Engine::WriteGlobalAllowDeferredHavokAdd(1u);
+            Engine::ResetLoadingFlags();
+        }
+
+        // The caller holds the mutex. Once the player is in the chamber, the passage ends as they leave it, whatever moves them.
+        [[nodiscard]] bool DropRequest()
+        {
+            if (g_passage && g_passage->isEntering) {
+                g_passage.reset();
+            }
+            return std::exchange(g_request, std::nullopt).has_value();
         }
 
         void OnAsked(Engine::TeleportRequestView& request)
@@ -248,10 +255,7 @@ namespace OSF::Seamless::DockedCrossing
             if (!g_request || !IsMoveRequestStale(nowMs - g_request->askedMs)) {
                 return;
             }
-            g_request.reset();
-            if (g_passage && g_passage->isEntering) {
-                g_passage.reset();
-            }
+            (void)DropRequest();
         }
         ResetLoadingFlags();
         REX::WARN("[DockedAirlock] The game has not moved the player");
@@ -277,24 +281,32 @@ namespace OSF::Seamless::DockedCrossing
 
     void Forget()
     {
-        std::scoped_lock lock{ g_mutex };
-        g_request.reset();
-        g_passage.reset();
+        bool wasAsked = false;
+        {
+            std::scoped_lock lock{ g_mutex };
+            wasAsked = DropRequest();
+            g_passage.reset();
+        }
+        if (wasAsked) {
+            ResetLoadingFlags();
+        }
     }
 
-    Move::Move(RE::PlayerCharacter* player)
+    Move::Move(RE::PlayerCharacter* player, bool isShipMove)
     {
         const auto* const pending = player ? Engine::GetPendingTeleport(*player) : nullptr;
         if (!pending) {
             return;
         }
+        bool isReplaced = false;
         {
             const auto       targetCellId = pending->interiorCell ? pending->interiorCell->GetFormID() : 0u;
             std::scoped_lock lock{ g_mutex };
             m_isOurs = g_request && g_request->targetCellId == targetCellId;
-            if (!m_isOurs) {
-                g_request.reset();  // the game has been asked for something else since
-            }
+            isReplaced = !m_isOurs && DropRequest();
+        }
+        if (isReplaced && !isShipMove) {
+            ResetLoadingFlags();
         }
         if (m_isOurs && DockedAirlock::IsChamber(pending->interiorCell)) {
             const auto passage = StartPassage(*player);

@@ -2439,7 +2439,7 @@ namespace OSF::Seamless
         const bool isLandedExit = IsLandedExitDirection(direction);
         const bool hadAutosaveBefore = Engine::IsSaveLoadManagerAutosavePending();
 
-        DockedCrossing::Move airlockMove{ player };
+        DockedCrossing::Move airlockMove{ player, isSeamlessShip };
 
         // Clean up any stale open walk-through / arrival door before entering the new cell
         std::uint32_t staleFarDoorOfA = 0u;
@@ -2592,18 +2592,7 @@ namespace OSF::Seamless
             Engine::WriteGlobalSkipLoadingScreen(0u);
         }
         if (isSeamlessShip) {
-            if (Engine::ReadGlobalLoadingScreenActive() == 0u) {
-                if (Engine::ReadGlobalSkipLoadingScreen() != 0u) {
-                    Engine::WriteGlobalSkipLoadingScreen(0u);
-                }
-                if (Engine::ReadGlobalLoadingMenuSpinnerOnly() != 0u) {
-                    Engine::WriteGlobalLoadingMenuSpinnerOnly(0u);
-                }
-                if (Engine::ReadGlobalAllowDeferredHavokAdd() == 0u) {
-                    Engine::WriteGlobalAllowDeferredHavokAdd(1u);
-                }
-            }
-
+            Engine::ResetLoadingFlags();
             if (!m_endLoadingScreenRan && (m_forceLoadBypassed || !isLandedExit)) {
 #ifdef OSF_SHIP_PROFILE
                 const Bench::Scope finalizeTime{ Bench::Kind::kFinalize };

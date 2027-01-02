@@ -25,7 +25,8 @@ namespace OSF::Seamless::DockedCrossing
     class Move
     {
     public:
-        explicit Move(RE::PlayerCharacter* player);
+        // isShipMove for one of the mod's own, which looks after the loading flags by itself
+        Move(RE::PlayerCharacter* player, bool isShipMove);
 
         [[nodiscard]] explicit operator bool() const noexcept { return m_isOurs; }
         // The game can refuse, as while a message box is open. It asks again every frame then.

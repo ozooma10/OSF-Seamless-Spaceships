@@ -318,6 +318,16 @@ namespace OSF::Seamless::Engine
         }
     }
 
+    void ResetLoadingFlags() noexcept
+    {
+        if (ReadGlobalLoadingScreenActive() != 0u) {
+            return;
+        }
+        WriteGlobalSkipLoadingScreen(0u);
+        WriteGlobalLoadingMenuSpinnerOnly(0u);
+        WriteGlobalAllowDeferredHavokAdd(1u);
+    }
+
     bool ClearPlayerPendingTravelAutosaveBit(RE::PlayerCharacter* player) noexcept
     {
         if (!player) {

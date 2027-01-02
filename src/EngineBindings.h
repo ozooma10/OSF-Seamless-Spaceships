@@ -526,6 +526,8 @@ namespace OSF::Seamless::Engine
     void                       WriteGlobalLoadingMenuSpinnerOnly(std::uint8_t value) noexcept;
     [[nodiscard]] std::uint8_t ReadGlobalAllowDeferredHavokAdd() noexcept;
     void                       WriteGlobalAllowDeferredHavokAdd(std::uint8_t value) noexcept;
+    // After a move without a loading screen. Nothing happens while there is one.
+    void                       ResetLoadingFlags() noexcept;
     [[nodiscard]] bool         ClearPlayerPendingTravelAutosaveBit(RE::PlayerCharacter* player) noexcept;
     [[nodiscard]] bool         IsSaveLoadManagerAutosavePending() noexcept;
     [[nodiscard]] bool         ClearSaveLoadManagerPendingAutosave() noexcept;
