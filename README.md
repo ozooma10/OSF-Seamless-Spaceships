@@ -46,6 +46,19 @@ Companions who are on the ramp or below it while it moves come into the bay, and
 
 The bay works as it does without the setting in a fight, on worlds with safe air and when anybody else stands on the ramp. If they step on it while it comes up, it goes back down and the door opens without the airlock. Before it comes down it waits up to three seconds for them to walk out from below it. If the ramp doesn't move, the door opens anyway. Saving, loading and fast travel put the ramp down at once.
 
+## An airlock between a docked ship and a starstation
+
+**Not tested in the game yet.** `bDockedAirlock` (off by default, only in the INI) puts a short airlock behind the docking doors of your ship and the starstation it is docked to. It needs `bDockedShipTransitions=1` and the optional plugin `OSF Seamless Spaceships.esm`. Everything else in the mod works without that plugin. Starfield turns achievements off while such a plugin is active.
+
+- Open the airlock's door, walk in and use the door again. It shuts behind you, and the door ahead leads to the other side. You can't turn back in between, unless the ship has undocked.
+- There has to be room for it: about 5 m of level floor behind both docking doors, with no ladder, hatch or side door there. Docking hatches in the ceiling or the floor don't have one yet. Where there is no room, the docking door works as it does without the setting, and the log says why. The Den is such a place, because of the cables on its floor. The Key has none either, because the mod never loads it ahead.
+- It appears while you look elsewhere or are farther away, once both sides have loaded.
+- If the other side doesn't load, as in a fight, the airlock goes away after a moment and you use the docking door behind it.
+- You can't save between the two doors. Everywhere else the airlock goes away for the moment in which the game saves. So a save never has it, and also loads without the mod or the plugin.
+- After you load a save inside a station, it comes back once you have been aboard your ship.
+
+`tools/authoring/build_airlock_plugin.py` makes the plugin and `build_airlock_liner.py` the model in it. `tools/audit-hygiene.py` checks that both still match the source. The [production plan](tools/airlock-proof/PRODUCTION_PLAN.md) says what is still to come.
+
 ## Languages
 
 With OSF Settings installed, the mod follows the game's language (`sLanguage`). It has English, German, Spanish, French, Italian, Japanese, Polish, Brazilian Portuguese and Simplified Chinese. The prompts at doors and hatches need OSF Settings 1.5.0. With an older one, or none, they are in English.
@@ -75,7 +88,9 @@ xmake test -v
 python tools/audit-hygiene.py
 ```
 
-If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the plugin and its models there.
+If `XSE_SF_MODS_PATH` points to your mods folder, the build copies the DLL, its models and the optional plugin there. The game only loads that plugin once you activate it.
+
+`tools/package-release.ps1` makes two archives: the mod, and the optional plugin on its own.
 
 ## Comparing ship performance
 

@@ -1,6 +1,6 @@
 # Docked `transitionCell` Airlock — Production Architecture & Integration Readiness Plan
 
-> **Scope & Gate:** Everything proven to date lives exclusively in the private test fixture (`tools/airlock-proof/`, `build/airlock-proof/`, and private `xmake.lua` targets). **No production code in `src/` has been modified.** This plan specifies the architecture, hook boundaries, invariants, and phased rollout gate for integrating native `transitionCell` docked ship↔station airlocks into `OSF Seamless Spaceships` upon user sign-off.
+> **Status on 2027-01-02:** Phase 1 and Phase 2 are in `src/`, behind `bDockedAirlock=0`. Phase 2 has passed the offline checks only. **None of the new code has run in the game.** [Phase 2 as built](#9-phase-2-as-built) says what was built, where it differs from the sections below, and what to test live first. Phases 3 and 4 are open. The live evidence in section 1 comes from the private fixture (`tools/airlock-proof/`, `build/airlock-proof/` and the private `xmake.lua` targets), which stays as it is.
 
 ---
 
@@ -28,7 +28,7 @@ The private fixture proved the mechanics with a static ESM (`OSFDockedRoom.esm`)
    - **Distinct Door Bases (`ID 61383` invariant):** `SetupTransitionLinks` (`ID 61383+0xEF / +0x107`) strictly requires the two endpoint doors to have **distinct `TESObjectDOOR` base FormIDs** matching the two unlinked inner doors inside the chamber. Author two distinct non-`_Load` `DOOR` bases (e.g. `OSFDockDoorShip` and `OSFDockDoorStation`, both bound to `SimpleOpenClose01.agx`), plus a third base (`OSFDockHatchVert`) for vertical L-chamber shafts.
 2. **True-Deck Datum Placement & Stock Station Irregularities (M1 lesson):**
    - Never inject custom Havok ramp meshes. Mount `Kit A` directly at the ship's true physical deck height (measured via downward Havok raycast from the docking door approach, avoiding `Set-DockApproach`'s `+5.273 mm` `hknpCharacterProxy` hover; `OSF RE` `gameplay.actor_transforms`).
-   - Mount `Kit B` flush with the station's physical deck height at the setback threshold. For stations with stock deck furniture/obstacles near the docker (e.g. The Den's `+10 mm` plate and `+58.9 mm` cable cover `00187490`), either choose setback distance clearing the obstacle or compute a minimal vertical seam margin within `< 10 mm` tolerance.
+   - Mount `Kit B` flush with the station's physical deck height at the setback threshold. The Den has three cable covers (`0018748E`, `00187490`, `00187491`) that stand up to 48.9 mm above its deck within the length of the room. The room check refuses that, so it keeps the stock door.
    - **Setback vs. Replacement:** Evaluate replacing or visually shrouding the stock docking door (`00169FAB` / `0005E82F`) in place once the ship docks, rather than requiring 4.6 m of empty corridor behind every ship docker (compact Class-A ships may have `< 4.6 m` behind the docker). Keep the stock `XTEL` docking door intact (hidden/collision-suppressed while our airlock is mounted, never deleted or unlinked) so `IsSpaceshipDocked`, quest triggers, and `InstantUndock` remain 100% stock-compatible.
 
 ---
@@ -107,12 +107,12 @@ Following `sfse-save-load-persistence` and live M5 verification (`20270101-19490
        1. Restore all muted host lights, isolated reflection/diffuse probes, `bAlwaysInstantEyeAdapt`, probe INI overrides, and `ReflectionProbeSettingsDB` hysteresis.
        2. Unmount temporary runtime airlock refs back to their holding cells (or move them out of serialized ship/station cells) so **zero** transient airlock refs or modified lights/probes ever bake into the `.sfs` save file, AND detach any pre-mounted partner ship subscene via `ShipSubSceneManager::OnPreSave` (preventing pre-mounted subscene leaks across reload).
        3. Restore/re-mount lazily on the next post-save gameplay frame if the player is still docked in the same world.
-     - **`SaveLoadEvent::kBegin` (dispatched load):** Disarm all active handoff windows (`g_preserveExitImgsUntilMs`, `g_preserveProbesUntilMs`, `g_boarding`, `g_dockSystem`), restore continuity state, unmount/detach cleanly before world teardown. Guard `SaveLoadEvent::kFailed` (refused quickload) so surviving state reconciles cleanly without leaving lighting/probes stuck.
+     - **`SaveLoadEvent::kBegin` (requested load, which the game can still refuse):** Disarm all active handoff windows (`g_preserveExitImgsUntilMs`, `g_preserveProbesUntilMs`, `g_boarding`, `g_dockSystem`), restore continuity state and unmount, **but never while the player is in the chamber**: after a refused load the kits are their only way out. Guard `SaveLoadEvent::kFailed` (refused quickload) so surviving state reconciles cleanly without leaving lighting/probes stuck.
      - **`GameResetEvent` (Unity / New Game / Quit to Menu — may run off-thread):** Advance world generation counter atomically, clear all cached FormIDs/handles/VRAM slots without dereferencing retired engine pointers, restore globals/INIs safely.
      - **`TESLoadGameEvent` (completed load backstop):** Reconcile state and allow fresh berth discovery once the player's loaded cell attaches.
 2. **In-Chamber Save Policy:**
-   - Live run `195328-504` showed Starfield natively refused `Game.RequestSave` inside the unowned `transitionCell` chamber (`04000802`).
-   - As defense-in-depth (in case a mod or console command bypasses the native veto or an exit-save triggers mid-chamber), if `SaveInternal` ever executes while the player is inside `OSFDockedAirlockChamber`, either block serialization cleanly or relocate the player to the valid docked endpoint threshold before `Original(mgr, ...)` runs so no save is ever orphaned in an unowned chamber without `GalaxyCell` ownership.
+   - Live run `195328-504` tried one `Game.RequestSave` in the chamber (`04000802`), 1.8 s after entry, and got no file. **That is not a native veto.** The game's permission check (`98657`) has nothing about unowned or transition cells, and what refused that one save is unknown.
+   - So the mod refuses it: at `98622+0x83`, where the game asks before the save, and at the places that ask ahead (commit of autosaves and quicksaves, pause menu, quit, console). `SaveInternal` (`98622+0xCD`) is too late for a refusal, because the game has deleted the file to be replaced by then.
 3. **Reloaded Station Exterior 3D (`home3D=false`):**
    - Live run `195328-504` confirmed reloading a save inside The Eye leaves `home3D=false` (vanilla lazy exterior streaming for the unoccupied vessel) while preserving `docked=true`, `inSpace=true`, `attached=true`, both `XTEL` links, and vessel parent cells; crossing back into Silent Runner restores `home3D=true` and `station3D=true` automatically. Production berth readiness checks must therefore require `IsSpaceshipDocked` + valid reciprocal `XTEL` links + `OrbitAttached` rather than prematurely rejecting a docked pair when the *unoccupied* vessel's exterior 3D has not streamed in yet.
 
@@ -128,3 +128,36 @@ When approved to begin production integration into `src/`:
 | **Phase 2 — Core Docked Airlock Mount + Orbit/System Preservation** | Ship `OSF Seamless Spaceships.esm` with self-contained airlock shells and distinct non-`_Load` doors; implement `DockedAirlockManager` (dynamic berth discovery, true-deck placement, `102642+D14`, `102642+1234`, `102641+35E`, `SaveInternal` / `SaveLoadEvent` / `GameResetEvent` / `TESLoadGameEvent` hygiene). | Unfilmed live round-trip + save/load + intentional undock across Silent Runner & Stronghold at The Eye, Trident, and The Den; `Test-BaySaves.ps1` regression clean. |
 | **Phase 3 — `DockedAirlockContinuity` + `±90°` Camera Fix** | Port `RoomContinuity` into `src/DockedAirlockContinuity.cpp`, suppress `VisualSnap`/`LightingBlend` during docked-airlock legs, add `±90°` `NiCamera::previousWorld` + 1P turn-in-place reset. | Filmed visual + renderer parity gate (`MAE < 10`, `r > 0.90`, `0` blanks, `< 100 ms` gaps, `floorCheck < 10 mm`) across The Eye, Trident, The Clinic (`yaw = π`), and active companion. |
 | **Phase 4 — Vertical Docked Hatches & Release Enablement** | Connect vertical ceiling/floor docking hatches (`00009CF4` / `00205AA6`) with `LadderHatch` / `LadderClimb` / `HatchChanges` + elevated L-chamber; expose `bDockedAirlock` in OSF Settings menu. | Live Marathon vertical-hatch round trip + multi-round endurance + landed bay/ladder regression suite + full hygiene & packaging audit. |
+
+---
+
+## 9. Phase 2 as built
+
+**Parts.** `tools/authoring/build_airlock_plugin.py` writes the optional light plugin `OSF Seamless Spaceships.esm`: two holding cells with one kit each (nine refs), and the chamber. `build_airlock_liner.py` makes the lining that all three share. `src/DockedAirlockPolicy` has the layout, the room check and the decisions without any engine types. `src/AirlockRooms` moves the kits, `src/DockedCrossing` has the hooks around the move, and `src/DockedAirlock` runs it all. `tools/audit-hygiene.py` compares the plugin with the source.
+
+**Different from the plan above:**
+
+| Plan | Built | Why |
+| --- | --- | --- |
+| Both kits bring their own floor and ceiling | They stand on the deck of the vessel, and only the chamber has slabs | The first opening of an inner door makes the game add solid, invisible copies of the whole chamber behind it. The fixture's height results included those floors. The mod tells the game that the copies are there already, so the vessel's own deck is the only floor. |
+| Hide or replace the stock door for short ships | The stock door stays as it is behind the far end | The kit ends 0.6 m from it. Ladders, side doors and furniture rule ships out, not the length of the hab. |
+| Keep the departing vessel's own pose at `102642+D14` | The game places the ship next to the station, and only the station keeps its own pose | The ship's pose is out of date while the player is aboard, by up to 8 m in the fixture's logs and 352 m on a second boarding at The Den. |
+| System from `GetCurrentBodyFormID` | `[[938414]+0x58]+0x50` | It is the value that the game compares with, and it stays valid in the chamber. |
+| Unmount in `SaveInternal` | Unmount at `98622+0x83` by running the task queue on the spot | The file to be replaced still exists there, and the ship's list of refs is brought up to date before the save is written. |
+| No unmount for the ship builder | Kits go home when `SpaceshipEditorMenu` opens | Confirming a changed ship deletes every ref in the old interior, including those of other plugins. |
+| Any starstation with room | Not The Key either | Its hall never loads ahead, because of the scene on the first visit. So the airlock would only ever lead out of it. |
+| A door waits for the vessel behind it | At the docking doors 1.5 s if that vessel does not load at all, 4 s after it was last seen loading, and never longer than 15 s. Then the kits go home for a minute. | In a fight, in a conversation and when memory is short nothing loads ahead. The stock door is behind the kit. |
+
+**Not there yet.** Lighting and the camera turn at ports that lie across (Phase 3). Hatches in the ceiling or floor (Phase 4). Ship-to-ship docking. Turning back in the chamber, because the vessel behind has been unloaded.
+
+**Known gap.** Loading a save from the chamber can delete the ship's kit together with the old interior of a player-built ship, if that save does not have this ship. There is then no airlock until the player has been back to the main menu, where the game loads all plugins again. Nothing else is lost, and no save is affected.
+
+**Live checks, in this order.** Each one needs the user's go-ahead. Use the isolated queue, private saves and the real plugin and DLL.
+
+1. Silent Runner at The Eye, rooms only: mount and stow 20 times. Compare 3D, collision and the place of every part with the plan, and check that the save afterwards has no change entry for them.
+2. One round trip. Compare the ship's exterior pose with a stock boarding, and check the dock, both stock links, the star system and the deck height without the copied floors.
+3. Every kind of save in the vessel, in a room and in the chamber, also with the console's `save`, then a load with everything, without the DLL and without the plugin. Compare the live value of `883601` with the thread that saves.
+4. Undock, a failed quickload and a console `MoveTo` in the chamber, and a vessel that does not load ahead, as in a fight.
+5. The ship builder at the station's technician, with a changed and an unchanged ship. Then load a save from before the change while the kits are out, and dock again.
+6. A companion and crew in the room, the cockpit's own Board prompt, Stronghold, Trident and The Clinic. The Den has to keep its stock door.
+7. `Test-BaySaves.ps1` and the landed bay and ladder routes, with the setting off.
