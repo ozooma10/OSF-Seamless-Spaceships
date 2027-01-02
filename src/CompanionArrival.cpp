@@ -154,20 +154,9 @@ namespace OSF::Seamless::CompanionArrival
             return;
         }
 
-        Vec3 camera{};
-        Vec3 viewDir{};  // stays zero without a camera, so that only the time counts
-        const auto  position = ToVec3(player->GetPosition());
-        const auto  body = player->Get3D(false);
-        const auto* playerCamera = RE::PlayerCamera::GetSingleton();
-        if (body && playerCamera && playerCamera->cameraRoot) {
-            // Measured from the player's body, so that it does not matter where the scene has its origin.
-            const auto& view = playerCamera->cameraRoot->world;
-            camera = { position.x + view.translate.x - body->world.translate.x,
-                position.y + view.translate.y - body->world.translate.y,
-                position.z + view.translate.z - body->world.translate.z };
-            viewDir = { view.rotate[1][0], view.rotate[1][1], view.rotate[1][2] };
-        }
-        if (g_entrance.Advance(elapsedMs, position, camera, viewDir)) {
+        // Without a camera only the time counts.
+        const auto view = Engine::GetPlayerView(*player);
+        if (g_entrance.Advance(elapsedMs, ToVec3(player->GetPosition()), view.camera, view.dir)) {
             BringIn(*player);
         }
     }

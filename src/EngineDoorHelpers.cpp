@@ -25,45 +25,6 @@ namespace OSF::Seamless::Engine
             return form && form->Is(expectedType);
         }
 
-        [[nodiscard]] std::uint32_t ResolvePluginFormId(
-            std::string_view pluginName, std::uint32_t localFormId, RE::FormType expectedType) noexcept
-        {
-            if (pluginName.empty()) {
-                return MatchesResolvedForm(localFormId, expectedType) ? localFormId : 0u;
-            }
-            auto* const data = RE::TESDataHandler::GetSingleton();
-            if (!data) {
-                return 0u;
-            }
-
-            const auto& compiled = data->compiledFileCollection;
-            for (std::uint32_t i = 0u; i < compiled.files.size() && i < 0xFDu; ++i) {
-                const auto* const file = compiled.files[i];
-                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
-                    continue;
-                }
-                const std::uint32_t id = (i << 24) | (localFormId & 0x00FFFFFFu);
-                return MatchesResolvedForm(id, expectedType) ? id : 0u;
-            }
-            for (std::uint32_t i = 0u; i < compiled.mediumFiles.size() && i <= 0xFFu; ++i) {
-                const auto* const file = compiled.mediumFiles[i];
-                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
-                    continue;
-                }
-                const std::uint32_t id = 0xFD000000u | (i << 16) | (localFormId & 0xFFFFu);
-                return MatchesResolvedForm(id, expectedType) ? id : 0u;
-            }
-            for (std::uint32_t i = 0u; i < compiled.smallFiles.size() && i <= 0xFFFu; ++i) {
-                const auto* const file = compiled.smallFiles[i];
-                if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
-                    continue;
-                }
-                const std::uint32_t id = 0xFE000000u | (i << 12) | (localFormId & 0xFFFu);
-                return MatchesResolvedForm(id, expectedType) ? id : 0u;
-            }
-            return 0u;
-        }
-
         [[nodiscard]] BayHullCatalog SnapshotBayHulls()
         {
             std::scoped_lock lock{ g_bayHullsMutex };
@@ -91,6 +52,45 @@ namespace OSF::Seamless::Engine
             const auto* const extra = door.extraDataList ? door.extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
             return extra ? extra->teleportData : nullptr;
         }
+    }
+
+    std::uint32_t ResolvePluginFormId(
+        std::string_view pluginName, std::uint32_t localFormId, RE::FormType expectedType) noexcept
+    {
+        if (pluginName.empty()) {
+            return MatchesResolvedForm(localFormId, expectedType) ? localFormId : 0u;
+        }
+        auto* const data = RE::TESDataHandler::GetSingleton();
+        if (!data) {
+            return 0u;
+        }
+
+        const auto& compiled = data->compiledFileCollection;
+        for (std::uint32_t i = 0u; i < compiled.files.size() && i < 0xFDu; ++i) {
+            const auto* const file = compiled.files[i];
+            if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
+                continue;
+            }
+            const std::uint32_t id = (i << 24) | (localFormId & 0x00FFFFFFu);
+            return MatchesResolvedForm(id, expectedType) ? id : 0u;
+        }
+        for (std::uint32_t i = 0u; i < compiled.mediumFiles.size() && i <= 0xFFu; ++i) {
+            const auto* const file = compiled.mediumFiles[i];
+            if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
+                continue;
+            }
+            const std::uint32_t id = 0xFD000000u | (i << 16) | (localFormId & 0xFFFFu);
+            return MatchesResolvedForm(id, expectedType) ? id : 0u;
+        }
+        for (std::uint32_t i = 0u; i < compiled.smallFiles.size() && i <= 0xFFFu; ++i) {
+            const auto* const file = compiled.smallFiles[i];
+            if (!file || !REX::STR::IEQUALS(file->fileName, pluginName)) {
+                continue;
+            }
+            const std::uint32_t id = 0xFE000000u | (i << 12) | (localFormId & 0xFFFu);
+            return MatchesResolvedForm(id, expectedType) ? id : 0u;
+        }
+        return 0u;
     }
 
     // During an open hold only the destination has to resolve. GoThroughDoor checks the

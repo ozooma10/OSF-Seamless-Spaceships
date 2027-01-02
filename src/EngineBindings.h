@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BayAirlockPolicy.h"
+#include "DockedAirlockPolicy.h"
 #include "DoorwayMath.h"
 #include "HatchLid.h"
 #include "HatchMath.h"
@@ -166,9 +167,26 @@ namespace OSF::Seamless::Engine
         inline constexpr std::uint64_t TransitionCell_ExitVisitor = 61386;          // RVA 0xA8B970
         inline constexpr std::uint64_t TransitionCell_EntryVisitor = 61439;         // RVA 0xA93D40
         inline constexpr std::uint64_t MovePlayerToSpaceSystem = 102641;            // RVA 0x1A24550
+        inline constexpr std::uint64_t RefMoveTo = 66148;                           // RVA 0xC37260
         inline constexpr std::uint64_t RefMoveToInternal = 66149;                   // RVA 0xC37E00
         inline constexpr std::uint64_t SpaceSceneSelector = 897433;                 // RVA 0x5ED6276
         inline constexpr std::uint64_t GalaxyCellPtr = 888029;                      // RVA 0x5E87008
+        inline constexpr std::uint64_t TES_LeaveOrbit = 46099;                      // RVA 0x585580
+        inline constexpr std::uint64_t SpaceModulePtr = 938414;                     // RVA 0x61E2288 (+0x58 view, its +0x50 star system)
+        inline constexpr std::uint64_t HavokPickInit = 43094;                       // RVA 0x494960
+        inline constexpr std::uint64_t HavokWorldCastRay = 125018;                  // RVA 0x2355D70
+        inline constexpr std::uint64_t HavokReferencedObjectRelease = 156224;       // RVA 0x2E8F7A0
+
+        // Where the game asks whether it may save, apart from the save itself
+        inline constexpr std::uint64_t SaveMgr_CommitQuickSave = 98643;             // RVA 0x1841E80
+        inline constexpr std::uint64_t SaveMgr_CommitAutoSave = 98645;              // RVA 0x1842340
+        inline constexpr std::uint64_t PauseMenu_BuildList = 93641;                 // RVA 0x1669CB0
+        inline constexpr std::uint64_t PauseMenu_QuitToMenu = 93646;                // RVA 0x166A790
+        inline constexpr std::uint64_t PauseMenu_QuitToDesktop = 93647;             // RVA 0x166B160
+        inline constexpr std::uint64_t Console_SaveAndQuit = 98706;                 // RVA 0x1852390
+
+        inline constexpr std::uint64_t TaskQueue_DrainUntilEmpty = 99962;           // RVA 0x18BD310
+        inline constexpr std::uint64_t MainThreadId = 883601;                       // RVA 0x5E71700 (set as the main loop starts)
     }
 
     namespace Offsets
@@ -252,6 +270,15 @@ namespace OSF::Seamless::Engine
         inline constexpr std::ptrdiff_t kMoveIntDockPlacementCall = 0x0D14;         // ID 102642 + 0x0D14 -> ID 57666 (Spaceship_ComputeDockPlacement)
         inline constexpr std::ptrdiff_t kMoveIntLeaveOrbitCall = 0x1234;            // ID 102642 + 0x1234 -> ID 46099 (TES_LeaveOrbit)
         inline constexpr std::ptrdiff_t kMoveSpaceChangeSystemCall = 0x035E;        // ID 102641 + 0x035E -> ID 97891 (SpaceSystem_ChangeSystem)
+        inline constexpr std::ptrdiff_t kMoveIntSetWorldSpaceCall = 0x1422;         // ID 102642 + 0x1422 -> ID 46058 (TES_SetWorldSpace)
+        inline constexpr std::ptrdiff_t kSaveGameMayCall = 0x0083;                  // ID 98622 + 0x0083 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kCommitQuickSaveMayCall = 0x0017;           // ID 98643 + 0x0017 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kCommitAutoSaveMayCall = 0x0029;            // ID 98645 + 0x0029 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kPauseMenuListMayCall = 0x00CD;             // ID 93641 + 0x00CD -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kQuitToMenuMayCall1 = 0x0048;               // ID 93646 + 0x0048 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kQuitToMenuMayCall2 = 0x0944;               // ID 93646 + 0x0944 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kQuitToDesktopMayCall = 0x0054;             // ID 93647 + 0x0054 -> ID 98657 (SaveMgr_IsSavingAllowed)
+        inline constexpr std::ptrdiff_t kConsoleSaveMayCall = 0x0012;               // ID 98706 + 0x0012 -> ID 98657 (SaveMgr_IsSavingAllowed)
     }
 
     // Verified layout of TESObjectDOOR::Activate parameter block (ID 61390)
@@ -279,6 +306,11 @@ namespace OSF::Seamless::Engine
         std::uint8_t       allowTravelAutosave; // 89
         std::uint8_t       skipLoadingScreen;   // 8A
         std::uint8_t       flag8B;              // 8B
+        std::byte          pad8C[0x4];          // 8C
+        std::uint8_t       isLoadingScreenOnly; // 90, and nobody is moved
+        std::byte          pad91[0x4];          // 91
+        std::uint8_t       isPending;           // 95
+        std::byte          pad96[0x2];          // 96
     };
     static_assert(offsetof(TeleportRequestView, interiorCell) == 0x08);
     static_assert(offsetof(TeleportRequestView, position) == 0x28);
@@ -288,6 +320,8 @@ namespace OSF::Seamless::Engine
     static_assert(offsetof(TeleportRequestView, loadScreenType) == 0x84);
     static_assert(offsetof(TeleportRequestView, allowTravelAutosave) == 0x89);
     static_assert(offsetof(TeleportRequestView, skipLoadingScreen) == 0x8A);
+    static_assert(offsetof(TeleportRequestView, isPending) == 0x95);
+    static_assert(sizeof(TeleportRequestView) == 0x98);
 
     // Verified context passed to PositionPlayer_ForceLoadingScreen (ID 102633) at PP+0x0D3B
     struct ForceLoadingScreenCtx
@@ -550,6 +584,9 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] RE::BGSOpenCloseForm*            GetDoorOpenCloseForm(RE::TESObjectREFR* doorRef) noexcept;
     // Resolves plugin-backed horizontal landing bay hulls once all plugins have loaded.
     void                                           InitModdedBayHulls();
+    // 0 when the plugin is not installed, or has no such form. An empty name stands for the game's own plugins.
+    [[nodiscard]] std::uint32_t                    ResolvePluginFormId(
+        std::string_view pluginName, std::uint32_t localFormId, RE::FormType expectedType) noexcept;
     [[nodiscard]] std::optional<PairedShipDoor>    InspectPairedShipDoor(
         const DoorInfo&     doorInfo,
         const RE::NiPoint3& fallbackInteriorPointA,
@@ -644,6 +681,14 @@ namespace OSF::Seamless::Engine
     // The key that keeps the player walking the way they look.
     void                               SetPlayerAutoMove(bool isOn) noexcept;
 
+    // Where the player looks from, and where to
+    struct PlayerView
+    {
+        Vec3 camera{};
+        Vec3 dir{};  // stays 0 without a camera
+    };
+    [[nodiscard]] PlayerView           GetPlayerView(RE::PlayerCharacter& player) noexcept;
+
     // Ship boarding, docked boarding, and sub-scene helpers (EngineShipHelpers.cpp)
     [[nodiscard]] bool                             IsCellSpaceshipExterior(const RE::TESObjectCELL* cell) noexcept;
     [[nodiscard]] bool                             IsShipInExteriorByCell(const RE::TESObjectCELL* cell) noexcept;
@@ -661,4 +706,34 @@ namespace OSF::Seamless::Engine
     [[nodiscard]] bool                             DetachSpaceshipInteriorCellByHandle(std::uint32_t shipHandle) noexcept;
     // For a door that has its place on the ship. The ship's own place if that makes no sense.
     [[nodiscard]] RE::NiPoint3                     ShipPointToWorld(const RE::TESObjectREFR& ship, const RE::NiPoint3& point) noexcept;
+
+    // The docked airlock (EngineDockHelpers.cpp)
+    // The move that the game has been asked for and has not made yet.
+    [[nodiscard]] const TeleportRequestView* GetPendingTeleport(const RE::PlayerCharacter& player) noexcept;
+    // Where the vessel that the player is in waits while they are inside. The other one is in a cell in space.
+    [[nodiscard]] RE::TESObjectCELL*         GetGalaxyCell() noexcept;
+    // The star system that the game shows, or 0
+    [[nodiscard]] std::uint32_t              GetActiveSystemId() noexcept;
+    // Unloads what is around the vessels. Nothing happens when that has gone already.
+    void                                     LeaveOrbit() noexcept;
+    // Moves a ref into a cell, which need not be loaded. Only on the thread that runs the task queue, where its 3D goes at once,
+    // and never during a visit to a cell's refs. False when it has not arrived.
+    [[nodiscard]] bool                       MoveRefInto(RE::TESObjectREFR& ref, const Vec3& pos, float yaw, RE::TESObjectCELL& cell);
+    // With a loading screen, to the pilot's seat. It needs no door and no docking. Only from a task, and false when the game does
+    // not want to.
+    [[nodiscard]] bool                       MoveIntoShip(RE::PlayerCharacter& player, RE::TESObjectREFR& ship);
+    // What the game says about things that cannot be used right now. Only from a task, or as the player uses something.
+    void                                     SayCannotUse();
+    // Runs it on this thread as one of the game's tasks, after all others that are queued. The game itself empties its queue
+    // like this before it saves or moves the player. False on a thread that is not for this.
+    bool                                     RunTaskNow(void (*task)());
+    // Shut at once, and without the game taking along a player who stands behind the door.
+    void                                     ShutTransitionDoor(RE::TESObjectREFR& door) noexcept;
+
+    enum class RayTarget : std::uint8_t
+    {
+        kFloor,  // what somebody can stand on
+        kBody    // furniture and clutter as well
+    };
+    [[nodiscard]] RayResult                  CastRay(RE::bhkWorld& world, const Ray& ray, RayTarget target) noexcept;
 }

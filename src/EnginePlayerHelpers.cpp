@@ -108,4 +108,22 @@ namespace OSF::Seamless::Engine
             *reinterpret_cast<bool*>(current + kAutoMove) = isOn;
         }
     }
+
+    PlayerView GetPlayerView(RE::PlayerCharacter& player) noexcept
+    {
+        const auto        body = player.Get3D(false);
+        const auto* const camera = RE::PlayerCamera::GetSingleton();
+        if (!body || !camera || !camera->cameraRoot) {
+            return {};
+        }
+        // Measured from the player's body, so that it does not matter where the scene has its origin.
+        const auto  position = player.GetPosition();
+        const auto& view = camera->cameraRoot->world;
+        const auto& origin = body->world.translate;
+        return {
+            .camera = { position.x + view.translate.x - origin.x, position.y + view.translate.y - origin.y,
+                position.z + view.translate.z - origin.z },
+            .dir = { view.rotate[1][0], view.rotate[1][1], view.rotate[1][2] },
+        };
+    }
 }
