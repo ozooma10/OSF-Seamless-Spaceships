@@ -27,6 +27,7 @@ from pathlib import Path
 
 VLIB_NAME = "versionlib-1-16-244-0.bin"
 PLUGIN_NAME = "OSF Seamless Spaceships.esm"
+AIRLOCK_PART = re.compile(r"\{ 0x([0-9A-F]+)u, \{ (-?[\d.]+)f, (-?[\d.]+)f, (-?[\d.]+)f \}, ([\w.-]+) \}")
 
 
 GAME_ROOT = Path(os.environ.get("XSE_SF_GAME_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Starfield"))
@@ -482,7 +483,24 @@ def audit_plugin(repo: Path, esm_path: Path) -> list[str]:
     stock = {base for base in bases if base < builder.OWN}
     missing = stock - read_editor_ids(esm_path, stock).keys()
     errors += [f"{PLUGIN_NAME} places 0x{base:08X}, which {esm_path.name} does not have" for base in sorted(missing)]
-    print(f"[Plugin]  {PLUGIN_NAME}: {len(data)} bytes, {len(stock)} of the game's own forms placed")
+
+    policy = (repo / "src" / "DockedAirlockPolicy.h").read_text(encoding="utf-8")
+    lists = [re.search(rf"{name} = std::to_array<AirlockPart>\(\{{(.*?)\}}\);", policy, re.S) for name in ("kShipParts", "kStationParts")]
+    yaws = {"0.0f": 0.0, "kQuarterTurn": builder.QUARTER, "-kQuarterTurn": -builder.QUARTER}
+    for side, rows in enumerate(lists):
+        placed = {ref.id: (ref.x, ref.y, ref.z, ref.yaw) for ref in builder.kit(side)}
+        coded = {int(m[1], 16): (float(m[2]), float(m[3]), float(m[4]), yaws[m[5]]) for m in AIRLOCK_PART.finditer(rows[1])} if rows else {}
+        if coded != placed:
+            errors.append(f"DockedAirlockPolicy.h has other parts for side {side} than {PLUGIN_NAME}: "
+                          f"{sorted(hex(i) for i in coded.keys() | placed.keys() if coded.get(i) != placed.get(i))}")
+    for name, ids in (("kFileName", PLUGIN_NAME), ("kHoldingCells", (builder.SHIP_KIT, builder.STATION_KIT)), ("kChamber", (builder.CHAMBER,)),
+                      ("kOuterDoors", (builder.SHIP_DOOR, builder.STATION_DOOR)),
+                      ("kInnerDoors", (builder.CHAMBER_SHIP_DOOR, builder.CHAMBER_STATION_DOOR))):
+        value = re.search(rf"\b{name}(?:{{| = )([^;]*);", policy)
+        found = value and (value[1].strip('"') if isinstance(ids, str) else tuple(int(i, 16) for i in re.findall(r"0x([0-9A-F]+)u", value[1])))
+        if found != ids:
+            errors.append(f"DockedAirlockPolicy.h has another {name} than {PLUGIN_NAME}")
+    print(f"[Plugin]  {PLUGIN_NAME}: {len(data)} bytes, {len(stock)} of the game's own forms placed, compared with DockedAirlockPolicy.h")
     return errors
 
 

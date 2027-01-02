@@ -44,6 +44,15 @@ int main()
     TestAirlockHatch();
     TestBayRamps();
 
+    TestAirlockParts();
+    TestAirlockPlacement();
+    TestBerthDeck();
+    TestBerthClearance();
+    TestBerthSurvey();
+    TestBerthPassageways();
+    TestAirlockView();
+    TestAirlockSteps();
+    TestAirlockDoors();
 
     TestConfigParsing();
     TestShippedIniDefaultParity();

@@ -63,6 +63,15 @@ void TestAirlockWarning();
 void TestAirlockHatch();
 void TestBayRamps();
 
+void TestAirlockParts();
+void TestAirlockPlacement();
+void TestBerthDeck();
+void TestBerthClearance();
+void TestBerthSurvey();
+void TestBerthPassageways();
+void TestAirlockView();
+void TestAirlockSteps();
+void TestAirlockDoors();
 
 void TestConfigParsing();
 void TestShippedIniDefaultParity();
