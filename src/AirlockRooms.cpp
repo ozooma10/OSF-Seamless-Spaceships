@@ -36,7 +36,7 @@ namespace OSF::Seamless::AirlockRooms
         [[nodiscard]] RE::NiPointer<RE::TESObjectREFR> FindPart(const AirlockPart& part)
         {
             RE::NiPointer<RE::TESObjectREFR> ref{ RE::TESForm::LookupByID<RE::TESObjectREFR>(ToFormId(part.localFormId)) };
-            return ref && !ref->IsDeleted() && !ref->IsDisabled() && ref->GetBaseObject() ? ref : nullptr;
+            return ref && !ref->IsDeleted() && ref->GetBaseObject() ? ref : nullptr;
         }
 
         [[nodiscard]] RE::TESObjectCELL* FindHoldingCell(AirlockSide side)
@@ -122,7 +122,7 @@ namespace OSF::Seamless::AirlockRooms
         for (const auto side : { AirlockSide::kShip, AirlockSide::kStation }) {
             isComplete = isComplete && FindHoldingCell(side);
             for (const auto& part : AirlockPlugin::PartsOf(side)) {
-                if (!FindPart(part)) {
+                if (const auto ref = FindPart(part); !ref || ref->IsDisabled()) {
                     REX::ERROR("[DockedAirlock] Part 0x{:08X} is missing", ToFormId(part.localFormId));
                     isComplete = false;
                 }
@@ -144,7 +144,7 @@ namespace OSF::Seamless::AirlockRooms
     {
         return std::ranges::all_of(AirlockPlugin::PartsOf(room.side), [&](const AirlockPart& part) {
             const auto ref = FindPart(part);
-            return ref && IsRefAt(*ref, PlaceIn(room, part), cell);
+            return ref && !ref->IsDisabled() && IsRefAt(*ref, PlaceIn(room, part), cell);
         });
     }
 
@@ -187,10 +187,11 @@ namespace OSF::Seamless::AirlockRooms
         // The outer door first, and all the others even if one stays.
         for (const auto& part : AirlockPlugin::PartsOf(side) | std::views::reverse) {
             const auto ref = FindPart(part);
-            if (ref && IsRefAt(*ref, part, *holdingCell)) {
+            // As the game rebuilds a ship it deletes what is in there, and then there is nothing left to put back.
+            if (!ref || IsRefAt(*ref, part, *holdingCell)) {
                 continue;
             }
-            if (!ref || !MoveTo(*ref, part, *holdingCell)) {
+            if (!MoveTo(*ref, part, *holdingCell)) {
                 REX::ERROR("[DockedAirlock] Part 0x{:08X} does not go back", ToFormId(part.localFormId));
                 isStowed = false;
                 continue;

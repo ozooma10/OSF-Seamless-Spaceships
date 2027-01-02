@@ -53,6 +53,7 @@ int main()
     TestAirlockView();
     TestAirlockSteps();
     TestAirlockDoors();
+    TestAirlockDoorWait();
 
     TestConfigParsing();
     TestShippedIniDefaultParity();

@@ -38,7 +38,7 @@ namespace OSF::Seamless::DockedAirlock
     // stay while the player is in the chamber.
     void PutAwaySoon(const char* reason);
 
-    // For any thread. The ship builder can take the insides of the ship apart, with the room in them.
+    // For any thread. The ship builder can take the insides of the ship apart, and deletes the parts of a room in there.
     void OnShipChanged();
 
     // After every save that the game has begun, on the thread that saves

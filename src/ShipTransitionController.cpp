@@ -419,11 +419,12 @@ namespace OSF::Seamless
             return RE::BSEventNotifyControl::kContinue;
         }
         if (event.status == RE::SaveLoadEvent::Status::kBegin) {
-            // The docked airlock stays as it is. The game can still refuse, and the player may be in the chamber.
             constexpr auto kReason = "save load";
             StepOutOfOpenBay();
             AbandonCrossing(kReason);
             ShutOpenBaysAtOnce(kReason);
+            // The game runs its tasks before it takes anything apart. Later it could delete the parts with the ship's old insides.
+            DockedAirlock::PutAwaySoon(kReason);
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded(kReason);
             ResetRuntimeState(kReason);
         } else if (event.status == RE::SaveLoadEvent::Status::kFailed) {

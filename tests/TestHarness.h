@@ -72,6 +72,7 @@ void TestBerthPassageways();
 void TestAirlockView();
 void TestAirlockSteps();
 void TestAirlockDoors();
+void TestAirlockDoorWait();
 
 void TestConfigParsing();
 void TestShippedIniDefaultParity();

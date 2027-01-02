@@ -221,11 +221,11 @@ namespace OSF::Seamless
 
     struct AirlockFacts
     {
-        bool        isWanted{ false };    // switched on, and docked where there is room on both sides
+        bool        isWanted{ false };    // switched on, and docked where there is room on both sides and the way is not barred
         bool        isStowed{ false };    // every part waits in its holding cell
         bool        isInPlace{ false };   // every part is where it goes now
         bool        isCrossing{ false };  // the game has been asked to move the player, or is at it
-        bool        isSaving{ false };    // or about to. The rooms have gone back for that already.
+        bool        isSaving{ false };    // or about to. Only the save itself puts the rooms away.
         bool        isBusy{ false };      // a menu, a loading screen or the like
         bool        isOccupied{ false };  // somebody stands where a room goes, or would see it appear
         PlayerPlace player{ PlayerPlace::kElsewhere };
@@ -290,6 +290,23 @@ namespace OSF::Seamless
         return facts.isReady ? kUse : kWait;
     }
 
-    // How long a door waits for the vessel behind it. Longer than any has taken to load.
-    inline constexpr double kAirlockDoorWaitMs = 4000.0;
+    // A press on a door that waits for the vessel behind it
+    struct AirlockDoorWait
+    {
+        bool   isInner{ false };
+        bool   isUnloaded{ false };    // that vessel, and it is not loading either
+        double msSincePress{ 0.0 };
+        double msSinceLoading{ 0.0 };  // it was last seen loading, or the press if it was not
+    };
+
+    // Very large vessels can take several seconds to load. But none is loaded ahead in a fight, in a conversation or while memory
+    // is short, and then the docking door behind the room is the way. It can take a moment to start, as right after the player has
+    // left that vessel. From the chamber there is no other way, so there it gets longer.
+    [[nodiscard]] constexpr bool HasWaitedEnough(const AirlockDoorWait& wait) noexcept
+    {
+        constexpr double kLongestMs = 15'000.0;
+        constexpr double kIdleMs = 4000.0;
+        constexpr double kNotLoadingMs = 1500.0;
+        return wait.msSincePress >= kLongestMs || wait.msSinceLoading >= (wait.isUnloaded && !wait.isInner ? kNotLoadingMs : kIdleMs);
+    }
 }

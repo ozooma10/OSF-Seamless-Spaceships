@@ -323,3 +323,18 @@ void TestAirlockDoors()
         facts.cameFrom = AirlockSide::kStation;
     }) == kUse);
 }
+
+void TestAirlockDoorWait()
+{
+    // A vessel that loads gets its time, and a while after that for what is in it.
+    CHECK(!HasWaitedEnough({ .msSincePress = 14'000.0 }));
+    CHECK(HasWaitedEnough({ .msSincePress = 15'000.0 }));
+    CHECK(!HasWaitedEnough({ .msSincePress = 9000.0, .msSinceLoading = 3900.0 }));
+    CHECK(HasWaitedEnough({ .msSincePress = 9000.0, .msSinceLoading = 4000.0 }));
+
+    // One that does not even start keeps nobody from the docking door for long. In the chamber there is none.
+    CHECK(!HasWaitedEnough({ .isUnloaded = true, .msSincePress = 1400.0, .msSinceLoading = 1400.0 }));
+    CHECK(HasWaitedEnough({ .isUnloaded = true, .msSincePress = 1500.0, .msSinceLoading = 1500.0 }));
+    CHECK(!HasWaitedEnough({ .isInner = true, .isUnloaded = true, .msSincePress = 3900.0, .msSinceLoading = 3900.0 }));
+    CHECK(HasWaitedEnough({ .isInner = true, .isUnloaded = true, .msSincePress = 4000.0, .msSinceLoading = 4000.0 }));
+}

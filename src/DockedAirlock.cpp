@@ -4,17 +4,20 @@
 #include "Config.h"
 #include "DockedCrossing.h"
 #include "EngineBindings.h"
+#include "ShipPolicy.h"
 #include "ShipTransitionController.h"
 #include "TransitionCellRefDeferral.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -67,7 +70,8 @@ namespace OSF::Seamless::DockedAirlock
         struct WaitingDoor
         {
             std::uint32_t doorId;
-            double        sinceMs;
+            double        pressedMs;
+            double        loadingMs;  // when what is behind it was last seen loading
         };
         std::mutex                 g_waitingMutex;
         std::optional<WaitingDoor> g_waitingDoor;
@@ -90,6 +94,14 @@ namespace OSF::Seamless::DockedAirlock
             g_waitingDoor.reset();
         }
 
+        void KeepWaiting(const WaitingDoor& waiting)
+        {
+            std::scoped_lock lock{ g_waitingMutex };
+            if (g_waitingDoor && g_waitingDoor->doorId == waiting.doorId) {
+                g_waitingDoor = waiting;
+            }
+        }
+
         [[nodiscard]] bool IsChosen()
         {
             const auto config = ConfigManager::GetSingleton().Get();
@@ -106,6 +118,12 @@ namespace OSF::Seamless::DockedAirlock
             return Engine::CellHasMountedSubScene(cell) && Engine::IsCellFullyLoaded(cell);
         }
 
+        // If it is neither loaded nor unloaded, it is on the way from one to the other.
+        [[nodiscard]] bool IsUnloaded(const RE::TESObjectCELL* cell)
+        {
+            return !cell || (cell->cellState == RE::TESObjectCELL::CELL_STATE::kNotLoaded && cell->unk120 == 0u);
+        }
+
         // Whether the game can put the player into the vessel's room.
         [[nodiscard]] bool IsReady(const Vessel& vessel)
         {
@@ -119,17 +137,19 @@ namespace OSF::Seamless::DockedAirlock
                    vessel.room.Holds(ToVec3(actor.GetPosition()), marginMeters);
         }
 
-        [[nodiscard]] bool IsStillDocked(const Berth& berth, RE::PlayerCharacter& player)
-        {
-            const auto        home = Engine::GetPlayerHomeShipSafe(&player);
-            const auto* const partner = home ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
-            return partner && home->GetFormID() == berth[0].shipId && partner->GetFormID() == berth[1].shipId;
-        }
-
         [[nodiscard]] bool IsBarred(const Vessel& vessel)
         {
             const auto* const door = RE::TESForm::LookupByID<RE::TESObjectREFR>(vessel.dockingDoorId);
             return !door || Engine::IsDoorBarred(*door);
+        }
+
+        // The ship is still docked, and nothing has barred either docking door since.
+        [[nodiscard]] bool IsOpenBetween(const Berth& berth, RE::PlayerCharacter& player)
+        {
+            const auto        home = Engine::GetPlayerHomeShipSafe(&player);
+            const auto* const partner = home ? Engine::GetDockedPartnerShipRef(home.get()) : nullptr;
+            return partner && home->GetFormID() == berth[0].shipId && partner->GetFormID() == berth[1].shipId &&
+                   std::ranges::none_of(berth, IsBarred);
         }
 
         // The two docking doors that lead to each other, if the game has made them so and each vessel has the right one.
@@ -207,7 +227,9 @@ namespace OSF::Seamless::DockedAirlock
             if (!doors) {
                 return std::nullopt;
             }
-            return Berth{ MakeVessel(home, isAtHome ? *doors->here : *doors->there), MakeVessel(partner, isAtHome ? *doors->there : *doors->here) };
+            const Berth berth{ MakeVessel(home, isAtHome ? *doors->here : *doors->there), MakeVessel(partner, isAtHome ? *doors->there : *doors->here) };
+            // The Key never loads ahead, so the airlock would only ever lead out of it.
+            return DoesSceneWaitInside(berth[1].cellId) ? std::nullopt : std::optional{ berth };
         }
 
         [[nodiscard]] bool HasPassagewayInTheWay(const Vessel& vessel, const RE::TESObjectCELL& cell)
@@ -319,7 +341,7 @@ namespace OSF::Seamless::DockedAirlock
                 SetBerth(std::nullopt);
             }
             // The rooms would be in the way of the rays.
-            if (partner && !g_isOut && !GetBerth()) {
+            if (partner && IsChosen() && nowMs >= g_noRoomsUntilMs && !g_isOut && !GetBerth()) {
                 AdvanceSearch(player, *home, *partner, nowMs);
             }
         }
@@ -351,8 +373,10 @@ namespace OSF::Seamless::DockedAirlock
 
         void PutAway(const char* reason)
         {
+            constexpr double kTryAgainMs = 10'000.0;
+
             const auto* const player = RE::PlayerCharacter::GetSingleton();
-            if (!g_isOut || !player || !player->parentCell || IsChamber(player->parentCell) || DockedCrossing::IsPending()) {
+            if (!IsOut() || !player || !player->parentCell || IsChamber(player->parentCell) || DockedCrossing::IsPending()) {
                 return;
             }
             g_isPuttingAway = true;
@@ -364,8 +388,11 @@ namespace OSF::Seamless::DockedAirlock
                 isStowed = AirlockRooms::Stow(side) && isStowed;
             }
             g_isPuttingAway = false;
-            g_isOut = !isStowed;
             g_wasOutForSave = g_isSaving;
+            g_isOut = !isStowed;
+            if (!isStowed) {
+                g_nextTickMs = Engine::NowMs() + kTryAgainMs;
+            }
             REX::DEBUG("[DockedAirlock] The rooms go back ({}), complete={}", reason, isStowed);
         }
 
@@ -373,6 +400,11 @@ namespace OSF::Seamless::DockedAirlock
         {
             constexpr double kTryAgainMs = 60'000.0;
 
+            if (!AirlockRooms::Check()) {
+                REX::ERROR("[DockedAirlock] No airlock for now. Another save can help, or the main menu, where the game loads its plugins again");
+                g_noRoomsUntilMs = std::numeric_limits<double>::infinity();
+                return;
+            }
             g_isOut = true;
             const bool isInPlace = std::ranges::all_of(berth, [](const Vessel& vessel) {
                 auto* const cell = FindCell(vessel);
@@ -380,7 +412,7 @@ namespace OSF::Seamless::DockedAirlock
             });
             if (!isInPlace) {
                 g_noRoomsUntilMs = nowMs + kTryAgainMs;
-                PutAway("a part is missing");
+                PutAway("a part has not arrived");
                 return;
             }
             g_wasOutForSave = false;
@@ -401,18 +433,15 @@ namespace OSF::Seamless::DockedAirlock
             return PlayerPlace::kVessel;
         }
 
-        // The vessel ahead was loaded before the player went into the chamber. But once the ship has undocked, the only way is the
-        // one that the game may have unloaded behind them.
+        // The vessel ahead was loaded before the player went into the chamber. But once the way there has closed, the only one is
+        // back to the ship, which the game may have unloaded behind them.
         void LoadWayOut(const Berth& berth, RE::PlayerCharacter& player, double nowMs)
         {
             constexpr double kAskAgainMs = 1000.0;
 
-            const auto        side = IsStillDocked(berth, player) ? OtherSide(g_cameFrom) : AirlockSide::kShip;
-            const auto&       vessel = berth[std::to_underlying(side)];
-            const auto* const cell = FindCell(vessel);
-            // In any other state it is still loading or unloading.
-            const bool        isGone = cell && cell->cellState == RE::TESObjectCELL::CELL_STATE::kNotLoaded && cell->unk120 == 0u;
-            if (!isGone || nowMs < g_nextLoadMs) {
+            const auto  side = IsOpenBetween(berth, player) ? OtherSide(g_cameFrom) : AirlockSide::kShip;
+            const auto& vessel = berth[std::to_underlying(side)];
+            if (!IsUnloaded(FindCell(vessel)) || nowMs < g_nextLoadMs) {
                 return;
             }
             g_nextLoadMs = nowMs + kAskAgainMs;
@@ -430,7 +459,7 @@ namespace OSF::Seamless::DockedAirlock
             const auto   berth = GetBerth();
             const auto   place = FindPlace(player);
             AirlockFacts facts{
-                .isWanted = IsChosen() && berth && nowMs >= g_noRoomsUntilMs,
+                .isWanted = IsChosen() && berth && nowMs >= g_noRoomsUntilMs && IsOpenBetween(*berth, player),
                 .isStowed = !g_isOut,
                 .isCrossing = DockedCrossing::IsPending(),
                 .isSaving = g_isSaving || Engine::IsSaveLoadManagerAutosavePending(),
@@ -463,6 +492,8 @@ namespace OSF::Seamless::DockedAirlock
         {
             AirlockSide side;
             bool        isInner;
+
+            [[nodiscard]] AirlockSide LeadsTo() const noexcept { return isInner ? side : OtherSide(side); }
         };
 
         [[nodiscard]] std::optional<AirlockDoor> FindDoor(std::uint32_t doorId)
@@ -478,7 +509,7 @@ namespace OSF::Seamless::DockedAirlock
 
         [[nodiscard]] AirlockDoorAnswer Answer(const RE::TESObjectREFR& ref, const AirlockDoor& door, RE::PlayerCharacter& player)
         {
-            const auto leadsTo = door.isInner ? door.side : OtherSide(door.side);
+            const auto leadsTo = door.LeadsTo();
             const auto berth = GetBerth();
             const auto state = Engine::GetDoorOpenState(const_cast<RE::TESObjectREFR*>(&ref));
             return AnswerAirlockDoor({
@@ -487,7 +518,7 @@ namespace OSF::Seamless::DockedAirlock
                 .isOpen = state == DoorOpenState::kOpen || state == DoorOpenState::kOpening,
                 .isInRoom = berth && !door.isInner && IsInRoom((*berth)[std::to_underlying(door.side)], player),
                 .isMoving = g_isPuttingAway || DockedCrossing::IsPending(),
-                .isDocked = berth && IsStillDocked(*berth, player) && std::ranges::none_of(*berth, IsBarred),
+                .isDocked = berth && IsOpenBetween(*berth, player),
                 .isReady = berth && IsReady((*berth)[std::to_underlying(leadsTo)]) && (door.isInner || DockedCrossing::CanStart(player)),
                 .leadsTo = leadsTo,
                 .cameFrom = g_cameFrom,
@@ -504,8 +535,16 @@ namespace OSF::Seamless::DockedAirlock
                 std::scoped_lock lock{ g_waitingMutex };
                 waiting = g_waitingDoor;
             }
-            auto* const ref = waiting ? RE::TESForm::LookupByID<RE::TESObjectREFR>(waiting->doorId) : nullptr;
-            const auto  door = waiting ? FindDoor(waiting->doorId) : std::nullopt;
+            if (!waiting) {
+                return;
+            }
+            if (ShipTransitionController::GetSingleton().IsInMenuOrLoading()) {
+                // Nothing may happen behind a menu, and the time in it does not count.
+                KeepWaiting({ .doorId = waiting->doorId, .pressedMs = nowMs, .loadingMs = nowMs });
+                return;
+            }
+            auto* const ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(waiting->doorId);
+            const auto  door = FindDoor(waiting->doorId);
             if (!ref || !door || ref->parentCell != player.parentCell || ref->GetPosition().GetDistance(player.GetPosition()) > kReachMeters) {
                 StopWaiting();
                 return;
@@ -513,14 +552,26 @@ namespace OSF::Seamless::DockedAirlock
             switch (Answer(*ref, *door, player)) {
             case AirlockDoorAnswer::kUse:
                 StopWaiting();
-                REX::DEBUG("[DockedAirlock] Door 0x{:08X} is used after {:.0f} ms", waiting->doorId, nowMs - waiting->sinceMs);
+                REX::DEBUG("[DockedAirlock] Door 0x{:08X} is used after {:.0f} ms", waiting->doorId, nowMs - waiting->pressedMs);
                 (void)Engine::UseAsPlayer(player, *ref);
                 break;
             case AirlockDoorAnswer::kRefuse:
                 StopWaiting();
                 break;
-            case AirlockDoorAnswer::kWait:
-                if (nowMs - waiting->sinceMs < kAirlockDoorWaitMs) {
+            case AirlockDoorAnswer::kWait: {
+                const auto        berth = GetBerth();
+                const auto* const cell = berth ? FindCell((*berth)[std::to_underlying(door->LeadsTo())]) : nullptr;
+                const bool        isUnloaded = IsUnloaded(cell);
+                if (!isUnloaded && !IsLoaded(cell)) {
+                    waiting->loadingMs = nowMs;
+                }
+                if (!HasWaitedEnough({
+                        .isInner = door->isInner,
+                        .isUnloaded = isUnloaded,
+                        .msSincePress = nowMs - waiting->pressedMs,
+                        .msSinceLoading = nowMs - waiting->loadingMs,
+                    })) {
+                    KeepWaiting(*waiting);
                     break;
                 }
                 StopWaiting();
@@ -533,26 +584,51 @@ namespace OSF::Seamless::DockedAirlock
                 }
                 break;
             }
+            }
         }
-    }
 
-    namespace
-    {
-        // Saves do without the rooms, so that they also work when the mod is gone. What fails here is put right as the save
-        // loads, which is better than no save.
-        void PutAwayForSave()
+        // False while the game takes no tasks.
+        [[nodiscard]] bool AskToPutAway(const char* reason)
         {
+            auto* const queue = RE::BSService::TaskQueue::GetSingleton();
+            if (!queue || !RE::BSService::TaskQueue::IsQueueEnabled()) {
+                return false;
+            }
+            queue->AddTask([reason]() {
+                if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
+                    PutAway(reason);
+                }
+            });
+            return true;
+        }
+
+        // Saves do without the rooms, so that they also work when the mod is gone. What fails here is put right as the save
+        // loads, which is better than no save. False when the player has set out for the chamber meanwhile.
+        [[nodiscard]] bool PutAwayForSave()
+        {
+            using namespace std::chrono_literals;
             constexpr int kAttempts = 3;  // a task that another thread is just adding can hide the one from here
 
             g_isSaving = true;
-            for (int attempt = 0; attempt < kAttempts && IsOut(); ++attempt) {
-                if (!Engine::RunTaskNow([] { PutAway("a save"); })) {
-                    break;  // the console saves on a thread of its own
+            bool isOnGameThread = true;
+            for (int attempt = 0; attempt < kAttempts && IsOut() && isOnGameThread; ++attempt) {
+                isOnGameThread = Engine::RunTaskNow([] { PutAway("a save"); });
+            }
+            // The console saves on a thread of its own. The game goes on meanwhile and does it with its next frame.
+            if (!isOnGameThread && AskToPutAway("a save")) {
+                const auto until = std::chrono::steady_clock::now() + 1s;
+                while (IsOut() && !IsInUse() && std::chrono::steady_clock::now() < until) {
+                    std::this_thread::sleep_for(5ms);
+                }
+                if (IsInUse()) {
+                    g_isSaving = false;
+                    return false;
                 }
             }
             if (IsOut()) {
                 REX::WARN("[DockedAirlock] The game saves with the rooms at the docking doors");
             }
+            return true;
         }
 
         // The game does not ask again after this, and has not touched the file yet that the save replaces.
@@ -560,11 +636,7 @@ namespace OSF::Seamless::DockedAirlock
         {
             static bool Modified(RE::BGSSaveLoadManager* manager, bool isAutosave)
             {
-                if (!Original(manager, isAutosave) || IsInUse()) {
-                    return false;
-                }
-                PutAwayForSave();
-                return true;
+                return Original(manager, isAutosave) && !IsInUse() && PutAwayForSave();
             }
 
             static inline REL::THook Original{ RE::ID::BGSSaveLoadManager::SaveGame, Engine::Offsets::kSaveGameMayCall, Modified };
@@ -695,7 +767,8 @@ namespace OSF::Seamless::DockedAirlock
         if (answer == AirlockDoorAnswer::kWait) {
             std::scoped_lock lock{ g_waitingMutex };
             if (!g_waitingDoor || g_waitingDoor->doorId != ref.GetFormID()) {
-                g_waitingDoor = WaitingDoor{ .doorId = ref.GetFormID(), .sinceMs = Engine::NowMs() };
+                const double nowMs = Engine::NowMs();
+                g_waitingDoor = WaitingDoor{ .doorId = ref.GetFormID(), .pressedMs = nowMs, .loadingMs = nowMs };
             }
         } else {
             StopWaiting();
@@ -732,15 +805,9 @@ namespace OSF::Seamless::DockedAirlock
 
     void PutAwaySoon(const char* reason)
     {
-        auto* const queue = RE::BSService::TaskQueue::GetSingleton();
-        if (!IsOut() || !queue || !RE::BSService::TaskQueue::IsQueueEnabled()) {
-            return;  // OnFrame does it as soon as it can
+        if (IsOut()) {
+            (void)AskToPutAway(reason);  // otherwise OnFrame does it as soon as it can
         }
-        queue->AddTask([reason]() {
-            if (RE::BSService::TaskQueue::GetDrainOwnerThreadID() == ::GetCurrentThreadId()) {
-                PutAway(reason);
-            }
-        });
     }
 
     void OnSaved()
