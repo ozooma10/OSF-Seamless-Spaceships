@@ -11,6 +11,8 @@ namespace OSF::Seamless::AirlockRooms
 {
     // Once all plugins have loaded. False when this one is not installed.
     bool FindPlugin();
+    // For any thread. In the main menu the game can load all plugins again, and then this one's IDs can be those of another.
+    void ForgetPlugin() noexcept;
 
     // For any thread
     [[nodiscard]] bool                       HasPlugin() noexcept;

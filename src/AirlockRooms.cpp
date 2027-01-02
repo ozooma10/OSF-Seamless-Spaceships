@@ -15,7 +15,8 @@ namespace OSF::Seamless::AirlockRooms
     {
         constexpr std::uint32_t kLocalIdBits = 0xFFFu;
 
-        // The form ID of the chamber, or 0 without the plugin. All IDs of a light plugin differ in the last three digits only.
+        // The form ID of the chamber. 0 without the plugin, and after ForgetPlugin until FindPlugin has looked again. All IDs of a
+        // light plugin differ in the last three digits only.
         std::atomic<std::uint32_t> g_chamberId{ 0u };
 
         [[nodiscard]] std::uint32_t ToFormId(std::uint32_t localFormId) noexcept
@@ -76,6 +77,11 @@ namespace OSF::Seamless::AirlockRooms
     {
         g_chamberId = Engine::ResolvePluginFormId(AirlockPlugin::kFileName, AirlockPlugin::kChamber, RE::FormType::kCELL);
         return HasPlugin();
+    }
+
+    void ForgetPlugin() noexcept
+    {
+        g_chamberId = 0u;
     }
 
     bool HasPlugin() noexcept

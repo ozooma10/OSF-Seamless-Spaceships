@@ -10,8 +10,9 @@
 // themselves stay as they are behind the rooms, so without this the game does what it always did.
 namespace OSF::Seamless::DockedAirlock
 {
-    [[nodiscard]] bool AreHooksInstalled();
-    void               OnDataLoaded();
+    // Looks after its own hooks. Without one of them there is no airlock, and the rest of the mod does what it does without one.
+    void OnPluginLoad();
+    void OnDataLoaded();
 
     // For any thread
     [[nodiscard]] bool          IsChamber(const RE::TESObjectCELL* cell) noexcept;
@@ -19,7 +20,7 @@ namespace OSF::Seamless::DockedAirlock
     [[nodiscard]] bool          IsInnerDoor(std::uint32_t doorId) noexcept;
     // The handle of the docking door behind the room that this is the outer door of, or 0
     [[nodiscard]] std::uint32_t FindDockingDoorBehind(std::uint32_t doorId);
-    // The rooms are at the docking doors, or some of their parts may be.
+    // The rooms are at the docking doors, or some of their parts may be. False until OnFrame has found the plugin in a new world.
     [[nodiscard]] bool          IsOut() noexcept;
     // The player is in the chamber or on the way. Both vessels have to stay loaded.
     [[nodiscard]] bool          IsInUse();
@@ -43,6 +44,7 @@ namespace OSF::Seamless::DockedAirlock
     // After every save that the game has begun, on the thread that saves
     void OnSaved();
 
-    // The world has gone. Afterwards the parts may be anywhere that the loaded save has them.
+    // For any thread. The world has gone. Afterwards the parts may be anywhere that the loaded save has them, and the plugin may
+    // have other IDs. OnFrame sees to both once the player is back in a world.
     void Forget();
 }

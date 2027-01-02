@@ -5,6 +5,7 @@
 #include "DockedCrossing.h"
 #include "EngineBindings.h"
 #include "ShipTransitionController.h"
+#include "TransitionCellRefDeferral.h"
 
 #include <algorithm>
 #include <array>
@@ -38,12 +39,15 @@ namespace OSF::Seamless::DockedAirlock
         std::optional<Berth> g_berth;
 
         // Some part may be somewhere else than in its holding cell. A save that has just loaded can have them anywhere.
-        std::atomic<bool> g_isOut{ true };
-        std::atomic<bool> g_isPuttingAway{ false };
-        std::atomic<bool> g_isSaving{ false };
-        std::atomic<bool> g_isBerthOutdated{ false };
+        std::atomic<bool>   g_isOut{ true };
+        std::atomic<bool>   g_isPuttingAway{ false };
+        std::atomic<bool>   g_isSaving{ false };
+        std::atomic<bool>   g_isBerthOutdated{ false };
+        std::atomic<bool>   g_isPluginOutdated{ false };
+        std::atomic<double> g_noRoomsUntilMs{ 0.0 };
+        bool                g_areHooksInstalled{ false };  // once the game has loaded the mod
 
-        // From here on only OnFrame and what it calls
+        // From here on only the thread that runs the game's tasks
         struct Search
         {
             std::uint32_t                       homeId{ 0 };
@@ -55,7 +59,6 @@ namespace OSF::Seamless::DockedAirlock
         };
         Search g_search;
         double g_nextTickMs{ 0.0 };
-        double g_noRoomsUntilMs{ 0.0 };
         double g_nextLoadMs{ 0.0 };
         bool   g_wasOutForSave{ false };
 
@@ -588,25 +591,31 @@ namespace OSF::Seamless::DockedAirlock
         using MaySaveFromConsole = MaySave<Engine::IDs::Console_SaveAndQuit, Engine::Offsets::kConsoleSaveMayCall>;
     }
 
-    bool AreHooksInstalled()
+    void OnPluginLoad()
     {
-        return DockedCrossing::AreHooksInstalled() &&
-               Engine::AreInstalled<MaySaveGame, MayQuickSave, MayAutoSave, MayListSave, MaySaveAndQuit, MaySaveAndQuitAfterAll,
-                   MaySaveAndQuitToDesktop, MaySaveFromConsole>();
+        g_areHooksInstalled = TransitionCellRefDeferral::AreHooksInstalled() && DockedCrossing::AreHooksInstalled() &&
+                              Engine::AreInstalled<MaySaveGame, MayQuickSave, MayAutoSave, MayListSave, MaySaveAndQuit,
+                                  MaySaveAndQuitAfterAll, MaySaveAndQuitToDesktop, MaySaveFromConsole>();
+        if (!g_areHooksInstalled) {
+            // Without an airlock the calls pass through. A jump that another mod has put in place of one would not come back.
+            auto* const store = REL::FHookStore::GetSingleton();
+            store->Disable(REL::EHookType::JMP5);
+            store->Disable(REL::EHookType::JMP6);
+            REX::ERROR("[DockedAirlock] Not every hook could be installed, so docked ships have no airlock");
+        }
     }
 
     void OnDataLoaded()
     {
+        if (!g_areHooksInstalled) {
+            return;
+        }
         if (!AirlockRooms::FindPlugin()) {
             REX::INFO("[DockedAirlock] {} is not installed, so docked ships have no airlock", AirlockPlugin::kFileName);
             return;
         }
-        if (!AirlockRooms::Check()) {
-            REX::ERROR("[DockedAirlock] {} does not fit, so docked ships have no airlock", AirlockPlugin::kFileName);
-            g_noRoomsUntilMs = std::numeric_limits<double>::infinity();
-            return;
-        }
-        REX::INFO("[DockedAirlock] {} found, bDockedAirlock={}", AirlockPlugin::kFileName, IsChosen());
+        REX::INFO("[DockedAirlock] {} found, complete={}, docked airlocks are {}", AirlockPlugin::kFileName, AirlockRooms::Check(),
+            IsChosen() ? "on" : "off");
     }
 
     bool IsChamber(const RE::TESObjectCELL* cell) noexcept
@@ -703,8 +712,14 @@ namespace OSF::Seamless::DockedAirlock
         constexpr double kTickMs = 100.0;
 
         auto* const player = RE::PlayerCharacter::GetSingleton();
-        if (!AirlockRooms::HasPlugin() || Engine::IsWorldGoingAway() || !player || !player->parentCell || player->IsDead() ||
+        if (!g_areHooksInstalled || Engine::IsWorldGoingAway() || !player || !player->parentCell || player->IsDead() ||
             ShipTransitionController::GetSingleton().IsPositionPlayerInFlight()) {
+            return;
+        }
+        if (g_isPluginOutdated.exchange(false)) {
+            (void)AirlockRooms::FindPlugin();
+        }
+        if (!AirlockRooms::HasPlugin()) {
             return;
         }
         DockedCrossing::OnFrame(nowMs);
@@ -741,6 +756,9 @@ namespace OSF::Seamless::DockedAirlock
 
     void Forget()
     {
+        AirlockRooms::ForgetPlugin();
+        g_isPluginOutdated = true;
+        g_noRoomsUntilMs = 0.0;
         g_isOut = true;
         g_isBerthOutdated = true;
         StopWaiting();
