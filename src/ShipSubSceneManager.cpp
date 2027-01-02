@@ -1,6 +1,7 @@
 #include "ShipSubSceneManager.h"
 
 #include "Config.h"
+#include "DockedAirlock.h"
 #include "ShipTransitionController.h"
 #ifdef OSF_SHIP_PROFILE
 #include "Trace.h"
@@ -1245,7 +1246,7 @@ namespace OSF::Seamless
                     return false;
                 }
                 if (!Engine::InspectDoor(ref, outInfo) || outInfo.isExteriorDest ||
-                    !outInfo.destCell || outInfo.destCell == player->parentCell ||
+                    !outInfo.destCell || outInfo.destCell == player->parentCell || outInfo.transitionCell ||
                     outInfo.destCellKind != InteriorCellKind::kSpaceshipInterior) {
                     return false;
                 }
@@ -1393,6 +1394,13 @@ namespace OSF::Seamless
             {
                 auto&       self = GetSingleton();
                 const auto  cfg = ConfigManager::GetSingleton().Get();
+
+                // The docked airlock has a door to the same vessel, and the game takes the first that it finds.
+                if (const auto door = Engine::ResolveLinkedDoor(doorRefHandle)) {
+                    if (const auto behind = DockedAirlock::FindDockingDoorBehind(door->GetFormID()); behind != 0u) {
+                        doorRefHandle = behind;
+                    }
+                }
 
                 RE::DoorTeleportData* teleport = nullptr;
                 std::uint32_t         doorId = 0u;

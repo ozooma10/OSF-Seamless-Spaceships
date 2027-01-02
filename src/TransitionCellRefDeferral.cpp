@@ -1,8 +1,11 @@
 #include "TransitionCellRefDeferral.h"
 
+#include "AirlockRooms.h"
 #include "Config.h"
+#include "DockedAirlock.h"
 #include "EngineBindings.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <utility>
@@ -32,8 +35,28 @@ namespace OSF::Seamless::TransitionCellRefDeferral
         [[nodiscard]] bool ShouldDeferNow() noexcept
         {
             const auto cfg = ConfigManager::GetSingleton().Get();
-            return IsDockedAirlockEnabled(cfg.enabled, cfg.ship);
+            return IsDockedAirlockEnabled(cfg.enabled, cfg.ship) || DockedAirlock::IsOut();
         }
+
+        // What the game hands to its visitor as a door out of a transition cell opens
+        struct ExitCaptures
+        {
+            const RE::NiTransform*    toOuterDoor;  // 00
+            RE::TESObjectREFR* const* innerDoor;    // 08
+            RE::TESObjectREFR*        outerDoor;    // 10
+            bool*                     isCopyNew;    // 18
+            RE::NiNode* const*        copyParent;   // 20
+            void*                     updateData;   // 28
+            void* const*              havokWorld;   // 30
+        };
+        static_assert(offsetof(ExitCaptures, isCopyNew) == 0x18 && sizeof(ExitCaptures) == 0x38);
+
+        struct ExitVisitor
+        {
+            const void*   vtable;    // 00
+            ExitCaptures* captures;  // 08
+        };
+        static_assert(sizeof(ExitVisitor) == 0x10);
 
         // Returns false to stop draining immediately when the world is tearing down.
         [[nodiscard]] bool ExecuteDeferredMove(const DeferredMove& move) noexcept
@@ -83,8 +106,26 @@ namespace OSF::Seamless::TransitionCellRefDeferral
             {
                 g_tlsQueue.RunScoped(
                     ShouldDeferNow(),
-                    [&]() { Original(cell, visitor, flags); },
+                    [&]() { Scan(cell, visitor, flags); },
                     ExecuteDeferredMove);
+            }
+
+            static void Scan(RE::TESObjectCELL* cell, void* visitor, std::uint8_t flags)
+            {
+                if constexpr (CallerId == Engine::IDs::TransitionCell_PrepareExit) {
+                    // The first time a door opens, the game puts a copy of the whole chamber behind it, which nobody sees but
+                    // everybody bumps into, and it stays as long as the cell does. Here the mod's own room stands there. So the
+                    // game is told that it has made the copy already, and only takes along who is in the chamber. Afterwards it
+                    // has to read the truth, because it keeps the empty copy and looks for it the next time.
+                    const auto& captures = *static_cast<const ExitVisitor*>(visitor)->captures;
+                    if (*captures.isCopyNew && AirlockRooms::IsChamber(cell)) {
+                        *captures.isCopyNew = false;
+                        Original(cell, visitor, flags);
+                        *captures.isCopyNew = true;
+                        return;
+                    }
+                }
+                Original(cell, visitor, flags);
             }
 
             inline static REL::THook Original{ REL::ID(CallerId), CallOffset, Modified };
@@ -144,6 +185,23 @@ namespace OSF::Seamless::TransitionCellRefDeferral
             inline static REL::THook Original{ REL::ID(VisitorId), CallOffset, Modified };
         };
 
+        // Whether somebody or something stands behind the door as it shuts, and goes along.
+        struct IsBehindDoor
+        {
+            static bool Modified(RE::TESObjectREFR* ref, RE::TESObjectREFR* door)
+            {
+                if (!Original(ref, door)) {
+                    return false;
+                }
+                // The crew stays aboard.
+                const auto* const actor = ref && door && AirlockRooms::IsPart(door->GetFormID()) ? ref->As<RE::Actor>() : nullptr;
+                return !actor || actor == RE::PlayerCharacter::GetSingleton() || Engine::IsCompanion(*actor);
+            }
+
+            inline static REL::THook Original{
+                REL::ID(Engine::IDs::TransitionCell_EntryVisitor), Engine::Offsets::kTransitionEntryBoundCall, Modified };
+        };
+
         using ExitScan = ForEachScope<Engine::IDs::TransitionCell_PrepareExit, Engine::Offsets::kTransitionExitForEachCall>;
         using EntryScan = ForEachScope<Engine::IDs::DoorHandleClose, Engine::Offsets::kTransitionEntryForEachCall>;
         using ExitMove = DeferMove<Engine::IDs::TransitionCell_ExitVisitor, Engine::Offsets::kTransitionExitMoveRefCall>;
@@ -152,6 +210,6 @@ namespace OSF::Seamless::TransitionCellRefDeferral
 
     bool AreHooksInstalled()
     {
-        return Engine::AreInstalled<ExitScan, EntryScan, ExitMove, EntryMove>();
+        return Engine::AreInstalled<ExitScan, EntryScan, ExitMove, EntryMove, IsBehindDoor>();
     }
 }

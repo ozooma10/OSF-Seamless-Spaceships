@@ -5,6 +5,8 @@
 #include "CompanionArrival.h"
 #include "Config.h"
 #include "Crosshair.h"
+#include "DockedAirlock.h"
+#include "DockedCrossing.h"
 #include "HatchPrompt.h"
 #include "LadderClimb.h"
 #include "LadderHatch.h"
@@ -335,7 +337,7 @@ namespace OSF::Seamless
             !ArrivalWaits::AreHooksInstalled() || !CompanionArrival::AreHooksInstalled() ||
             !LadderClimb::AreHooksInstalled() || !LadderHatch::AreHooksInstalled() || !HatchPrompt::AreHooksInstalled() ||
             !Crosshair::AreHooksInstalled() || !OpenedDoors::AreHooksInstalled() || !NavObstacles::AreHooksInstalled() ||
-            !TransitionCellRefDeferral::AreHooksInstalled()) {
+            !TransitionCellRefDeferral::AreHooksInstalled() || !DockedAirlock::AreHooksInstalled()) {
             REL::FHookStore::GetSingleton()->Disable();
             REX::ERROR("[Hook] Not every hook could be installed, so the mod does nothing");
             return false;
@@ -349,6 +351,7 @@ namespace OSF::Seamless
         Engine::InitModdedBayHulls();
         SettingsMenu::Connect();
         ApplyChosenSettings();
+        DockedAirlock::OnDataLoaded();
         if (auto* ui = RE::UI::GetSingleton(); ui) {
             ui->RegisterSink(static_cast<RE::BSTEventSink<RE::MenuOpenCloseEvent>*>(this));
         }
@@ -376,7 +379,7 @@ namespace OSF::Seamless
             if (std::strcmp(name, "LoadingMenu") == 0) {
                 if (m_positionPlayerInFlight.load(std::memory_order_acquire)) {
                     m_loadMenuOpenedInPos = true;
-                } else {
+                } else if (!DockedCrossing::IsPending()) {
                     // An owner other than 0 or this thread means that the mod's frame update may be running at the same time.
                     REX::DEBUG("[Ship] LoadingMenu opened on thread {}, the task queue is being run by {}",
                         ::GetCurrentThreadId(), RE::BSService::TaskQueue::GetDrainOwnerThreadID());
@@ -390,14 +393,17 @@ namespace OSF::Seamless
                 }
             } else if (std::strcmp(name, "SpaceshipEditorMenu") == 0) {
                 ShutOpenBaysAtOnce("SpaceshipEditorMenu opened");
+                DockedAirlock::OnShipChanged();
                 ShipSubSceneManager::GetSingleton().OnSpaceshipEditorMenuChanged();
                 (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("SpaceshipEditorMenu opened");
             } else if (std::strcmp(name, "MainMenu") == 0) {
                 ResetRuntimeState("MainMenu opened");
+                DockedAirlock::Forget();
             }
         } else {
             if (std::strcmp(name, "SpaceshipEditorMenu") == 0) {
                 // Both opening and closing the Ship Builder can replace the ship's doors.
+                DockedAirlock::OnShipChanged();
                 ShipSubSceneManager::GetSingleton().OnSpaceshipEditorMenuChanged();
             }
         }
@@ -414,6 +420,7 @@ namespace OSF::Seamless
             return RE::BSEventNotifyControl::kContinue;
         }
         if (event.status == RE::SaveLoadEvent::Status::kBegin) {
+            // The docked airlock stays as it is. The game can still refuse, and the player may be in the chamber.
             constexpr auto kReason = "save load";
             StepOutOfOpenBay();
             AbandonCrossing(kReason);
@@ -434,6 +441,7 @@ namespace OSF::Seamless
         RE::BSTEventSource<RE::GameResetEvent>*)
     {
         ResetRuntimeState("game reset");
+        DockedAirlock::Forget();
         return RE::BSEventNotifyControl::kContinue;
     }
 
@@ -442,6 +450,7 @@ namespace OSF::Seamless
         RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
         ResetRuntimeState("TESLoadGameEvent");
+        DockedAirlock::Forget();
         BayAirlock::OnLoadEnded();
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -697,8 +706,10 @@ namespace OSF::Seamless
             CompanionArrival::OnFrame(nowMs);
         }
 
+        DockedAirlock::OnFrame(nowMs);
+
         // In performance mode the ship goes as soon as the door has shut, but not with companions who are still to come.
-        bool walkThroughBusy = LadderHatch::IsOpen() || BayAirlock::IsBusy() ||
+        bool walkThroughBusy = LadderHatch::IsOpen() || BayAirlock::IsBusy() || DockedAirlock::IsInUse() ||
                                (CompanionArrival::IsWaiting() && ConfigManager::GetSingleton().Get().ship.performanceMode);
         {
             std::scoped_lock lock{ m_stateMutex };
@@ -719,6 +730,9 @@ namespace OSF::Seamless
 
         // What is open now would not take the player through any more, and there is no floor behind an open bay door. So it
         // shuts first, as it does for a save.
+        if (DockedAirlock::IsInUse()) {
+            return;
+        }
         if (chosen.enabled != current.enabled || chosen.ship.horizontalBayWalkThrough != current.ship.horizontalBayWalkThrough ||
             chosen.ship.bayAirlock != current.ship.bayAirlock || chosen.ship.ladderHatchClimb != current.ship.ladderHatchClimb) {
             bool isCrossing = false;
@@ -1298,12 +1312,14 @@ namespace OSF::Seamless
         const bool        hatchOpen = LadderHatch::IsOpen();
         const bool        airlockActive = BayAirlock::IsActive();
         const bool        playerInHatch = LadderHatch::IsPlayerOnTheWay();
+        const bool        playerInDockedAirlock = DockedAirlock::IsPlayerInside();
 
         {
             std::scoped_lock lock{ m_stateMutex };
             const bool doorwayActive =
-                m_waitingDoor || m_walkThrough.active || m_arrivalDoor.active || hatchOpen || airlockActive || nowMs < m_bayIsShutAtMs;
-            const bool playerInDoorway = playerInHatch || IsInBayDoorway(GetOpenBayFrameLocked(), ToVec3(playerPos));
+                m_waitingDoor || m_walkThrough.active || m_arrivalDoor.active || hatchOpen || airlockActive || playerInDockedAirlock ||
+                nowMs < m_bayIsShutAtMs;
+            const bool playerInDoorway = playerInHatch || playerInDockedAirlock || IsInBayDoorway(GetOpenBayFrameLocked(), ToVec3(playerPos));
             if (!m_deferredAutosave.IsFlushDue(nowMs, doorwayActive, playerInDoorway, inMenuOrLoading, playerDead)) {
                 return;
             }
@@ -1649,6 +1665,15 @@ namespace OSF::Seamless
                 auto* doorRef = params ? params->doorRef : nullptr;
                 auto* activator = params ? params->activator : nullptr;
 
+                switch (doorRef && activator ? DockedAirlock::OnDoorUse(*doorRef, *activator) : AirlockDoorAnswer::kUse) {
+                case AirlockDoorAnswer::kUse:
+                    break;
+                case AirlockDoorAnswer::kWait:
+                    return true;  // or the game would play its sound for doors that cannot be used
+                case AirlockDoorAnswer::kRefuse:
+                    return false;
+                }
+
                 // 1. Let others through a bay that is held open, except those who come along with the player.
                 if (doorRef && activator && player && activator != player) {
                     const std::uint32_t doorId = doorRef->GetFormID();
@@ -1706,7 +1731,7 @@ namespace OSF::Seamless
             {
                 auto& ctrl = GetSingleton();
                 auto* player = RE::PlayerCharacter::GetSingleton();
-                if (!doorRef || !player || activator != player) {
+                if (!doorRef || !player || activator != player || DockedAirlock::IsAirlockDoor(doorRef->GetFormID())) {
                     Original(self, doorRef, activator);
                     return;
                 }
@@ -1861,6 +1886,9 @@ namespace OSF::Seamless
                 if (skipActiveBefore && Engine::ReadGlobalLoadingScreenActive() == 0u) {
                     if (Engine::ReadGlobalLoadingMenuSpinnerOnly() != 0u) {
                         Engine::WriteGlobalLoadingMenuSpinnerOnly(0u);
+                    }
+                    if (DockedCrossing::IsPending()) {
+                        return;  // that move is yet to come
                     }
                     if (Engine::ReadGlobalAllowDeferredHavokAdd() == 0u) {
                         Engine::WriteGlobalAllowDeferredHavokAdd(1u);
@@ -2053,6 +2081,7 @@ namespace OSF::Seamless
                 const Bench::Scope switchTime{ Bench::Kind::kSwitchInterior };
 #endif
                 auto& ctrl = GetSingleton();
+                DockedCrossing::OnSwitchCell(flag);
 
                 // Temporarily raise g_bLoadingScreenActive=1 across SwitchInteriorCell
                 // for seamless SpaceshipInterior boarding so native synchronous PackIn hydration completes before
@@ -2203,7 +2232,9 @@ namespace OSF::Seamless
                 CompanionArrival::BringInNow();
                 VisualSnap::GetSingleton().RestoreNow("SaveGuard");
                 ShipSubSceneManager::GetSingleton().OnPreSave(Engine::NowMs(), "SaveGuard");
-                return Original(mgr, saveFile, a3, a4);
+                const bool isSaved = Original(mgr, saveFile, a3, a4);
+                DockedAirlock::OnSaved();
+                return isSaved;
             }
 
             static inline REL::THook Original{ RE::ID::BGSSaveLoadManager::SaveGame, Engine::Offsets::kSaveMgrSaveInternalCall, Modified };
@@ -2407,6 +2438,8 @@ namespace OSF::Seamless
         const bool isLandedExit = IsLandedExitDirection(direction);
         const bool hadAutosaveBefore = Engine::IsSaveLoadManagerAutosavePending();
 
+        DockedCrossing::Move airlockMove{ player };
+
         // Clean up any stale open walk-through / arrival door before entering the new cell
         std::uint32_t staleFarDoorOfA = 0u;
         std::uint32_t staleFarDoorOfB = 0u;
@@ -2482,8 +2515,12 @@ namespace OSF::Seamless
         }
 
         // Fast travel, a quest teleport and the like leave no use for a ship interior that is loaded ahead.
-        if (!isSeamlessShip) {
+        if (!isSeamlessShip && !airlockMove) {
             (void)ShipSubSceneManager::GetSingleton().DetachManagedSubSceneIfNeeded("non-ship PositionPlayer");
+        }
+        // The game would put the player right into the room at a docking door.
+        if (!airlockMove) {
+            DockedAirlock::PutAwaySoon(kOtherWay);
         }
 
         m_forceLoadBypassed = false;
@@ -2514,6 +2551,7 @@ namespace OSF::Seamless
         m_shipExteriorExitInFlight.store(false, std::memory_order_release);
         m_seamlessShipInFlight.store(false, std::memory_order_release);
         m_positionPlayerInFlight.store(false, std::memory_order_release);
+        airlockMove.Finish(result);
 
         const double endMs = Engine::NowMs();
         const double totalMs = endMs - startMs;
@@ -2531,6 +2569,21 @@ namespace OSF::Seamless
             }
             ShipSubSceneManager::GetSingleton().ArmTransition(direction, endMs);
             return false;
+        }
+
+        // Hold the bSaveOnTravel autosave back while a bay is open or the player is still in the docked airlock.
+        if (isSeamlessShip || airlockMove) {
+            bool wasFlushingAutosave = false;
+            {
+                std::scoped_lock lock{ m_stateMutex };
+                wasFlushingAutosave = m_deferredAutosave.flushingNow;
+            }
+            if ((!hadAutosaveBefore || wasFlushingAutosave) && Engine::IsSaveLoadManagerAutosavePending()) {
+                if (Engine::ClearSaveLoadManagerPendingAutosave()) {
+                    std::scoped_lock lock{ m_stateMutex };
+                    m_deferredAutosave.Arm(endMs);
+                }
+            }
         }
 
         // Post-transition flag hygiene
@@ -2586,19 +2639,6 @@ namespace OSF::Seamless
                 } else {
                     // Clear orphaned DoorAnimInProgress on departing door
                     (void)Engine::ClearDoorAnimInProgress(depDoor);
-                }
-            }
-
-            // Hold the bSaveOnTravel autosave back while a bay is open
-            bool wasFlushingAutosave = false;
-            {
-                std::scoped_lock lock{ m_stateMutex };
-                wasFlushingAutosave = m_deferredAutosave.flushingNow;
-            }
-            if ((!hadAutosaveBefore || wasFlushingAutosave) && Engine::IsSaveLoadManagerAutosavePending()) {
-                if (Engine::ClearSaveLoadManagerPendingAutosave()) {
-                    std::scoped_lock lock{ m_stateMutex };
-                    m_deferredAutosave.Arm(endMs);
                 }
             }
 

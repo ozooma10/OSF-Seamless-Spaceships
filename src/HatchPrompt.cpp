@@ -2,6 +2,7 @@
 
 #include "BayAirlock.h"
 #include "Config.h"
+#include "DockedAirlock.h"
 #include "EngineBindings.h"
 #include "HatchPolicy.h"
 #include "LadderHatch.h"
@@ -115,7 +116,14 @@ namespace OSF::Seamless::HatchPrompt
                     return isFilled;
                 }
                 const auto& door = **target;
-                const auto  prompt = InspectPrompt(door);
+                if (key == Engine::PromptKey::kReload && DockedAirlock::IsInnerDoor(door.GetFormID())) {
+                    // The way to the cockpit, which the game cannot make from between two vessels
+                    if (isFilled) {
+                        Hide(*button);
+                    }
+                    return isFilled;
+                }
+                const auto prompt = InspectPrompt(door);
                 if (key == Engine::PromptKey::kActivate) {
                     if (isFilled && prompt.activateLabel != PromptText::kGameDefault) {
                         button->text.value = Say(prompt.activateLabel);
@@ -155,6 +163,9 @@ namespace OSF::Seamless::HatchPrompt
             {
                 const bool isExtraKey = key == Engine::PromptKey::kReload || key == Engine::PromptKey::kJump;
                 const auto door = isExtraKey && !isHeld ? Engine::ResolveLinkedDoor(listener->doorHandle) : nullptr;
+                if (door && key == Engine::PromptKey::kReload && DockedAirlock::IsInnerDoor(door->GetFormID())) {
+                    return true;
+                }
                 const auto prompt = door ? InspectPrompt(*door) : HatchPromptState{};
                 if (key == Engine::PromptKey::kReload && prompt.showLowerRamp) {
                     LadderHatch::TurnBack(*RE::PlayerCharacter::GetSingleton());
